@@ -3,6 +3,7 @@ import * as vscode from "vscode";
 import { capture, checkGroup, planDocuments, planGroup, prepareDocuments, saveCapture, saveDocuments, type Selection } from "./actions.js";
 import { backupNotice, confirm } from "./admin.js";
 import { listTargets } from "./files.js";
+import type { TagEditorState } from "./editorState.js";
 import { documentFor, pathKey, TagEdit, TagError, type TagChoice, type TargetType } from "./model.js";
 import type { PanelFocus } from "./panelContract.js";
 import { compact, groupSummary, pickTags } from "./picker.js";
@@ -12,6 +13,7 @@ import { writeTags } from "./store.js";
 import { localPath } from "./textEditors.js";
 
 interface AssignmentHost {
+  rows: TagEditorState;
   guard(): void;
   refresh(): void;
   show(focus?: PanelFocus): Promise<void>;
@@ -48,7 +50,7 @@ export class TagAssignments {
   async passage(selection: Selection, guard: () => void, quick = false) {
     this.host.guard();
     guard();
-    const pending = await capture(this.root, selection);
+    const pending = await capture(this.root, selection, this.host.rows);
     const { data, anchor, existing } = pending;
     const location = locationOf(anchor);
     const detail = [location, caveat(anchor, pending.identity.path)].filter(Boolean).join(" · ");
@@ -79,7 +81,7 @@ export class TagAssignments {
         location, tr("שמירה", "Save"))) return false;
     const ensure = () => { this.host.guard(); guard(); };
     ensure();
-    const result = await saveCapture(this.root, pending, { tags, memo, highlightOnly, reselect: replace?.passage, guard: ensure });
+    const result = await saveCapture(this.root, pending, { tags, memo, highlightOnly, reselect: replace?.passage, guard: ensure }, this.host.rows);
     this.recent = result.tags.length === 1 ? result.tags[0] : undefined;
     return this.saved(data.token, result.token, { passageId: result.id },
       highlightOnly ? tr("ההדגשה נשמרה.", "Highlight saved.") :
@@ -107,6 +109,7 @@ export class TagAssignments {
     const token = await writeTags(this.root, view.data.token, batch.edit.changes(), {
       bulk: ids.length > 1, validate: async () => { await fresh.files.validate(); this.host.guard(); },
     });
+    this.host.rows.saved(batch.edit.data, token);
     return this.saved(view.data.token, token, table === "documents" ? { documentIds: ids } : { passageIds: ids }, groupSummary(batch, remove));
   }
 
@@ -125,6 +128,7 @@ export class TagAssignments {
     this.host.guard();
     const group = planDocuments(batch, choice.tags);
     const token = await saveDocuments(this.root, batch, group, () => this.host.guard());
+    this.host.rows.saved(group.edit.data, token);
     return this.saved(batch.data.token, token, { documentIds: group.ids }, groupSummary(group));
   }
 

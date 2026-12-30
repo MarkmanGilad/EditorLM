@@ -8,7 +8,7 @@ import { openedRange, TagFiles, type OpenedText, type TagDocument } from "./file
 import { checkedTarget, defaultTagColor, documentFor, markdown, pathKey, sha, TagError, type Anchor, type TagState } from "./model.js";
 import { explanation, tr } from "./presentation.js";
 import { verifyTags } from "./review.js";
-import { readTags, tagToken } from "./store.js";
+import { tagToken } from "./store.js";
 
 export const textScheme = "editorlm-tag-text";
 export const normalized = (text: string) => text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
@@ -31,7 +31,7 @@ export function dirty(file: string) {
 }
 
 interface VisibleMark { id: string; spans: Span[] }
-type MarkHost = { available: () => boolean; selection: () => void; saved: (file: string) => void };
+type MarkHost = { data: () => TagState; available: () => boolean; selection: () => void; saved: (file: string) => void };
 
 function selected(editor: vscode.TextEditor) {
   const doc = editor.document;
@@ -236,7 +236,7 @@ export class TagTextEditors implements vscode.Disposable, vscode.TextDocumentCon
     const valid = () => this.updating.get(editor) === ticket && !doc.isClosed && !doc.isDirty && this.host.available() && !this.disposed;
     try {
       if (!tagToken(this.root)) { if (valid()) this.clear(editor); return; }
-      const data = readTags(this.root, "editor");
+      const data = this.host.data();
       if (![...data.documents.values()].some(d => pathKey(d.path) === pathKey(source)) && !source.startsWith("work/transcripts/")) {
         if (valid()) this.clear(editor);
         return;

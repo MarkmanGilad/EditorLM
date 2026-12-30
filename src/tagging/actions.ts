@@ -8,6 +8,7 @@ import { documentFor, sameTarget, sha, TagEdit, TagError, type Anchor, type Docu
   type Entity, type TagChoice, type TagState, type TargetType } from "./model.js";
 import { requirePassages, verifyTags, type VerifiedTags } from "./review.js";
 import { readTags, writeTags } from "./store.js";
+import type { TagEditorState } from "./editorState.js";
 
 export type Selection =
   | { type: "text"; source: string; start: number; end: number; normalizedHash: string }
@@ -36,11 +37,11 @@ function extract(opened: OpenedText, selection: Selection) {
   return anchor;
 }
 
-export async function capture(root: string, selection: Selection): Promise<Capture> {
+export async function capture(root: string, selection: Selection, session?: TagEditorState): Promise<Capture> {
   const files = new TagFiles(root);
   const opened = await files.opened(selection.source);
   const { identity } = opened.doc, anchor = extract(opened, selection);
-  const old = readTags(root, "editor");
+  const old = session?.read() ?? readTags(root, "editor");
   const saved = documentFor(old, identity);
   const data = (await verifyTags(root, { files, data: old, editor: true, ids: new Set(saved ? [saved.id] : []) })).data;
   if (!saved) return { data, identity, anchor, selection };
@@ -57,7 +58,7 @@ export interface PassageUpdate {
 }
 
 /** Reopen from disk after the picker closes. Never use a different editor's selected text. */
-export async function saveCapture(root: string, pending: Capture, input: PassageUpdate) {
+export async function saveCapture(root: string, pending: Capture, input: PassageUpdate, session?: TagEditorState) {
   const files = new TagFiles(root);
   const opened = await files.opened(pending.selection.source);
   const anchor = extract(opened, pending.selection);
@@ -73,6 +74,7 @@ export async function saveCapture(root: string, pending: Capture, input: Passage
   const token = await writeTags(root, pending.data.token, edit.changes(), {
     validate: async () => { await files.validate(); input.guard?.(); },
   });
+  session?.saved(edit.data, token);
   return { token, id: item.id, tags, documentId: doc.id, changed: token !== pending.data.token };
 }
 

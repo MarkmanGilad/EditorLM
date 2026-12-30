@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { withProjectPathCache } from "../shared/projectPaths.js";
 import { anchorFor, currentAnchor, locate, portion, type Content, type EditTrail } from "./anchors.js";
 import { problem, TagFiles, type TagDocument } from "./files.js";
 import { documentFor, markdown, pathKey, sameTarget, sha, TagEdit, TagError, type Anchor, type Passage,
@@ -63,10 +64,8 @@ function refreshAnnotation(result: VerifiedTags, edit: TagEdit, passage: Passage
   if (proposed) result.candidates.set(passage.id, proposed);
 }
 
-async function inspect(result: VerifiedTags, edit: TagEdit, saved: TaggedDocument, items: Passage[], options: Check) {
-  let doc: TagDocument;
+function inspect(result: VerifiedTags, edit: TagEdit, saved: TaggedDocument, items: Passage[], options: Check, doc: TagDocument) {
   try {
-    doc = await result.files.resolve(saved, options.includeText || items.length > 0);
     if (options.dirty?.(doc.physical)) throw new TagError("changed");
     if (documentFor(edit.data, doc.identity)?.id !== saved.id) throw new TagError("conflict");
     if (!sameTarget(saved, doc.identity)) {
@@ -93,10 +92,24 @@ export async function verifyTags(root: string, options: Check = {}): Promise<Ver
     list.push(passage);
     grouped.set(passage.documentId, list);
   }
-  for (const doc of data.documents.values()) {
-    if (options.ids && !options.ids.has(doc.id)) continue;
-    await inspect(result, edit, doc, grouped.get(doc.id) ?? [], options);
-  }
+  const docs = [...data.documents.values()].filter(d => !options.ids || options.ids.has(d.id));
+  // Bound concurrent file reads and share directory listings only for this pass. Apply in
+  // stable order so an asynchronous result never changes a cursor or a review decision.
+  await withProjectPathCache(async () => {
+    for (let i = 0; i < docs.length; i += 8) {
+      const rows = await Promise.all(docs.slice(i, i + 8).map(async saved => {
+        const items = grouped.get(saved.id) ?? [];
+        try {
+          const doc = await files.resolve(saved, options.includeText || items.length > 0);
+          return { saved, items, doc };
+        } catch (error) { return { saved, error: problem(error) }; }
+      }));
+      for (const row of rows) {
+        if (row.error) result.issues.set(row.saved.id, row.error);
+        else inspect(result, edit, row.saved, row.items, options, row.doc);
+      }
+    }
+  });
   const changes = edit.changes();
   if (options.editor && changes.length) {
     const token = await writeTags(root, data.token, changes, { automatic: true, validate: () => files.validate() });

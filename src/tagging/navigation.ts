@@ -4,7 +4,7 @@ import { TagFiles, type TagDocument } from "./files.js";
 import { checkedTarget, documentFor, markdown, TagError, type Anchor } from "./model.js";
 import { slideNumber, tr } from "./presentation.js";
 import { verifyTags, type VerifiedTags } from "./review.js";
-import { readTags } from "./store.js";
+import type { TagEditorState } from "./editorState.js";
 import { dirty, localPath, markStyle, type TagTextEditors } from "./textEditors.js";
 import type { TagViewers, ViewerSnapshot } from "./viewerContract.js";
 
@@ -28,7 +28,7 @@ export function viewerHighlights(doc: TagDocument, checked: VerifiedTags): Viewe
 export class TagNavigation {
   private last?: string;
   constructor(private root: string, private text: TagTextEditors, private viewers: () => TagViewers,
-    private guard: () => void) {}
+    private guard: () => void, private rows: TagEditorState) {}
 
   async snapshot(uri: vscode.Uri): Promise<ViewerSnapshot | undefined> {
     this.guard();
@@ -37,7 +37,7 @@ export class TagNavigation {
     const files = new TagFiles(this.root);
     const doc = await files.read(source);
     if (!doc.canonical || !doc.content) return;
-    const data = readTags(this.root, "editor");
+    const data = this.rows.read();
     const saved = documentFor(data, doc.identity);
     const view = await verifyTags(this.root, { files, data, editor: true, ids: new Set(saved ? [saved.id] : []), dirty });
     this.guard();
@@ -116,7 +116,7 @@ export class TagNavigation {
   async back() {
     const id = this.last;
     if (!id) return;
-    const data = readTags(this.root, "editor"), item = data.passages.get(id);
+    const data = this.rows.read(), item = data.passages.get(id);
     if (!item) throw new TagError("changed");
     const view = await verifyTags(this.root, { data, editor: true, ids: new Set([item.documentId]), dirty });
     return this.openChecked(view, id, false, true);

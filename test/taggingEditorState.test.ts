@@ -1,0 +1,38 @@
+import { test } from "node:test";
+import { strict as assert } from "node:assert";
+import * as path from "node:path";
+import * as fs from "node:fs/promises";
+import { capture, saveCapture } from "../src/tagging/actions.js";
+import { TagEditorState } from "../src/tagging/editorState.js";
+import { sha, TagEdit } from "../src/tagging/model.js";
+import { availableBackups, backupTags, readTags, restoreTags, tagDatabase, writeTags } from "../src/tagging/store.js";
+import { sandbox } from "./taggingFixture.js";
+
+test("a session reuses only its own verified revision and never hides a competing write, restore or damaged file", async t => {
+  const root = await sandbox(t);
+  const session = new TagEditorState(root), source = "work/דוגמה.md", text = "טקסט רב לשוני";
+  await fs.writeFile(path.join(root, source), text);
+  const request = { type: "text" as const, source, normalizedHash: sha(text), start: 0, end: 4 };
+  const pending = await capture(root, request, session);
+  const saved = await saveCapture(root, pending, { tags: [{ create: "אחד" }, { create: "שתיים" }] }, session);
+  const first = session.read();
+  assert.deepEqual(first, readTags(root));
+  assert.equal(first, session.read());
+  await backupTags(root, saved.token);
+  const second = new TagEdit(readTags(root));
+  second.editTag("נוסף בחלון אחר");
+  await writeTags(root, saved.token, second.changes());
+  assert.deepEqual(session.read(), readTags(root));
+  assert.notEqual(first, session.read());
+  await restoreTags(root, availableBackups(root)[0]!.name, session.read().token);
+  assert.deepEqual(session.read(), readTags(root));
+  assert.equal(session.read().tags.size, 2);
+  const stale = await capture(root, request, session);
+  await fs.writeFile(path.join(root, source), text.replace("טקסט", "הכתב"));
+  await assert.rejects(saveCapture(root, stale, { tags: [{ create: "לא לשמור" }] }, session), { code: "changed" });
+  await fs.writeFile(path.join(root, tagDatabase), "invalid");
+  assert.throws(() => session.read(), { code: "recovery_required" });
+  assert.throws(() => readTags(root), { code: "recovery_required" });
+  const another = await sandbox(t);
+  assert.equal(new TagEditorState(another).read().passages.size, 0);
+});
