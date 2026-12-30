@@ -30,7 +30,8 @@ function intact(assertion: unknown): asserts assertion {
 
 export function identity(db: DatabaseSync, project: string) {
   const value = db.prepare("SELECT * FROM metadata WHERE id=1").get();
-  intact(value?.schema === 1 && value.project === project && typeof value.token === "string"
+  if (value && value.project !== project) throw new TagError("outside_project");
+  intact(value?.schema === 1 && typeof value.token === "string"
     && Number.isSafeInteger(value.revision) && Number(value.revision) >= 0
     && (value.revision === 0 ? value.token === "" : validId(value.token)));
   return { token: value.token, revision: Number(value.revision) };
@@ -39,9 +40,10 @@ export function identity(db: DatabaseSync, project: string) {
 export function integrity(db: DatabaseSync, project: string) {
   const objects = db.prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL").all();
   intact(objects.length === ddl.length && ddl.every(sql => objects.some(item => item.sql === sql)));
+  const metadata = identity(db, project);
   intact(db.prepare("PRAGMA quick_check(1)").get()?.quick_check === "ok" &&
     !db.prepare("PRAGMA foreign_key_check").get());
-  return identity(db, project);
+  return metadata;
 }
 
 const stamp = (v: number) => Number.isSafeInteger(v) && v >= 0;

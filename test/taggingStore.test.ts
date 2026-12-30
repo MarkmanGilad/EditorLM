@@ -177,6 +177,17 @@ test("only live data enters a portable snapshot, import is independent and the o
   assert.equal(readTags(imported).passages.size, 4);
 });
 
+test("a mismatched project is never treated as recoverable damage to an imported tagging database", async t => {
+  const original = workspace(t), other = workspace(t), staged = workspace(t);
+  await prepare(original);
+  await prepare(other);
+  fs.copyFileSync(path.join(other, ".editorlm/project-identity.json"), path.join(staged, ".editorlm/project-identity.json"));
+  assert.ok(portableTags(original, path.join(staged, tagDatabase)));
+  assert.throws(() => settleStagedTags(staged), failure("outside_project"));
+  assert.throws(() => readTags(staged), failure("outside_project"));
+  assert.equal(readTags(original).passages.size, 5);
+});
+
 test("identity boundaries reject internal or external paths and malformed data", () => {
   for (const name of ["/etc/file.md", "../other.md", ".editorlm/excluded/x.md", "sources/x/.git/y.md",
     "sources/../../outside.txt", "C:file.md", "sources/a.md:hidden", ".codex/a.md", "work/page.pdf", "doc\\a.md"]) {
