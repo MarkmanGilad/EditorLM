@@ -144,12 +144,24 @@ export class TagTextEditors implements vscode.Disposable, vscode.TextDocumentCon
     }
     const version = doc.version;
     const target: Selection = { type: "text", source: this.source(doc.uri), ...selected(editor), normalizedHash: sha(normalized(doc.getText())) };
+    const marked = manual ? this.manual : undefined;
+    const stillHere = () => {
+      const uri = activeUri();
+      return !!marked && this.manual === marked && this.hasManualSelection() &&
+        !!uri && uri.toString() === doc.uri.toString() && vscode.window.visibleTextEditors.includes(editor);
+    };
     const guard = () => {
+      if (manual && !stillHere()) throw new TagError("changed");
       if (!this.host.available() || doc.isClosed || doc.isDirty || doc.version !== version || editor.selections.length !== 1 ||
         !editor.selection.isEqual(selection) || (vscode.window.activeTextEditor && vscode.window.activeTextEditor !== editor)) throw new TagError("changed");
     };
     guard();
-    return { target, guard, editor };
+    const refocus = async () => {
+      if (!stillHere() || !vscode.window.state.focused || !this.host.available() || this.disposed) return;
+      // Focus the still-active group without reopening or switching a tab.
+      await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
+    };
+    return { target, guard, editor, refocus };
   }
 
   idsAtCursor() {

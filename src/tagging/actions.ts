@@ -51,6 +51,7 @@ export async function capture(root: string, selection: Selection): Promise<Captu
 export interface PassageUpdate {
   tags: TagChoice[];
   memo?: string;
+  highlightOnly?: true;
   reselect?: string;
   guard?: () => void;
 }
@@ -61,7 +62,9 @@ export async function saveCapture(root: string, pending: Capture, input: Passage
   const opened = await files.opened(pending.selection.source);
   const anchor = extract(opened, pending.selection);
   if (!sameTarget(pending.identity, opened.doc.identity) || !isDeepStrictEqual(pending.anchor, anchor)) throw new TagError("changed");
-  if (!input.reselect && !input.tags.length && !input.memo?.trim()) throw new TagError("invalid");
+  if (input.highlightOnly && (input.tags.length || input.memo !== undefined || input.reselect)) throw new TagError("invalid");
+  if (!input.highlightOnly && !input.reselect && !input.tags.length && !input.memo?.trim()
+      && !(pending.existing && input.memo !== undefined)) throw new TagError("invalid");
   const edit = new TagEdit(pending.data), doc = edit.document(opened.doc.identity);
   if (input.reselect && !pending.data.passages.has(input.reselect)) throw new TagError("changed");
   const item = edit.passage(doc.id, anchor, input.reselect);

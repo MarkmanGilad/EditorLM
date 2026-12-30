@@ -166,7 +166,11 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
     this.guard();
     if (!quick && await this.viewers.tagActive()) return true;
     const selected = await this.editor.captureCurrent(quick);
-    if (selected) return this.assignments.passage(selected.target, selected.guard, quick);
+    if (selected) {
+      const result = await this.assignments.passage(selected.target, selected.guard, quick);
+      if (quick && result) await selected.refocus().catch(() => {});
+      return result;
+    }
     if (quick || this.assignments.reselect) throw new TagError("invalid");
     if (vscode.window.activeTextEditor && !vscode.window.activeTextEditor.selection.isEmpty) return false;
     const file = this.currentPath();

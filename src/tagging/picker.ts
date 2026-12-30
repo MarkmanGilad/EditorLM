@@ -10,9 +10,9 @@ export const compact = (text: string, size = 96) => {
 
 interface Item extends vscode.QuickPickItem {
   choice?: TagChoice;
-  action?: "more" | "apply" | "note" | "scope";
+  action?: "more" | "apply" | "note" | "scope" | "highlight";
 }
-export interface PickResult { tags: TagChoice[]; memo?: string }
+export interface PickResult { tags: TagChoice[]; memo?: string; highlightOnly?: true }
 export interface PickOptions {
   title: string;
   preview?: string;
@@ -89,6 +89,8 @@ export async function pickTags(data: TagState, options: PickOptions): Promise<Pi
     if (!multi) fields.push({ label: "$(list-selection) " + tr("כמה תגיות…", "Choose several tags…"), action: "more", alwaysShow: true });
     if (options.allowNote) fields.push({ label: "$(note) " + (options.currentMemo ? tr("ערוך הערה…", "Edit note…") : tr("הוסף הערה…", "Add note…")),
       alwaysShow: true, action: "note" });
+    if (options.allowNote) fields.push({ label: "$(edit) " + tr("הדגש בלבד", "Highlight only"),
+      action: "highlight", alwaysShow: true });
     if (options.preview && !chosen.length && fields.length) fields[0]!.detail = compact(options.preview, 160);
     picker.items = fields;
     const active = !input.trim() && chosen.length ? fields[0] : fields.find(i => i.choice);
@@ -96,7 +98,7 @@ export async function pickTags(data: TagState, options: PickOptions): Promise<Pi
   }
 
   const listeners: vscode.Disposable[] = [];
-  const picked = await new Promise<"note" | TagChoice[] | undefined>(resolve => {
+  const picked = await new Promise<"note" | "highlight" | TagChoice[] | undefined>(resolve => {
     listeners.push(
       picker.onDidChangeValue(update),
       picker.onDidTriggerButton(() => { anywhere = !anywhere; update(); }),
@@ -104,7 +106,7 @@ export async function pickTags(data: TagState, options: PickOptions): Promise<Pi
       picker.onDidAccept(() => {
         const item = picker.selectedItems[0] ?? picker.activeItems[0];
         if (!item) return;
-        if (item.action === "note") return resolve("note");
+        if (item.action === "note" || item.action === "highlight") return resolve(item.action);
         if (item.action === "apply") return resolve([...selected.values()]);
         if (item.action === "scope") anywhere = !anywhere;
         if (item.action === "more") multi = true;
@@ -121,6 +123,7 @@ export async function pickTags(data: TagState, options: PickOptions): Promise<Pi
     picker.show();
   }).finally(() => { for (const listener of listeners) listener.dispose(); picker.dispose(); });
   if (!picked) return;
+  if (picked === "highlight") return { tags: [], highlightOnly: true };
   if (picked !== "note") return { tags: picked };
   const memo = await askNote(options.currentMemo);
   return memo === undefined ? undefined : { tags: [...selected.values()], memo };

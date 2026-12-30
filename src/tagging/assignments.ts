@@ -57,7 +57,7 @@ export class TagAssignments {
     this.reselect = undefined;
     this.host.guard();
     guard();
-    let tags: TagChoice[] = [], memo: string | undefined;
+    let tags: TagChoice[] = [], memo: string | undefined, highlightOnly: true | undefined;
     if (replace) {
       const old = data.passages.get(replace.passage);
       if (!old || replace.document !== documentFor(data, pending.identity)?.id || replace.token !== data.token || quick)
@@ -72,16 +72,17 @@ export class TagAssignments {
       const result = await pickTags(data, { title, allowNote: true, preview: anchor.text,
         currentMemo: existing ? data.passages.get(existing)?.note?.text : undefined });
       if (!result) return false;
-      ({ tags, memo } = result);
+      ({ tags, memo, highlightOnly } = result);
     }
     if (!replace && anchor.parts.filter(p => p.segment).length > 1 &&
       !await confirm(tr("לשמור את הקטע מכל המקטעים שנבחרו?", "Save across these transcript segments?"),
         location, tr("שמירה", "Save"))) return false;
     const ensure = () => { this.host.guard(); guard(); };
     ensure();
-    const result = await saveCapture(this.root, pending, { tags, memo, reselect: replace?.passage, guard: ensure });
-    if (result.changed && result.tags.length === 1) this.recent = result.tags[0];
+    const result = await saveCapture(this.root, pending, { tags, memo, highlightOnly, reselect: replace?.passage, guard: ensure });
+    this.recent = result.tags.length === 1 ? result.tags[0] : undefined;
     return this.saved(data.token, result.token, { passageId: result.id },
+      highlightOnly ? tr("ההדגשה נשמרה.", "Highlight saved.") :
       memo !== undefined ? tr("הקטע וההערה עודכנו.", "Passage and note updated.") : undefined);
   }
 
