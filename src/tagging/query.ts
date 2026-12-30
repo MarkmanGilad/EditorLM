@@ -77,22 +77,29 @@ function sorted(state: VerifiedTags) {
 
 type Result = Record<string, unknown>;
 function listRows(state: VerifiedTags, query: TagQuery) {
-  const rows: Result[] = [];
-  for (const { id, name, definition, color } of filterTags(orderedTags(state.data), query.prefix ?? "")) {
-    let documents = 0, passages = 0, additions = 0, pending = 0, uncertain = 0;
-    const containing = new Set<string>();
-    for (const doc of state.data.documents.values()) if (state.loaded.has(doc.id) && matches(doc.links, [id])) documents++;
-    for (const p of state.data.passages.values()) {
-      if (!matches(p.links, [id])) continue;
-      const active = state.active.get(p.id);
-      if (!active) pending++;
-      else if (added(active)) additions++;
-      else if (active.kind === "uncertain") uncertain++;
-      else { passages++; containing.add(p.documentId); }
+  const selected = filterTags(orderedTags(state.data), query.prefix ?? "");
+  const rows = new Map(selected.map(({ id, name, definition, color }) => [id, {
+    id, name, definition, color, documents: 0, passages: 0, additions: 0, pending: 0, uncertain: 0, containing: new Set<string>(),
+  }]));
+  for (const doc of state.data.documents.values()) {
+    if (!state.loaded.has(doc.id)) continue;
+    for (const link of doc.links) {
+      const row = rows.get(link.tagId);
+      if (row) row.documents++;
     }
-    rows.push({ id, name, definition, color, documents, passages, containingDocuments: containing.size, additions, pending, uncertain });
   }
-  return rows;
+  for (const p of state.data.passages.values()) {
+    const active = state.active.get(p.id);
+    for (const link of p.links) {
+      const row = rows.get(link.tagId);
+      if (!row) continue;
+      if (!active) row.pending++;
+      else if (added(active)) row.additions++;
+      else if (active.kind === "uncertain") row.uncertain++;
+      else { row.passages++; row.containing.add(p.documentId); }
+    }
+  }
+  return [...rows.values()].map(({ containing, ...row }) => ({ ...row, containingDocuments: containing.size }));
 }
 
 function search(state: VerifiedTags, q: TagQuery, selected: Set<string>, filter: (p: Passage) => boolean, project?: string) {
@@ -193,6 +200,6 @@ export async function readTagQuery(root: string, operation: TagOperation, reques
     if (error instanceof TagError && ["changed", "busy"].includes(error.code)) {
       throw new QueryError("tag_selection_changed", "The selection changed or is temporarily busy. Retry without a cursor.");
     }
-    throw new QueryError("tagging_recovery_required", "Saved tags are unavailable. Open Tags in EditorLM to check recovery. No counts can be inferred.");
+    throw new QueryError("recovery_required", "Saved tags are unavailable. Open Tags in EditorLM to check recovery. No counts can be inferred.");
   }
 }
