@@ -161,6 +161,13 @@ test("trusted native controls and Hebrew Explorer panel share one live tag state
   const h = await host(t);
   const { text, uri } = h;
   assert.equal(h.commands.size, 24);
+  const { groupSummary } = require("../src/tagging/picker.js") as typeof import("../src/tagging/picker.js");
+  const one = { documents: 1, changes: 1, unchanged: 1, additions: 1 } as Parameters<typeof groupSummary>[0];
+  assert.equal(groupSummary(one), "מסמך אחד · שיוך חדש אחד · שיוך קיים אחד · תוספת סוכן אחת");
+  assert.equal(groupSummary(one, true), "מסמך אחד · שיוך אחד להסרה · שיוך אחד אינו קיים · תוספת סוכן אחת");
+  setInterfaceLocale("en");
+  assert.equal(groupSummary(one), "1 document · 1 new link · 1 existing link · 1 agent addition");
+  setInterfaceLocale("he");
   await h.command("documentsHe", uri);
   await assert.rejects(fs.access(path.join(h.root, tagDatabase)));
   await h.open();

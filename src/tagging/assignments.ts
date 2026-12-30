@@ -96,9 +96,11 @@ export class TagAssignments {
       return false;
     }
     const plan = (choices: TagChoice[]) => planGroup(new TagEdit(view.data), table, ids, choices, remove);
-    const target = table === "passages" ? tr(" קטעים", " passages") : tr(" מסמכים", " documents");
+    const target = ids.length === 1
+      ? table === "passages" ? tr("קטע אחד", "1 passage") : tr("מסמך אחד", "1 document")
+      : ids.length + (table === "passages" ? tr(" קטעים", " passages") : tr(" מסמכים", " documents"));
     const choice = await pickTags(view.data, {
-      title: (remove ? tr("הסרת תגיות", "Remove tags") : tr("הוספת תגיות", "Assign tags")) + " · " + ids.length + target,
+      title: (remove ? tr("הסרת תגיות", "Remove tags") : tr("הוספת תגיות", "Assign tags")) + " · " + target,
       multi: true, remove, eligible, summarize: selected => groupSummary(plan(selected), remove),
     });
     if (!choice) return false;

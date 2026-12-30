@@ -6,7 +6,8 @@ import { randomUUID } from "node:crypto";
 import { responseFitsBudget } from "../src/shared/responseBudget.js";
 import { readTagQuery } from "../src/tagging/query.js";
 import { readTags, tagDatabase, tagToken, writeTags } from "../src/tagging/store.js";
-import { TagEdit } from "../src/tagging/model.js";
+import { capture, saveCapture } from "../src/tagging/actions.js";
+import { sha, TagEdit } from "../src/tagging/model.js";
 import { sandbox, publishTestMap, saveExample } from "./taggingFixture.js";
 
 const run = (root: string, args: unknown): Promise<any> => readTagQuery(root, "find_tagged", args);
@@ -22,6 +23,43 @@ test("empty read-only calls create nothing and reject unknown fields, raw paths 
     { ...byTag, contains: "" }, { ...byTag, all_tagged: true }, { scope: "passages", document_ids: [randomUUID()] }]) {
     await assert.rejects(run(root, args));
   }
+});
+
+test("highlights are discoverable only by a requested scope and never reveal an adjacent sentence, note or another project", async t => {
+  const root = await sandbox(t), another = await sandbox(t);
+  const file = "work/מוגן.md", body = "מילים מסומנות בלבד\nשורה פרטית שאינה מסומנת";
+  await fs.writeFile(path.join(root, file), body);
+  await fs.writeFile(path.join(another, file), "מסמך של משתמש אחר");
+  await saveExample(another, file, "משתמש אחר");
+  const start = body.indexOf("מסומנות");
+  const item = await capture(root, { type: "text", source: file, normalizedHash: sha(body), start, end: start + "מסומנות".length });
+  const saved = await saveCapture(root, item, { tags: [], highlightOnly: true });
+  const note = new TagEdit(readTags(root));
+  note.memo(saved.id, "מידע מהערה פרטית");
+  await writeTags(root, note.before.token, note.changes());
+  const before = await fs.readFile(path.join(root, tagDatabase));
+  assert.equal((await list(root)).count, 0);
+  const tagged = await run(root, { scope: "passages", all_tagged: true });
+  assert.equal(tagged.count, 0);
+  assert.doesNotMatch(JSON.stringify(tagged), /מסומנות|מוגן|מידע מהערה/);
+  for (const invalid of [{ scope: "passages" }, { scope: "documents", highlights_only: true },
+    { scope: "passages", highlights_only: true, all_tagged: true },
+    { scope: "passages", highlights_only: true, passage_tags: ["אחר"] },
+    { scope: "passages", include_notes: true }])
+    await assert.rejects(run(root, invalid), { code: "invalid_tool_request" });
+  await assert.rejects(run(root, { scope: "passages", user: "foreign" }), { code: "invalid_tool_arguments" });
+  for (const criteria of [{ highlights_only: true }, { contains: "מסומנות" }, { passage_ids: [saved.id] }]) {
+    const result = await run(root, { scope: "passages", ...criteria });
+    assert.equal(result.count, 1);
+    assert.equal(result.records[0].row.text, "מסומנות");
+    assert.deepEqual(result.records[0].row.tagIds, []);
+    assert.doesNotMatch(JSON.stringify(result), /שורה פרטית|מילים|משתמש אחר|מידע מהערה/);
+  }
+  assert.equal((await run(root, { scope: "passages", contains: "שורה פרטית" })).count, 0);
+  const withNote = await run(root, { scope: "passages", highlights_only: true, include_notes: true });
+  assert.equal(withNote.records[0].row.userNote, "מידע מהערה פרטית");
+  await assert.rejects(run(another, { scope: "passages", passage_ids: [saved.id] }));
+  assert.deepEqual(await fs.readFile(path.join(root, tagDatabase)), before);
 });
 
 test("agent result separates document and passage tags, sources and drafts, additions and private notes", async t => {

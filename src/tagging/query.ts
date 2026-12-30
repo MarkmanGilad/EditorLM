@@ -28,9 +28,10 @@ function checkedRequest(operation: TagOperation, raw: unknown): TagQuery {
     if (q.prefix !== undefined && !tagSearchKey(q.prefix)) invalid();
     return q;
   }
+  if (q.highlights_only && (q.scope !== "passages" || q.passage_tags || q.passage_match)) invalid();
   if (q.scope === "documents" && (q.passage_tags || q.passage_ids || q.passage_match || q.contains || q.include_agent_additions || q.include_notes)) invalid();
   if (q.contains && !passageSearchKey(q.contains) || q.document_match && !q.document_tags || q.passage_match && !q.passage_tags) invalid();
-  const filter = q.document_tags || q.document_ids || q.passage_tags || q.passage_ids || q.contains;
+  const filter = q.document_tags || q.document_ids || q.passage_tags || q.passage_ids || q.contains || q.highlights_only;
   if (!!q.all_tagged === !!filter) invalid();
   return q;
 }
@@ -179,8 +180,10 @@ export async function readTagQuery(root: string, operation: TagOperation, reques
     const docTags = tags(data, query.document_tags), passageTags = tags(data, query.passage_tags);
     if (query.document_ids?.some(id => !data.documents.has(id)) || query.passage_ids?.some(id => !data.passages.has(id))) invalid();
     const relevant = (passage: Passage) => (!query.passage_ids || query.passage_ids.includes(passage.id))
+      && (!query.highlights_only || !passage.links.length)
+      && (!query.all_tagged || !!passage.links.length)
       && matches(passage.links, passageTags, query.passage_match);
-    const narrowed = query.passage_ids || passageTags;
+    const narrowed = query.passage_ids || passageTags || query.highlights_only || query.scope === "passages" && query.all_tagged;
     const withPassages = new Set([...data.passages.values()].filter(relevant).map(p => p.documentId));
     const selected = new Set([...data.documents.values()].filter(d =>
       (!query.document_ids || query.document_ids.includes(d.id)) && matches(d.links, docTags, query.document_match)
