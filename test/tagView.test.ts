@@ -1,0 +1,202 @@
+import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+import { passageSearchKey, tagSearchKey, type PanelState } from "../src/tagging/panelContract.js";
+
+const {tagFixture, sample} = require(resolve("test/tagViewFixture.cjs"));
+const turn = () => new Promise<void>(done => setImmediate(done));
+const plain = (item: unknown) => JSON.parse(JSON.stringify(item));
+const ready = {type:"ready"};
+const action = (value: unknown, token = "version-1") => ({type:"perform", token, action:value});
+
+test("the single Explorer view loads only local scripts and sends project content as data", async () => {
+  const state = sample("he");
+  state.passages[0].text = "</script><img src=x>";
+  const f = tagFixture({state:async () => state});
+  assert.deepEqual(plain(f.registrations), [{name:"editorlm.tags",options:{webviewOptions:{retainContextWhenHidden:true}}}]);
+  assert.equal(f.webview.options.enableCommandUris,false);
+  assert.deepEqual(Array.from(f.webview.options.localResourceRoots,String), ["https://tag-panel.test/resources/tagging"]);
+  assert.match(f.webview.html,/default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'nonce-[a-f0-9]{48}'/);
+  assert.doesNotMatch(f.webview.html,/unsafe-|<img|version-1|תְּמִיכָה/u);
+  for (const file of ["results.js","panel.js","toolbar.js","rows.js"]) {
+    const source = readFileSync("resources/tagging/" + file,"utf8");
+    assert.ok(f.webview.html.includes(file));
+    assert.doesNotMatch(source, /(?:innerHTML|outerHTML|insertAdjacentHTML|localStorage|sessionStorage|\.getState\(|\.setState\(|fetch\(|navigator\.clipboard|eval\()/);
+  }
+  await f.instance.show({passageId:"p2"});
+  assert.deepEqual(f.commands,["editorlm.tags.focus"]);
+  assert.equal(f.messages.length,0);
+  f.send(ready);
+  await turn();
+  assert.equal(f.messages[0].state.passages[0].text,state.passages[0].text);
+  assert.equal(f.messages[0].focus.passageId,"p2");
+  f.instance.refresh();
+  await turn();
+  assert.equal(f.messages.at(-1).focus,undefined);
+  assert.equal(f.actions.length,0);
+  const first = f.webview.html;
+  f.close(); f.resolve();
+  assert.notEqual(f.webview.html,first);
+  f.instance.dispose();
+  f.send(ready);
+  await f.instance.show();
+  assert.equal(f.commands.length,1);
+  assert.equal(f.gone,true);
+});
+
+test("tag actions reject stale tokens, unrecognized data, duplicate IDs and unavailable targets", async () => {
+  const f = tagFixture();
+  f.send(ready);
+  await turn();
+  for (const invalid of [
+    {type:"open",id:"../outside"}, {type:"open",id:"p1",path:"local"},
+    {type:"runCommand",id:"p1"}, {type:"quickTag"}, {type:"redo"}, {type:"copy",id:"review1"},
+    {type:"open",id:"review2"}, {type:"copy",id:"uncertain"}, {type:"original",id:"p2"},
+    {type:"open",id:"unavailable"}, {type:"approve",id:"p1"}, {type:"approve",id:"review2"},
+    {type:"reselect",id:"p1"}, {type:"tagPassages",ids:[]}, {type:"tagPassages",ids:["p1","p1"]},
+    {type:"tagPassages",ids:["p1","review1"]}, {type:"untagPassages",ids:["unavailable"]},
+    {type:"tagDocuments",ids:["p1"]}, {type:"purgeDocument",id:"unknown"},
+    {type:"deleteTag",id:"p1"}, {type:"purgeProject",ids:[]}, null, "open"
+  ]) {
+    f.send(action(invalid)); await turn();
+    assert.equal(f.actions.length,0,JSON.stringify(invalid));
+  }
+  f.send(action({type:"open",id:"p1"},"expired"));
+  await turn();
+  assert.equal(f.actions.length,0);
+  const expected = [
+    {type:"open",id:"p1"}, {type:"original",id:"p4"}, {type:"copy",id:"agent"},
+    {type:"note",id:"p3"}, {type:"approve",id:"review1"}, {type:"reselect",id:"review2"},
+    {type:"tagDocuments",ids:["a","f"]}, {type:"untagPassages",ids:["p5","p1"]},
+    {type:"editTag",id:"support"}, {type:"undo"}, {type:"toggleHighlights"}
+  ];
+  for (const accepted of expected) { f.send(action(accepted)); await turn(); }
+  assert.deepEqual(plain(f.actions),expected.map(action => ({action,token:"version-1"})));
+  f.instance.dispose();
+});
+
+test("only the latest tagging projection and focus survive out-of-order reads and disposal", async () => {
+  const waiting: ((state:PanelState) => void)[] = [];
+  const f = tagFixture({state:() => new Promise(resolve => waiting.push(resolve))});
+  f.send(ready);
+  void f.instance.show({documentIds:["a"]}); await turn();
+  void f.instance.show({passageId:"p3"}); await turn();
+  assert.equal(waiting.length,3);
+  waiting[2]({...sample(),token:"new"}); await turn();
+  waiting[1](sample()); waiting[0](sample()); await turn();
+  assert.equal(f.messages.length,1);
+  assert.equal(f.messages[0].state.token,"new");
+  assert.equal(f.messages[0].focus.passageId,"p3");
+  f.instance.refresh(); f.instance.dispose();
+  waiting[3](sample()); await turn();
+  assert.equal(f.messages.length,1);
+});
+
+test("review failures stay private and retained views receive a pending operation result once", async () => {
+  let fail = true, complete!: (ok:boolean) => void;
+  const f = tagFixture({
+    state:async () => { if (fail) throw Error("private error"); return sample(); },
+    perform:async () => { if (fail) throw Error("private failure"); return new Promise(resolve => { complete = resolve; }); }
+  });
+  f.send(ready); await turn();
+  assert.equal(f.messages.at(-1).type,"unavailable");
+  fail = false;
+  f.send({type:"retry"}); await turn();
+  assert.equal(f.messages.at(-1).type,"state");
+  const request = action({type:"tagPassages",ids:["p1"]});
+  f.send(request); f.send(request); await turn();
+  assert.equal(f.actions.length,1);
+  f.visible(false); complete(true); await turn();
+  f.visible(true); await turn();
+  assert.equal(f.messages.filter((m: {status:string}) => m.status === "done").length,1);
+  fail = true;
+  f.send(request); await turn();
+  assert.ok(f.messages.some((m:{status:string}) => m.status === "failed"));
+  assert.doesNotMatch(JSON.stringify(f.messages),/private error|private failure/);
+  f.instance.dispose();
+});
+
+test("a late answer stays in its own project and cannot acknowledge another project's pending action", async () => {
+  let current = sample();
+  const pending: ((ok:boolean) => void)[] = [];
+  const f = tagFixture({
+    state:async () => current,
+    perform:() => new Promise(resolve => pending.push(resolve))
+  });
+  f.send(ready); await turn();
+  f.send(action({type:"copy",id:"p4"})); await turn();
+  // Even recycled identifiers and the same token cannot cross a new scope.
+  current = {...sample(),scopeId:"different"};
+  f.instance.refresh(); await turn();
+  f.send(action({type:"copy",id:"p4"})); await turn();
+  assert.equal(pending.length,2);
+  pending[0](true); await turn();
+  assert.ok(!f.messages.some((m:{status:string}) => m.status === "done"));
+  pending[1](false); await turn();
+  assert.equal(f.messages.at(-1).status,"cancelled");
+  f.visible(false);
+  f.send(action({type:"copy",id:"p4"})); await turn();
+  assert.equal(f.actions.length,2);
+  f.visible(true); await turn();
+  assert.ok(f.messages.some((m:{status:string}) => m.status === "stale"));
+  f.instance.dispose();
+});
+
+test("retry a dropped result after reopening exactly once", async () => {
+  let dropped = false, seen = 0;
+  const f = tagFixture({post:async (message:{type:string}) => {
+    if (message.type === "result") {
+      if (!dropped) { dropped = true; throw Error("disposed connection"); }
+      seen++;
+    }
+    return true;
+  }});
+  f.send(ready); await turn();
+  f.send(action({type:"copy",id:"p1"})); await turn();
+  assert.equal(seen,0);
+  f.visible(false); f.visible(true); await turn();
+  assert.equal(seen,1);
+  f.instance.refresh(); await turn();
+  assert.equal(seen,1);
+  f.instance.dispose();
+});
+
+test("tag name and passage filtering use shared keys, independent units, direct counts and distinct content", () => {
+  const state = sample("he");
+  state.tags.push({id:"exact",name:"תמ",color:"#222222",definition:""});
+  state.tags.push({id:"alt",name:"תמיכה",color:"#222222",definition:""});
+  const script = readFileSync("resources/tagging/results.js","utf8");
+  const projection = runInNewContext(script + "; new TagResults(state)", {state,nameKey:tagSearchKey,contentKey:passageSearchKey});
+  const ids = (name:string,anywhere=false) => Array.from(projection.findTags(name,anywhere), (entry:any) => entry.tag.id);
+  assert.deepEqual(ids("\u200f תּּמ  "),["exact","alt","support"]);
+  assert.ok(!ids("ת").includes("school"));
+  assert.deepEqual(ids("מקצועית"),[]);
+  assert.deepEqual(ids("מקצועית",true),["support"]);
+  assert.deepEqual(ids("A"),["latin"]);
+  assert.deepEqual(ids("5"),["number"]);
+  assert.deepEqual(ids("🌱"),["symbol"]);
+  const query = (filters:object) => projection.project({text:"",...filters});
+  const all = query({tag:"support"});
+  assert.deepEqual(plain(all.counts),{source:6, agent:0, uncertain:0});
+  assert.equal(all.direct.length,0);
+  assert.equal(all.unavailable.length,1);
+  assert.equal(all.reviews.length,2);
+  const subset = query({tag:"support",docTag:"year"});
+  assert.equal(subset.counts.source,5);
+  assert.equal(subset.sourceDocuments,3);
+  assert.equal(subset.docs.size,4);
+  assert.equal(subset.missing.length,1);
+  assert.equal(query({tag:"year",text:"unknown",notes:true}).direct.length,4);
+  assert.equal(query({tag:"support",text:"תמיכה  \tמקצועית"}).counts.source,1);
+  assert.equal(query({text:"Professional support"}).counts.source,0);
+  assert.equal(query({text:"AgentOnly"}).counts.agent,0);
+  assert.equal(query({text:"AgentOnly",agents:true}).counts.agent,1);
+  assert.equal(query({kind:"uncertain"}).counts.uncertain,1);
+  assert.equal(query({text:"My own note"}).counts.source,0);
+  assert.equal(query({notes:true}).counts.source,2);
+  assert.equal(query({documents:new Set()}).counts.source,0);
+  const diff = runInNewContext(script + "; tagDifference", {nameKey:tagSearchKey,contentKey:passageSearchKey});
+  assert.deepEqual(plain(diff("🌱 יש","🌱 אין")),[["🌱 ","יש",""],["🌱 ","אין",""]]);
+});
