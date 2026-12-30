@@ -10,28 +10,8 @@ const report = process.env.EDITORLM_TEST_REPORT;
 const origin = "https://tag-panel.test/";
 const dark = ":root {--vscode-sideBar-background:#252526;--vscode-sideBar-foreground:#ccc;--vscode-descriptionForeground:#b7b7b7;--vscode-input-background:#3c3c3c;--vscode-textLink-foreground:#75beff;--vscode-input-placeholderForeground:#b4b4b4;--vscode-badge-background:#4d4d4d;--vscode-badge-foreground:#fff;--vscode-editorWarning-foreground:#cca700;--vscode-focusBorder:#007fd4;--vscode-dropdown-background:#3c3c3c;--vscode-button-background:#0e639c;--vscode-button-foreground:#fff;--vscode-button-secondaryBackground:#444;--vscode-errorForeground:#f48771;color-scheme:dark;}";
 const light = ":root {--vscode-sideBar-background:#f3f3f3;--vscode-input-background:#fff;--vscode-dropdown-background:#fff;--vscode-sideBarSectionHeader-background:#e7e7e7;--vscode-list-inactiveSelectionBackground:#e4e6f1;color-scheme:light;}";
-const run = async browser => {
-  const page = await browser.newPage({viewport:{width:280,height:700},serviceWorkers:"block"});
-  page.setDefaultTimeout(4200);
+async function wire(page, fixture, getTheme = () => light) {
   const problems = [], blocked = [];
-  let data = sample("he"), outcome = true, theme = light;
-  const fixture = tagFixture({
-    file:process.env.EDITORLM_TEST_TAG_BUNDLE,
-    state:async () => data,
-    perform:async action => {
-      if (outcome === "error") throw Error("sensitive exception");
-      if (outcome && action.type === "approve") {
-        const item = data.passages.find(row => row.id === action.id);
-        item.text = item.review.candidate;
-        item.review = undefined;
-      }
-      return outcome;
-    },
-    post:async payload => {
-      await page.evaluate(value => window.postMessage(value,location.origin),payload);
-      return true;
-    }
-  });
   page.on("pageerror", error => { problems.push(error.message); console.error("Page exception",error.message); });
   page.on("console", message => { if (message.type()==="error") { problems.push(message.text()); console.error("Browser console",message.text()); } });
   await page.route("**/*",route => {
@@ -41,7 +21,7 @@ const run = async browser => {
     if (url.startsWith(origin) && /^resources\/tagging\/(?:panel\.css|(?:panel|toolbar|rows|results)\.js)$/.test(leaf)) {
       const css = leaf.endsWith(".css");
       return route.fulfill({contentType:css ? "text/css" : "application/javascript",
-        body:fs.readFileSync(leaf,"utf8") + (css ? theme : "")});
+        body:fs.readFileSync(leaf,"utf8") + (css ? getTheme() : "")});
     }
     blocked.push(url);
     return route.abort();
@@ -60,19 +40,44 @@ const run = async browser => {
     const overflow = await page.evaluate(() => [...document.querySelectorAll("body,main,.scroll,article,.commands,.wrap,.selection,nav,.read")].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className));
     assert.deepEqual(overflow,[],name);
   };
-  const refresh = async next => {
-    data = next;
-    const count = fixture.messages.length;
-    fixture.instance.refresh();
-    await waitFor(() => fixture.messages.length>count);
-    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-  };
   const waitFor = async check => {
     for (let i=0;i<150;i++) {
       if (await check()) return;
       await new Promise(resolve=>setTimeout(resolve,20));
     }
     assert.fail("Timed out waiting for " + check);
+  };
+  return {problems, blocked, button, pick, key, screen, waitFor};
+}
+
+const run = async browser => {
+  const page = await browser.newPage({viewport:{width:280,height:700},serviceWorkers:"block"});
+  page.setDefaultTimeout(4200);
+  let data = sample("he"), outcome = true, theme = light;
+  const fixture = tagFixture({
+    file:process.env.EDITORLM_TEST_TAG_BUNDLE,
+    state:async () => data,
+    perform:async action => {
+      if (outcome === "error") throw Error("sensitive exception");
+      if (outcome && action.type === "approve") {
+        const item = data.passages.find(row => row.id === action.id);
+        item.text = item.review.candidate;
+        item.review = undefined;
+      }
+      return outcome;
+    },
+    post:async payload => {
+      await page.evaluate(value => window.postMessage(value,location.origin),payload);
+      return true;
+    }
+  });
+  const {problems, blocked, button, pick, key, screen, waitFor} = await wire(page,fixture,() => theme);
+  const refresh = async next => {
+    data = next;
+    const count = fixture.messages.length;
+    fixture.instance.refresh();
+    await waitFor(() => fixture.messages.length>count);
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   };
   const reload = async (state, style) => {
     theme = style; data = state;
@@ -185,6 +190,7 @@ const run = async browser => {
     outcome = true;
     await refresh({...sample(), scopeId:"second", token:"second-scope"});
     assert.equal(await page.locator(".selection").count(),0);
+    assert.equal(await page.evaluate(()=>document.activeElement.dataset.key),undefined);
     await key("name").waitFor();
     const next = sample();
     next.tags[0].name="<img onerror='throw 1' src='https://example.invalid'>" + "Long".repeat(28);
@@ -417,4 +423,5 @@ const run = async browser => {
   }
 };
 
-withTestBrowser(chromium,run).catch(error => { console.error(error); process.exitCode = 1; });
+module.exports = {wire, origin};
+if (require.main === module) withTestBrowser(chromium,run).catch(error => { console.error(error); process.exitCode = 1; });

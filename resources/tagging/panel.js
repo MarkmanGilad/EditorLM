@@ -8,6 +8,27 @@
   const defaults = () => ({text:"", kind:"", notes:false, agents:false});
   const focusByKey = value => [...root.querySelectorAll("[data-key]")].find(node => node.dataset.key === value);
 
+  // Keep keyboard focus visible under the sticky document heading, including
+  // after zoom or a narrower sidebar. A passive refresh retains the reading position.
+  function revealControl(node, preserveTop = false) {
+    if (!node?.matches(":focus-visible")) return;
+    const scroll = node.closest(".scroll");
+    if (!scroll) return;
+    const frame = scroll.getBoundingClientRect();
+    const fits = target => {
+      const box = target.getBoundingClientRect();
+      const heading = target.closest("article")?.closest(".result-group")?.firstElementChild;
+      const top = frame.top + (heading?.getBoundingClientRect().height || 0);
+      return box.top >= top - 1 && Math.min(box.bottom,box.top + frame.bottom - top) <= frame.bottom + 1;
+    };
+    if (fits(node)) return;
+    if (preserveTop) {
+      const row = [...scroll.querySelectorAll("[data-row]")].find(fits);
+      if (row) return row.focus({preventScroll:true});
+    }
+    node.scrollIntoView({block:node.getBoundingClientRect().height > frame.height * .7 ? "start" : "nearest"});
+  }
+
   class Panel {
     constructor() {
       this.filter = defaults();
@@ -161,6 +182,7 @@
       this.page = back.page;
       this.render("tab:" + this.tab);
       this.scroll.scrollTop = back.top;
+      revealControl(document.activeElement,true);
     }
 
     focus(request) {
@@ -306,6 +328,7 @@
         this.closed = closed;
         this.render(this.multi ? "end" : "multi");
         this.scroll.scrollTop = top;
+        revealControl(document.activeElement,true);
       }
     }
 
@@ -319,7 +342,7 @@
 
     expand(id) {
       if (this.expanded.has(id)) this.expanded.delete(id); else this.expanded.add(id);
-      this.render();
+      this.render("row:" + id);
       focusByKey("row:" + id)?.scrollIntoView({block:"nearest"});
     }
 
@@ -419,7 +442,7 @@
       const entries = this.entries.slice(this.page * pageSize,(this.page + 1) * pageSize);
       const rows = element("section", "results");
       let previous, kind, container = rows;
-      for (const {group,row} of entries) {
+      for (const [position,{group,row}] of entries.entries()) {
         if (group && previous !== group) {
           if (kind !== group.kind && ["agent","uncertain"].includes(group.kind)) rows.append(element("h3", "",
             group.kind === "agent" ? t("Agent additions", "תוספות סוכן") : t("Uncertain origin","מקור לא ודאי")));
@@ -430,7 +453,7 @@
           kind = group.kind;
           previous = group;
         }
-        if (row) container.append(this.tab === "docs" ? documentRow(this,row) : passageRow(this,row));
+        if (row) container.append(this.tab === "docs" ? documentRow(this,row,position) : passageRow(this,row,position));
       }
       if (!entries.length) {
         const text = this.tab === "review" ? t("No matches to review.", "אין שיוכים לבדיקה.") :
@@ -442,7 +465,12 @@
         }
       }
       if (this.pages > 1) {
-        const move = by => { this.page += by; this.render(undefined,true); this.scroll.querySelector(".results")?.scrollIntoView(); };
+        const move = by => {
+          this.page += by;
+          const first = this.entries[this.page * pageSize];
+          this.render(first.row ? "row:" + first.row.id : "group:" + first.group.key,true);
+          this.scroll.querySelector(".results")?.scrollIntoView();
+        };
         const prev = button(t("Previous page","עמוד קודם"), () => move(-1),"link");
         const next = button(t("Next page","עמוד הבא"), () => move(1),"link");
         prev.disabled = this.page === 0;
@@ -489,7 +517,10 @@
     }
 
     render(focus, reset = false) {
-      const old = document.activeElement, target = focus || old?.dataset.key;
+      // On first paint the focused DOM element can still belong to a previous project.
+      const old = this.list ? document.activeElement : null, target = focus || old?.dataset.key;
+      const owned = root.contains(old), inRow = old?.closest("article")?.querySelector("[data-row]")?.dataset.row;
+      const index = inRow ? this.list.findIndex(item => item.id === inRow) : -1;
       const cursor = old?.type === "search" ? [old.selectionStart,old.selectionEnd] : undefined;
       const top = reset ? 0 : this.scroll?.scrollTop || 0;
       const scope = this.selectedOnly ? {ids:this.checked, documents:this.tab === "docs"} : undefined;
@@ -541,12 +572,20 @@
       const nav = this.navigation();
       if (nav) root.append(nav);
       this.refreshDictionary();
-      const ref = target && focusByKey(target);
+      let ref = target && focusByKey(target);
+      if ((!ref || ref.disabled) && (owned || focus)) {
+        // A removed item returns to the same position, or the preceding last row.
+        const neighbor = this.list[Math.min(index,this.list.length - 1)];
+        ref = inRow && (focusByKey("more:" + inRow) || neighbor && focusByKey("row:" + neighbor.id)) ||
+          old?.closest(".dictionary") && focusByKey("menu") ||
+          focusByKey("tab:" + this.tab) || focusByKey("menu") || focusByKey("end");
+      }
       if (ref) {
         ref.focus({preventScroll:true});
         if (cursor && ref.type === "search") ref.setSelectionRange(...cursor);
       }
       scroll.scrollTop = top;
+      if (focus || ref && ref.dataset.key !== target) revealControl(ref,focus === "multi");
       if (this.active && !this.visible.has(this.active) && !this.closed.size && !this.selectedOnly) {
         this.active = undefined;
         if (!notice.childNodes.length) this.message(t("The active item is no longer in these results.","הפריט הפעיל כבר אינו בתוצאות האלה."),
@@ -557,6 +596,7 @@
 
   let panel = new Panel(), scope;
   root.addEventListener("keydown", event => panel.keys(event));
+  new ResizeObserver(() => revealControl(document.activeElement)).observe(document.documentElement);
   document.addEventListener("click", event => {
     if (panel.pending) { event.preventDefault(); event.stopPropagation(); }
   }, true);
