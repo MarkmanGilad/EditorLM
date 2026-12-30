@@ -105,6 +105,11 @@ function open(doc) {
   return [
     ' const show = (file,type)=>api.commands.executeCommand("vscode.openWith",api.Uri.file(file),type,{preview:false});',
     ' const notes = '+JSON.stringify(p.join(root,md))+';',
+    ' context.subscriptions.push(api.window.onDidChangeTextEditorSelection(event=>{',
+    '   const editor=event.textEditor;',
+    '   if (editor.document.uri.fsPath!==api.Uri.file(notes).fsPath) return;',
+    '   log({markdownRange:[editor.document.offsetAt(editor.selection.start),editor.document.offsetAt(editor.selection.end)]});',
+    ' }));',
     ' api.commands.registerCommand("test.word",()=>show('+JSON.stringify(p.join(root,word))+',"ooxmlViewer.docxEditor"));',
     ' api.commands.registerCommand("test.text",async()=>{',
     '   await show(notes,"default");',
@@ -195,6 +200,10 @@ async function verify(page,test,report) {
     console.log('Saved exact passage',path,anchor.start);
     fs.writeFileSync(p.join(report,'selections.json'),JSON.stringify(evidence,null,2));
   };
+  function lastMarkdownRange() {
+    const events = fs.readFileSync(reportPath('tabs.jsonl'),'utf8').trim().split('\n').map(line=>JSON.parse(line));
+    return events.findLast(event=>event.markdownRange)?.markdownRange;
+  }
   for (const [file,name] of [[pdf,'הוכחה'],[word,'ליווי'],[md,'טיוטה']]) {
     if (file===word) await chord(page,'F9');
     if (file===md) {
@@ -209,6 +218,14 @@ async function verify(page,test,report) {
     if (frame) {
       await frame.waitForSelector('.elm-reading-chip',{visible:true,timeout:8000});
       await page.screenshot({path:reportPath('tag-'+p.extname(file).slice(1)+'.png')});
+    }
+    if (file===md) {
+      // Closing with the original range would let tab restoration fake a successful jump.
+      await chord(page,'End');
+      await until('caret moved past the Markdown passage',()=>{
+        const range = lastMarkdownRange();
+        return range && range[0]===range[1] && range[0]>test.checked[md].quote.length;
+      });
     }
     await chord(page,'w');
     await delay(450);
@@ -234,13 +251,29 @@ async function verify(page,test,report) {
     const {id,quote} = evidence.find(row=>row.path===path);
     const entry = await panel.waitForSelector('button.read[data-row="'+id+'"]',{visible:true,timeout:6500});
     assert.equal(await entry.$eval('.quote', el=>el.textContent),quote);
+    const started = performance.now();
     await entry.click();
-    await verifyTarget(page,path,id,quote,suffix,false);
+    if (path===md) {
+      await until('Markdown passage opened with the saved range',async()=>{
+        const selection = lastMarkdownRange();
+        return selection?.[0]===0 && selection[1]===quote.length &&
+          await page.evaluate(() => !!document.querySelector('.monaco-editor.focused .selected-text'));
+      });
+      const checkedMs = Math.round(performance.now()-started);
+      assert.deepEqual(lastMarkdownRange(),[0,quote.length]);
+      fs.appendFileSync(reportPath('click-verification.jsonl'),JSON.stringify({path,id,reopened:false,range:lastMarkdownRange(),checkedMs})+'\n');
+      await page.screenshot({path:reportPath('return-md.png')});
+      console.log('Explorer click returned to the saved Markdown selection',checkedMs,'ms');
+      await chord(page,'w');
+      return;
+    }
+    await verifyTarget(page,path,id,quote,suffix,false,started);
   }
   await open(pdf);
   await open(word);
   await open(pdf,'-again');
   await open(word,'-again');
+  await open(md);
   for (const path of [pdf,word,md]) assert.equal(digest(p.join(test.root,path)),test.checked[path].hash);
   const state = readTags(test.root);
   assert.equal(state.passages.size,3);
@@ -255,7 +288,7 @@ const sidebarVisible = page=>page.evaluate(()=>{
   return !!sidebar && sidebar.getBoundingClientRect().width > 0 && getComputedStyle(sidebar).visibility !== 'hidden';
 });
 
-async function verifyTarget(page,path,id,quote,suffix,reopened) {
+async function verifyTarget(page,path,id,quote,suffix,reopened,started) {
   await until('active editor for '+path,()=>page.evaluate(name=>
     [...document.querySelectorAll('.tabs-container .tab.active')].some(el=>
       el.textContent.includes(name) && el.getClientRects().length>0),p.basename(path)));
@@ -294,7 +327,8 @@ async function verifyTarget(page,path,id,quote,suffix,reopened) {
   assert.ok(result.visible,'incorrect occurrence on screen '+JSON.stringify(result));
   assert.ok(Math.abs(result.left-Math.min(...result.highlighted.map(pair=>pair[0])))<5);
   assert.ok(Math.abs(result.right-Math.max(...result.highlighted.map(pair=>pair[1])))<5);
-  fs.appendFileSync(reportPath('click-verification.jsonl'),JSON.stringify({path,id,reopened,...result})+'\n');
+  const checkedMs = started===undefined ? undefined : Math.round(performance.now()-started);
+  fs.appendFileSync(reportPath('click-verification.jsonl'),JSON.stringify({path,id,reopened,checkedMs,...result})+'\n');
   await page.screenshot({path:reportPath('return-'+p.extname(path).slice(1)+suffix+'.png')});
   console.log(reopened?'Restored exact highlight after editor restart':'Explorer click returned to exact highlight',path);
   await delay(350);
