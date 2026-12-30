@@ -163,7 +163,10 @@ test("only non-billable read methods acquire the shared deadline and IPC leaves 
   for (const method of ["lookup_impairment_schedule", "extract_law_provision"]) assert.equal(managedReadOperation(method), "schedule");
   for (const method of ["embed", "managed_tool", "manage_capabilities", "account_snapshot", undefined]) assert.equal(managedReadOperation(method), undefined);
   const bridge = await readFile("src/integrations/editorLmBridge.ts", "utf8");
-  assert.match(bridge, /return await \(operation \? withManagedReadDeadline\(operation, run\) : run\(\)\)/);
+  // Keep the deadline on the request itself. A saved-tag read checks access
+  // once more after the result is available and before it leaves the bridge.
+  assert.match(bridge, /const result = await \(operation \? withManagedReadDeadline\(operation, run\) : run\(\)\);/);
+  assert.match(bridge, /if \(tagRead\) await checkTagReader\(workspace, request\.host\);\s*return result;/);
   const client = await readFile("src/mcp/bridgeClient.ts", "utf8");
   assert.match(client, /managedReadOperation\(method\) \? MANAGED_READ_BRIDGE_TIMEOUT_MS/);
 });
