@@ -403,6 +403,7 @@ test('packaging rejects unadapted viewers and missing navigation, direction, ref
     ['extension','registerTagging'], ['extension','registerTagViewers'], ['extension','readTagQuery'],
     ['tagging/registration','editorlm.tagsReady'], ['tagging/viewerMapping','wordLocations'],
     ['extension','nestedProjectFolder'], ['shared/projectBoundary','ProjectBoundary'],
+    ['extension','checkTagReader'], ['integrations/editorLmBridge','checkTagReader'],
     ['extension','locationMapSha256'], ['tagging/viewerMapping','locationMapSha256'],
     ['tagging/readingSession','retainedWords'], ['integrations/pdfViewer','trackPdfView'],
     ['mcp/server','editorlm_find_tagged'], ['integrations/codexMcpConfig','editorlm_list_tags']
