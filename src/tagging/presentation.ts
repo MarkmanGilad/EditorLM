@@ -50,6 +50,13 @@ export function caveat(a: Anchor, source: string) {
   return labels.join(" · ");
 }
 
+// The original location stays intact in the map, JSON and agent responses.
+// Translate only known paths, never an opaque identifier or user-provided sheet name.
+const wordParts: Record<string, [string, string]> = {
+  paragraph: ["פסקה", "Paragraph"], table: ["טבלה", "Table"], row: ["שורה", "Row"],
+  cell: ["תא", "Cell"], visual: ["איור", "Figure"], textbox: ["תיבת טקסט", "Text box"], label: ["תווית", "Label"],
+};
+
 function address(location: string) {
   const page = /^page\[(\d+)\]$/.exec(location);
   if (page) return tr("עמוד ", "Page ") + page[1];
@@ -59,6 +66,17 @@ function address(location: string) {
   if (line) return tr("שורה ", "Line ") + line[1];
   const row = /^(?:sheet\[(.*)\]\/)?row\[(\d+)\]$/.exec(location);
   if (row) return (row[1] ? row[1] + " · " : "") + tr("שורה ", "Row ") + row[2];
+  const sheet = /^sheet\[(.*)\]$/.exec(location);
+  if (sheet) return tr("גיליון ", "Sheet ") + sheet[1];
+  if (/^(?:paragraph|table|visual|textbox)\[/.test(location)) {
+    const result: string[] = [];
+    for (const step of location.split("/")) {
+      const match = /^([a-z]+)\[(\d+)\]$/.exec(step);
+      if (!match || !Object.hasOwn(wordParts, match[1])) return location;
+      result.push(tr(...wordParts[match[1]]!) + " " + match[2]);
+    }
+    return result.join(" · ");
+  }
   return location;
 }
 
