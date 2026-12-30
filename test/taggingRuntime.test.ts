@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { initializeTestProject } from "./projectFixture.js";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -16,15 +18,27 @@ import { sandbox, saveExample } from "./taggingFixture.js";
 test("retained stdio runtimes discover and call both read-only tools in all three host modes", { timeout: 60_000 }, async t => {
   const root = await sandbox(t);
   const project = join(root, "fixture");
-  await fs.mkdir(join(project, ".editorlm", "state"), { recursive: true });
-  await fs.mkdir(join(project, "work"));
+  await fs.mkdir(project);
+  await initializeTestProject(project);
   const file = "work/סיכום.md";
   await fs.writeFile(join(project, file), "טקסט ייחודי");
   await saveExample(project, file, "ייחודי");
   const before = await fs.readFile(join(project, tagDatabase));
-  const enabled = (hosts: string[]) => fs.writeFile(join(project, ".editorlm", "state", "capabilities.json"),
-    JSON.stringify({ schemaVersion: 1, hosts, enabled: {}, pendingReload: false }));
-  const vscode = { workspace: { isTrusted: true, workspaceFolders: [{ uri: { fsPath: project } }], textDocuments: [] as any[] } };
+  const capabilities = join(project, ".editorlm", "state", "capabilities.json");
+  const original = JSON.parse(await fs.readFile(capabilities, "utf8"));
+  const enabled = (hosts: string[]) => fs.writeFile(capabilities, JSON.stringify({ ...original, hosts }));
+  const current = { uri: { scheme: "file", fsPath: project } };
+  let onRead: (() => void) | undefined;
+  const vscode = { workspace: { isTrusted: true, workspaceFolders: [current],
+    // This getter is evaluated when the real query verifies a document. Initial
+    // tool discovery and the bridge's admission checks have already succeeded.
+    get textDocuments() {
+      const next = onRead;
+      onRead = undefined;
+      next?.();
+      return [];
+    },
+  } };
   const context = { globalStorageUri: { fsPath: join(root, "data") }, logUri: { fsPath: join(root, "log") },
     globalState: { get: () => "en" }, extensionPath: process.cwd(), extension: { packageJSON: { version: "0.0.1" } } };
   const runtime = await installMcpRuntime(context);
@@ -45,6 +59,13 @@ test("retained stdio runtimes discover and call both read-only tools in all thre
     };
     bridge = require("../src/integrations/editorLmBridge.js") as typeof import("../src/integrations/editorLmBridge.js");
   } finally { mod._load = native; }
+  const session = process.env.EDITORLM_DESKTOP_SESSION_FILE;
+  // Scope the mode switch to this process. No session or provider is opened.
+  process.env.EDITORLM_DESKTOP_SESSION_FILE = join(root, "fixture-session.json");
+  t.after(() => {
+    if (session === undefined) delete process.env.EDITORLM_DESKTOP_SESSION_FILE;
+    else process.env.EDITORLM_DESKTOP_SESSION_FILE = session;
+  });
   const handle = await bridge.startEditorLmBridge(context as any, {} as any, async () => { throw Error("unexpected viewer"); });
   try {
     assert.ok(handle.registryPath.startsWith(root));
@@ -79,7 +100,31 @@ test("retained stdio runtimes discover and call both read-only tools in all thre
           if (name === "editorlm_find_tagged") assert.equal(payload.records[0].row.text, "ייחודי");
           assert.doesNotMatch(JSON.stringify(result), /הערה פנימית/);
         }
+        const pending = async (change: () => void, tool = "editorlm_find_tagged") => {
+          let reached = false;
+          onRead = () => { reached = true; change(); };
+          const reply = await call("tools/call", { name:tool, arguments: tool === "editorlm_list_tags" ? {} : {
+            scope: "passages", passage_tags: ["תמיכה מקצועית"],
+          } });
+          assert.equal(reached,true,"change must occur during the tag read");
+          assert.ok(reply.error || reply.result?.isError,"an outdated grant cannot release the result");
+          assert.doesNotMatch(JSON.stringify(reply), /ייחודי|תמיכה מקצועית|הערה פנימית|work\//);
+        };
+        await pending(()=> { vscode.workspace.isTrusted = false; });
+        vscode.workspace.isTrusted = true;
+        await pending(()=> { vscode.workspace.workspaceFolders.push({ uri:{scheme:"file", fsPath:root} }); }, "editorlm_list_tags");
+        vscode.workspace.workspaceFolders = [current];
+        await pending(()=> { vscode.workspace.workspaceFolders = [{ uri:{ scheme:"file", fsPath:root } }]; });
+        vscode.workspace.workspaceFolders = [current];
+        await pending(()=>writeFileSync(capabilities,JSON.stringify({ ...original,hosts:agentHostIds.filter(h=>h!==host) })));
+        await enabled([host]);
+        for (const update of [{ pendingReload:true }, { enabled:{} }]) {
+          await pending(()=>writeFileSync(capabilities, JSON.stringify({ ...original, hosts:[host], ...update })));
+          await enabled([host]);
+        }
         const name = "editorlm_list_tags";
+        const restored = await call("tools/call", { name, arguments: {} });
+        assert.equal(JSON.parse(restored.result.content[0].text).count,2);
         const mismatch = await call("tools/call", { name, arguments: { workspace_root: root } });
         assert.ok(mismatch.error || mismatch.result?.isError);
         vscode.workspace.isTrusted = false;
@@ -89,6 +134,10 @@ test("retained stdio runtimes discover and call both read-only tools in all thre
         await enabled(agentHostIds.filter(h => h !== host));
         const disabled = await call("tools/call", { name, arguments: {} });
         assert.ok(disabled.error || disabled.result?.isError);
+        if (host === agentHostIds.at(-1)) {
+          await enabled([host]);
+          await pending(() => handle.dispose());
+        }
       } finally {
         reader.close();
         child.stdin.end();

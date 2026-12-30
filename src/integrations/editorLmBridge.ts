@@ -2,6 +2,7 @@ import { writeLocalError, localErrorLogNotice } from "../shared/localErrorLog.js
 import { createBridgeEndpoint } from "./bridgeEndpoint.js";
 import { cloudIdleSession } from "./cloudIdleSession.js";
 import { assertProjectMigrationReady } from "../project/projectMigrationGate.js";
+import { hasDesktopProjectShell } from "../project/setupFolder.js";
 import { agentHosts, isAgentHost, parseAgentHost, type AgentHost } from "../core/agentHosts.js";
 import { EmbeddingBridgeError, type EmbeddingBridge } from "../embedding/embeddingService.js";
 import { randomBytes } from "node:crypto";
@@ -21,7 +22,7 @@ import { secureSecretMatch } from "./bridgeSecurity.js";
 import { ManagedToolService, type SourcePageOpener } from "../tools/managedToolService.js";
 import { dispatchRenderedRequest } from "../tools/renderedSourcePage.js";
 import { sameWorkspace } from "../shared/workspaceIdentity.js";
-import { readProjectCapabilities, readProjectCapabilitiesOptional, requireProjectCapability, medicalCapabilityId } from "../capabilities/projectState.js";
+import { readProjectCapabilities, readProjectCapabilitiesOptional, requireProjectCapability, medicalCapabilityId, type ProjectCapabilities } from "../capabilities/projectState.js";
 import { capabilityService } from "./capabilityIntegration.js";
 import { publicError, fallbackErrorDiagnostic } from "../shared/publicError.js";
 import { managedReadOperation, managedReadSignal, withManagedReadDeadline } from "../gateway/managedReadDeadline.js";
@@ -50,10 +51,12 @@ export async function startEditorLmBridge(
   const descriptorPath = path.join(registryPath, `bridge-${bridgeId}.json`);
   await fs.mkdir(registryPath, { recursive: true });
   await pruneDeadBridgeDescriptors(registryPath);
+  let disposed = false;
   const server = net.createServer((socket) => {
     socket.setEncoding("utf8");
     let buffer = "";
     socket.on("data", (data: string) => {
+      if (disposed) { socket.destroy(); return; }
       buffer += data;
       if (buffer.length > 20_000_000) {
         socket.destroy();
@@ -64,7 +67,14 @@ export async function startEditorLmBridge(
       const line = buffer.slice(0, end);
       buffer = "";
       void handleBridgeLine(line, secret, accountService, context, openSourcePage).then(
-        (result) => socket.end(`${JSON.stringify({ ok: true, result })}\n`),
+        (result) => {
+          // Closing a listener leaves existing pipe connections alive. A result
+          // completed by a previous workspace must never leave the closed bridge.
+          const reply = disposed
+            ? { ok: false, error: { code: "extension_unavailable", message: "EditorLM is no longer active." } }
+            : { ok: true, result };
+          socket.end(JSON.stringify(reply) + "\n");
+        },
         async (error) => {
           let phase: unknown;
           try { const request = JSON.parse(line); phase = request.params?.operation ?? request.method; } catch { /* malformed request */ }
@@ -104,6 +114,8 @@ export async function startEditorLmBridge(
   return {
     registryPath,
     dispose: () => {
+      if (disposed) return;
+      disposed = true;
       server.close(() => { void endpoint.cleanup().catch(() => {}); });
       void fs.unlink(descriptorPath).catch(() => {});
     },
@@ -166,14 +178,21 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
       // Discovery, including the installer's own probe, is not an assistant readiness receipt.
       return await readProjectCapabilities(workspace);
     }
-    const selectedHosts = (await readProjectCapabilities(workspace)).hosts;
-    if (!isAgentHost(request.host) || !selectedHosts.includes(request.host)) {
+    const capabilities = await readProjectCapabilities(workspace);
+    if (!isAgentHost(request.host) || !capabilities.hosts.includes(request.host)) {
       throw codedError("capability_provider_not_enabled", "This agent is not enabled for this project. Use EditorLM: Manage Capabilities.");
     }
+    const tagRead = request.method === "managed_tool" &&
+      (request.params?.operation === "list_tags" || request.params?.operation === "find_tagged");
+    if (tagRead) await checkTagReader(workspace, request.host, capabilities);
     const operation = managedReadOperation(request.method);
     const run = () => handleWorkspaceBridgeRequest(request, workspace, accountService, context, openSourcePage);
-    try { return await (operation ? withManagedReadDeadline(operation, run) : run()); }
-    catch (error) {
+    try {
+      const result = await (operation ? withManagedReadDeadline(operation, run) : run());
+      // Source verification may outlive the host's selection or workspace grant.
+      if (tagRead) await checkTagReader(workspace, request.host);
+      return result;
+    } catch (error) {
       const failure = publicError(error, "bridge_error", context.globalState.get<string>("editorlm.interfaceLocale", "en"));
       const phase = typeof request.method === "string" && /^[a-z_]{1,80}$/.test(request.method) ? request.method : "bridge_dispatch";
       const diagnostic = fallbackErrorDiagnostic(error, "bridge_error", phase);
@@ -183,6 +202,20 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
         `${failure.message} Operation: ${phase}; error type: ${diagnostic.errorClass}; underlying code: ${diagnostic.code}.` + localErrorLogNotice(saved));
     }
   } finally { finishWork?.(); }
+}
+
+async function checkTagReader(workspace: string, host: AgentHost, initial?: ProjectCapabilities) {
+  const desktop = !!process.env.EDITORLM_DESKTOP_SESSION_FILE;
+  const [state, ready] = await Promise.all([initial ?? readProjectCapabilities(workspace),
+    desktop ? hasDesktopProjectShell(workspace) : true]);
+  if (!getLocalWorkspaceMatch(workspace) || (desktop && vscode.workspace.workspaceFolders?.[0]?.uri.scheme !== "file"))
+    throw codedError("workspace_mismatch", "Open the original project in its own editor window.");
+  if (!vscode.workspace.isTrusted)
+    throw codedError("workspace_trust_required", "Trust this project before using EditorLM tools.");
+  if (!state.hosts.includes(host))
+    throw codedError("capability_provider_not_enabled", "This agent is no longer enabled for this project.");
+  if (!ready || (desktop && (!state.enabled["editorlm.core"] || state.pendingReload)))
+    throw codedError("capability_project_not_configured", "Finish setting up the project before reading tags.");
 }
 
 async function handleWorkspaceBridgeRequest(request: BridgeRequest, workspace: string, accountService: EditorLmAccountService,
