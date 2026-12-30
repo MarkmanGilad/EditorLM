@@ -99,6 +99,36 @@ function paragraph(text: string, index: number, story = "body", part = "word/doc
   return u;
 }
 
+test("fragments are ordered by canonical range and never bridge missing or malformed PDF geometry", () => {
+  const snap = source("first\r\nשני");
+  const units = unitLocations(snap.canonical);
+  const find = (page: number) => {
+    const item = units[page - 1];
+    return item && Projection.create(item, { key: "pdf", text: item.text });
+  };
+  const box = [0, 50, 40, 50, 40, 35, 0, 35];
+  const first = { key: "pdf", page: 1, start: 0, end: 5, quads: [box] };
+  const next = { key: "pdf", page: 2, start: 0, end: 3, quads: [box] };
+  assert.deepEqual(matchSelection(snap, [next, first], find)?.fragments, [
+    { start: 0, end: 5, kind: "pdf", page: 1, basis: "pdf-user-space", quads: [box] },
+    { start: 7, end: 10, kind: "pdf", page: 2, basis: "pdf-user-space", quads: [box] },
+  ]);
+  for (const quads of [[], [[-1]], [[NaN, ...box.slice(1)]], [[0,0,1,1,1,0,0,1]], [[0,0,1,0,2,0,3,0]], Array(4097).fill(box)]) {
+    assert.equal(matchSelection(snap, [{ ...first, quads }], find), undefined);
+  }
+  assert.equal(matchSelection(snap,[first,{ ...next, quads: undefined }],find)?.fragments, undefined);
+  assert.equal(matchSelection(snap,[first],() => find(2)), undefined);
+});
+
+test("Word fragments use the verified logical location, independent of the layout page", () => {
+  const snap = source("## פרק");
+  const unit = paragraph(snap.canonical.text, 1);
+  const selection = matchSelection(snap, [{ key: "body:body:0", page: 4, start: 0, end: 3 }],
+    () => Projection.create(unit, { key: "body:body:0", text: "פרק" }));
+  assert.deepEqual(selection?.fragments, [{ kind: "docx", start: 3, end: 6, from: 3, to: 6,
+    sourcePart: "word/document.xml", structuralPath: "document[1]/body[1]/p[1]", elementId: unit.entry.elementId }]);
+});
+
 test("Word matches a heading without claiming its added markdown prefix", () => {
   const heading = paragraph("## אבג", 1);
   const shown = Projection.create(heading, { key: "body:body:0", text: "אבג" })!;

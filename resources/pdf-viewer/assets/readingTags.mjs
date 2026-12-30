@@ -195,10 +195,22 @@ export function installReadingTags(adapter, api, selectionSession) {
       span.dataset.word = String(runs.length);
       span.dataset.physicalPage = String(page.number);
       span.textContent = word.text;
-      runs.push({ node: span.firstChild, start: text.length, end: text.length + word.text.length, span });
+      runs.push({ node: span.firstChild, start: text.length, end: text.length + word.text.length, span, points: word.points });
       text += word.text;
     }
     return { key: 'scan', text, runs };
+  }
+
+  function runRects(run, selection) {
+    if (run.start >= selection.end || run.end <= selection.start || !run.node.isConnected) return [];
+    const start = Math.max(run.start, selection.start) - run.start;
+    const end = Math.min(run.end, selection.end) - run.start;
+    if (run.span) return [run.span.getBoundingClientRect()];
+    if (end > run.node.length) return [];
+    const range = document.createRange();
+    range.setStart(run.node, start);
+    range.setEnd(run.node, end);
+    return range.getClientRects();
   }
 
   function paint(page, packet) {
@@ -218,20 +230,7 @@ export function installReadingTags(adapter, api, selectionSession) {
       for (const mark of group.marks) {
         let first = mark.first;
         for (const run of local.runs) {
-          if (run.start >= mark.end || run.end <= mark.start || !run.node.isConnected) continue;
-          const start = Math.max(run.start, mark.start) - run.start;
-          const end = Math.min(run.end, mark.end) - run.start;
-          let rects;
-          if (run.span) {
-            rects = [run.span.getBoundingClientRect()];
-          } else {
-            if (end > run.node.length) continue;
-            const range = document.createRange();
-            range.setStart(run.node, start);
-            range.setEnd(run.node, end);
-            rects = range.getClientRects();
-          }
-          for (const rect of rects) {
+          for (const rect of runRects(run, mark)) {
             if (rect.width < 0.1 || !rect.height) continue;
             const chip = el('span', 'elm-reading-chip', fragment);
             rectStyle(chip, rect, bounds);
@@ -376,7 +375,28 @@ export function installReadingTags(adapter, api, selectionSession) {
       open.focus({ preventScroll: true });
       return;
     }
-    send('tag', saved);
+    // Measure only after the user's explicit action. A refreshed page invalidates
+    // the selection above. The host still resolves all text and source identities.
+    let count = 0;
+    const parts = saved.parts.map(part => {
+      const page = pages.get(part.page), group = page.groups.get(part.key);
+      if (!group || !page.pdfQuad || count > 4096) return part;
+      const bounds = page.layer.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return part;
+      const quads = [];
+      let { start, end } = part;
+      while (start < end && /\s/u.test(group.text[start])) start++;
+      while (start < end && /\s/u.test(group.text[end - 1])) end--;
+      for (const run of group.runs) {
+        for (const rect of runRects(run, { start, end })) {
+          if (rect.width < 0.1 || !rect.height) continue;
+          if (++count > 4096) return part;
+          quads.push(run.points ? page.sourceQuad(run.points) : page.pdfQuad(rect, bounds));
+        }
+      }
+      return quads.length ? { ...part, quads } : part;
+    });
+    send('tag', { ...saved, parts });
   }
 
   function onPointerDown(e) {

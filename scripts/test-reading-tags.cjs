@@ -193,6 +193,20 @@ async function run(browser, lab, origin, format) {
     await waitFor(() => selected.length, 'real drag selection');
     assert.deepEqual([selected[0].start, selected[0].quote], [pos, quote]);
     assert.equal(selected[0].sourceSha256, snap.canonical.version.sourceSha256);
+    const [part] = selected[0].fragments;
+    assert.equal(part.start, pos);
+    assert.equal(part.end, pos + quote.length);
+    if (isWord) {
+      assert.equal(part.kind, 'docx');
+      assert.equal(part.sourcePart, 'word/document.xml');
+      assert.equal(part.structuralPath, 'document[1]/body[1]/p[2]');
+      assert.equal(part.to - part.from, quote.length);
+    } else {
+      assert.equal(part.kind, 'pdf');
+      assert.equal(part.page, 1);
+      assert.equal(part.basis, 'pdf-user-space');
+      assert.ok(part.quads.length && part.quads.every(row => row.length === 8 && row.every(Number.isFinite)));
+    }
     await page.keyboard.press('Escape');
     await page.mouse.move((area.left + area.right) / 2, area.from.y);
     await page.waitForSelector(details, { visible: true, timeout: 2000 });
@@ -213,10 +227,17 @@ async function run(browser, lab, origin, format) {
     await ready();
     await go('second');
     await screenshot('zoom');
-    await page.emulateMediaType('print');
-    assert.ok(await page.$$eval('.elm-reading-layer,.elm-reading-ui,.elm-scan-layer',
-      nodes => nodes.every(n => getComputedStyle(n).display === 'none')), 'print never contains tags');
-    await page.emulateMediaType('screen');
+    // Chromium applies the media emulation on the next style recalc. Assert
+    // the first print layout itself, without racing the previous screen layout.
+    for (let turn = 0; turn < 3; turn++) {
+      await page.emulateMediaType('print');
+      await page.waitForFunction(() => matchMedia('print').matches, { timeout: 3000 });
+      const printed = await page.$$eval('.elm-reading-layer,.elm-reading-overlay,.elm-reading-ui,.elm-scan-layer',
+        nodes => nodes.filter(n => getComputedStyle(n).display !== 'none').map(n => [n.className, getComputedStyle(n).display]));
+      assert.deepEqual(printed, [], 'print never contains tags');
+      await page.emulateMediaType('screen');
+      await page.waitForFunction(() => matchMedia('screen').matches, { timeout: 3000 });
+    }
     if (format === 'pdf') {
       await page.evaluate(() => { window.PDFViewerApplication.pdfViewer.currentPageNumber = 2; });
       await page.waitForSelector('.elm-scan-layer>span', { visible: true, timeout: 4500 });
@@ -229,6 +250,10 @@ async function run(browser, lab, origin, format) {
       await act(page);
       await waitFor(() => selected.length === 2, 'retained OCR selection');
       assert.equal(selected[1].quote, 'First second');
+      const [scan] = selected[1].fragments;
+      assert.equal(scan.page, 2);
+      assert.deepEqual(scan.quads.map(points => points.map(Math.round)),
+        [[68, 670, 136, 670, 136, 650, 68, 650], [143, 670, 225, 670, 225, 650, 143, 650]]);
       add('scan', selected[1].quote);
       reader.refresh();
       await waitFor(() => events.some(e => e.out === 'paint' && e.keys?.some(k => k[1].includes('scan'))), 'scan redrawn');

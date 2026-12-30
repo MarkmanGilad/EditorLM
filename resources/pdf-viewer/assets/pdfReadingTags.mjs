@@ -80,6 +80,23 @@ export function attachPdfTags(app, api) {
         const stamp = [viewport.width, viewport.height, viewport.rotation, refreshes.get(number)].join('/');
         pages.push({
           number, surface, parent, stamp, width, height,
+          // The local text layer uses CSS pixels. Revert the full PageViewport
+          // transform, including crop origin, current rotation, zoom and UserUnit.
+          pdfQuad(rect, bounds) {
+            const { left, top, right, bottom } = rect;
+            const corners = [[left, top], [right, top], [right, bottom], [left, bottom]];
+            const head = ((viewport.rotation - original.rotation + 360) % 360) / 90;
+            return corners.map((_, i) => corners[(i + head) % 4]).flatMap(([x, y]) =>
+              viewport.convertToPdfPoint((x - bounds.left) * viewport.width / bounds.width,
+                (y - bounds.top) * viewport.height / bounds.height));
+          },
+          sourceQuad(polygon) {
+            const points = [];
+            for (let i = 0; i < polygon.length; i += 2) {
+              points.push(...original.convertToPdfPoint(polygon[i] * width, polygon[i + 1] * height));
+            }
+            return points;
+          },
           toDisplay(polygon) {
             const points = [];
             for (let i = 0; i < polygon.length; i += 2) {

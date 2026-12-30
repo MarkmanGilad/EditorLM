@@ -1,11 +1,11 @@
-import type { ViewerSnapshot, ViewerSelection } from "./viewerContract.js";
+import type { ViewerSnapshot, ViewerSelection, ViewerFragment } from "./viewerContract.js";
 
 type Entry = ViewerSnapshot["canonical"]["entries"][number];
 type Mark = ViewerSnapshot["highlights"][number];
 export type Unit = { entry: Entry; start: number; end: number; text: string };
 type Span = { start: number; end: number };
 export type Paint = Span & Pick<Mark, "id" | "color" | "label"> & { first: boolean };
-export type Part = Span & { page: number; key: string };
+export type Part = Span & { page: number; key: string; quads?: number[][] };
 export type DrawGroup = { key: string; text: string; joins?: number[] };
 export type WordPosition = { key: string; page: number };
 export const maxGroupSize = 128 * 1024;
@@ -127,15 +127,40 @@ export class Projection {
   }
 }
 
+function validQuad(v: number[]): boolean {
+  if (!Array.isArray(v) || v.length !== 8 || !v.every(n => Number.isFinite(n) && Math.abs(n) <= 1e7)) return false;
+  // Consecutive cross products must have the same non-zero sign. Reject flat or crossed boxes.
+  const turns = [0, 2, 4, 6].map(i => {
+    const b = (i + 2) % 8, c = (i + 4) % 8;
+    return (v[b] - v[i]) * (v[c + 1] - v[b + 1]) - (v[b + 1] - v[i + 1]) * (v[c] - v[b]);
+  });
+  return turns.every(n => n > 0) || turns.every(n => n < 0);
+}
+
 export function matchSelection(snapshot: ViewerSnapshot, parts: Part[], find: (page: number, key: string) => Projection | undefined): ViewerSelection | undefined {
   if (!Array.isArray(parts) || !parts.length || parts.length > 512) return;
   const { text, version } = snapshot.canonical;
-  const ranges: Span[] = [];
+  const ranges: Span[] = [], fragments: ViewerFragment[] = [];
+  let boxes = 0;
   for (const part of parts) {
     if (!part || !positive(part.page) || typeof part.key !== "string") return;
-    const range = find(part.page, part.key)?.read(part);
-    if (!range) return;
+    const projection = find(part.page, part.key);
+    const range = projection?.read(part);
+    if (!projection || !range) return;
     ranges.push(range);
+    const unit = projection.unit;
+    if (part.key === "pdf" || part.key === "scan") {
+      if (physicalPage(unit) !== part.page) return;
+      if (part.quads !== undefined) {
+        if (!Array.isArray(part.quads) || !part.quads.length || (boxes += part.quads.length) > 4096
+            || !part.quads.every(validQuad)) return;
+        fragments.push({ ...range, kind: "pdf", page: part.page, basis: "pdf-user-space", quads: part.quads });
+      }
+    } else if (storyKey(unit)) {
+      const { sourcePart, elementId, structuralPath } = unit.entry;
+      fragments.push({ ...range, kind: "docx", sourcePart, elementId, structuralPath,
+        from: range.start - unit.start, to: range.end - unit.start });
+    }
   }
   ranges.sort((a, b) => a.start - b.start);
   const start = ranges[0].start;
@@ -145,7 +170,9 @@ export function matchSelection(snapshot: ViewerSnapshot, parts: Part[], find: (p
     if (r.start < end || /\S/u.test(text.slice(end, r.start))) return;
     end = r.end;
   }
+  // A partial layout is not a verified representation of the whole selection.
   return { uri: snapshot.uri, start, end, quote: text.slice(start, end),
+    ...(fragments.length === ranges.length ? { fragments: fragments.sort((a, b) => a.start - b.start) } : {}),
     canonicalTextSha256: version.canonicalTextSha256, sourceSha256: version.sourceSha256 };
 }
 
