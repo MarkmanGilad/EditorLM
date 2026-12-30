@@ -115,22 +115,24 @@ test("a project marker next to an already open tagged file clears highlights and
       const views: Array<string | undefined> = [];
       host["viewers"].refresh = target => { views.push(target?.fsPath); };
       const target = uri(path.join(root, "sources", "מצגת # 1.pdf"));
-      const local = uri(db);
+      const local = uri(db), directory = uri(path.dirname(db));
       host.invalidate(target as any);
       host.invalidate(target as any);
       host.invalidate(local as any);
+      host.invalidate(directory as any);
       await until(() => views.length > 0);
       assert.deepEqual(views, [target.fsPath]);
 
       // A second window's write invalidates all readers. A repeated notification
       // for our own write must never request a second drawing of the same page.
-      host.invalidate(local as any);
+      host.invalidate(directory as any);
       await delay(520);
       assert.deepEqual(views, [target.fsPath]);
       const peer = new TagEdit(readTags(root));
       peer.editTag("מעבר לחלון נוסף");
       await writeTags(root, saved, peer.changes());
-      host.invalidate(local as any);
+      // A directory event alone must still surface changes made elsewhere.
+      host.invalidate(directory as any);
       host.invalidate(target as any);
       await until(() => views.length > 1);
       assert.deepEqual(views, [target.fsPath, undefined]);
@@ -139,6 +141,67 @@ test("a project marker next to an already open tagged file clears highlights and
       host.invalidate(target as any);
       await until(() => views.length > 2);
       assert.deepEqual(views, [target.fsPath, undefined, undefined]);
+
+      // Windows can report the previous journal while the next save still owns
+      // the writer lock. Do not read the whole database ahead of rows.saved().
+      const next = new TagEdit(host.rows.read());
+      next.editTag("כתיבה ברצף");
+      const during = await writeTags(root, next.data.token, next.changes(), {
+        validate: async () => {
+          host.invalidate(directory as any);
+          await delay(540);
+        }
+      });
+      host.rows.saved(next.data, during);
+      await delay(120);
+      assert.equal(views.length, 3);
+
+      // If a pending write fails, a peer change must still reach every viewer.
+      const prior = readTags(root);
+      const external = new TagEdit(prior);
+      external.editTag("שינוי בחלון אחר");
+      await writeTags(root, prior.token, external.changes());
+      const cancelled = new TagEdit(readTags(root));
+      cancelled.editTag("לא נשמר");
+      let beforeCancel = -1;
+      await assert.rejects(writeTags(root, cancelled.data.token, cancelled.changes(), {
+        validate: async () => {
+          host.invalidate(local as any);
+          await delay(540);
+          beforeCancel = views.length;
+          throw new Error("Simulated cancellation");
+        }
+      }));
+      assert.equal(beforeCancel, 3);
+      await until(() => views.length > 3);
+      assert.deepEqual(views, [target.fsPath, undefined, undefined, undefined]);
+    });
+
+    await t.test("maintenance yields to active saves, still runs on busy days and stops after disposal", async clock => {
+      // Isolate only the timer and final call. The same real database remains available.
+      clearTimeout(host["maintenance"]);
+      host["maintenance"] = undefined;
+      const store = require("../src/tagging/store.js") as typeof import("../src/tagging/store.js");
+      const calls = clock.mock.method(store, "maintainTags", async () => {});
+      clock.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+      const day = 24 * 60 * 60 * 1000;
+      const tick = async (ms: number) => { clock.mock.timers.tick(ms); await Promise.resolve(); };
+      host["scheduleMaintenance"]();
+      for (let i = 0; i < 14; i++) {
+        await tick(4000);
+        host["scheduleMaintenance"]();
+      }
+      await tick(3999);
+      assert.equal(calls.mock.callCount(), 0);
+      await tick(1);
+      assert.equal(calls.mock.callCount(), 1);
+      await tick(day - 1);
+      assert.equal(calls.mock.callCount(), 1);
+      await tick(1);
+      assert.equal(calls.mock.callCount(), 2);
+      host.dispose();
+      await tick(day);
+      assert.equal(calls.mock.callCount(), 2);
     });
   } finally { host.dispose(); }
 });

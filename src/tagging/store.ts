@@ -269,6 +269,10 @@ export async function settleTagsBeforeUpgrade(root: string) {
 }
 
 const queue = new Map<string, Promise<void>>();
+
+// Always settles, including on failure. Only for coalescing database notifications.
+export function pendingTagWrite(root: string) { return queue.get(root); }
+
 function serialize<T>(root: string, task: () => Promise<T>): Promise<T> {
   const before = queue.get(root) ?? Promise.resolve();
   const next = before.then(() => ownWrites(root, task)).catch(failure);

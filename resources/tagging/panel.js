@@ -642,7 +642,7 @@
     }
   }
 
-  let panel = new Panel(), scope;
+  let panel = new Panel(), scope, sequence;
   root.addEventListener("keydown", event => panel.keys(event));
   shortView.addEventListener("change", () => {
     if (panel.scroll?.isConnected) panel.render();
@@ -655,8 +655,25 @@
     if (panel.pending) { event.preventDefault(); event.stopPropagation(); }
   }, true);
   window.addEventListener("message", event => {
-    const data = event.data;
+    let data = event.data;
+    if (data?.type === "passageUpdate") {
+      const {head, tail, base, state} = data;
+      const rows = panel.state?.passages;
+      if (!rows || !state || !Number.isSafeInteger(sequence) || base !== sequence || scope !== state.scopeId ||
+          !Number.isSafeInteger(data.sequence) || data.sequence <= base ||
+          panel.state.locale !== state.locale || !Number.isSafeInteger(head) || !Number.isSafeInteger(tail) ||
+          head < 0 || tail < 0 || head + tail > rows.length || !Array.isArray(state.passages)) {
+        // A retained view might miss a message while hidden. Never show a partial list.
+        sequence = undefined;
+        panel.update({type:"unavailable"});
+        api.postMessage({type:"resync"});
+        return;
+      }
+      const passages = rows.slice(0,head).concat(state.passages, rows.slice(rows.length - tail));
+      data = {...data, type:"state", state:{...state, passages}};
+    }
     if (!data || !["state","unavailable","result"].includes(data.type)) return;
+    if (data.type !== "result") sequence = data.type === "state" ? data.sequence : undefined;
     if (data.type === "state" && scope !== data.state.scopeId) {
       scope = data.state.scopeId;
       panel = new Panel();

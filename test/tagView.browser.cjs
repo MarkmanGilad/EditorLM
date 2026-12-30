@@ -30,7 +30,7 @@ async function wire(page, fixture, getTheme = () => light) {
   await page.addInitScript(() => {
     window.acquireVsCodeApi = () => Object.freeze({postMessage:data => window.sendToFixture(data)});
     window.statesSeen = 0;
-    window.addEventListener("message", e => { if (e.data?.type === "state") window.statesSeen++; });
+    window.addEventListener("message", e => { if (["state","passageUpdate"].includes(e.data?.type)) window.statesSeen++; });
   });
   const button = name => page.getByRole("button",{name,exact:true});
   const pick = name => page.locator("#tag-options").getByRole("option",{name,exact:true});
@@ -409,6 +409,21 @@ const run = async browser => {
     assert(Math.abs(applied-top)<2);
     assert.deepEqual([...fixture.actions.at(-1).action.ids],["r24","r25"]);
     await screen("10-scroll-after-batch");
+    // Update one visible row, then simulate a dropped delivery. A retained view
+    // cannot combine a new partial message with an older copy of the list.
+    const revised = (id,text) => ({...data,token:text,passages:data.passages.map(row =>
+      row.id === id ? {...row,text,searchUnits:[text]} : row)});
+    await refresh(revised("r24","שינוי יחיד"));
+    const patch = fixture.messages.at(-1);
+    assert.equal(patch.type,"passageUpdate");
+    assert.equal(patch.state.passages.length,1);
+    assert.match(await key("row:r24").innerText(),/שינוי יחיד/);
+    assert.match(await key("tab:passages").innerText(),/1000/);
+    await page.evaluate(m => window.postMessage(m,location.origin),{...patch,base:-1});
+    await waitFor(() => fixture.messages.at(-1).type === "state");
+    await key("row:r24").waitFor();
+    assert.match(await key("row:r24").innerText(),/שינוי יחיד/);
+    assert.match(await key("tab:passages").innerText(),/1000/);
 
     // The Explorer split after returning from a document can be only 118 CSS px.
     // Move just the main scroll area. Hit-test the real target so a covering

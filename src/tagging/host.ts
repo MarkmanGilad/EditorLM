@@ -11,7 +11,7 @@ import { TagNavigation } from "./navigation.js";
 import type { PanelAction, PanelFocus, PanelHost, PanelState, TagView } from "./panelContract.js";
 import { explanation, panel, tr } from "./presentation.js";
 import { moveTags, verifyTags } from "./review.js";
-import { maintainTags, tagDatabase, tagToken } from "./store.js";
+import { maintainTags, pendingTagWrite, tagDatabase, tagToken } from "./store.js";
 import { createTagView } from "./tagView.js";
 import { activeUri, dirty, localPath, TagTextEditors } from "./textEditors.js";
 import { registerTagViewers } from "./viewerBridge.js";
@@ -32,6 +32,7 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
   private uiTimer?: NodeJS.Timeout;
   private maintenance?: NodeJS.Timeout;
   private maintenanceAt = 0;
+  private lastRefresh = 0;
   private changed?: { file: string; uri: vscode.Uri };
   private global = false;
   private databaseEvent = false;
@@ -75,17 +76,33 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
     if (!this.disposed && this.available()) void vscode.window.showWarningMessage(explanation(error));
   }
 
+  // Save transactions already enforce history limits. Run the deeper daily
+  // integrity check and backup pruning at idle, waiting at most one minute.
   private scheduleMaintenance() {
-    if (this.maintenance || this.maintenanceAt > Date.now() || this.disposed) return;
-    this.maintenance = setTimeout(async () => {
-      this.maintenance = undefined;
-      if (this.disposed || !this.available()) return;
-      try {
-        if (!tagToken(this.root)) return;
+    this.lastRefresh = Date.now();
+    if (this.maintenance || this.disposed) return;
+    this.maintenanceAt = this.lastRefresh + 60000;
+    this.maintenance = setTimeout(() => this.maintain(), 5000);
+  }
+
+  private async maintain() {
+    if (this.disposed) return;
+    const now = Date.now();
+    const wait = Math.min(this.lastRefresh + 5000, this.maintenanceAt) - now;
+    if (wait > 0) {
+      this.maintenance = setTimeout(() => this.maintain(), wait);
+      return;
+    }
+    try {
+      if (this.available() && tagToken(this.root)) {
         await maintainTags(this.root);
+        if (this.disposed) return;
         this.maintenanceAt = Date.now() + 24 * 60 * 60 * 1000;
-      } catch { /* A failed maintenance pass never resets a user's data. */ }
-    }, 5000);
+        this.maintenance = setTimeout(() => this.maintain(), 24 * 60 * 60 * 1000);
+        return;
+      }
+    } catch { /* A failed maintenance pass never resets a user's data. */ }
+    this.maintenance = undefined;
   }
 
   private currentPath() {
@@ -131,15 +148,28 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
       this.view.refresh();
       return;
     }
-    if (pathKey(file) === pathKey(tagDatabase)) this.databaseEvent = true;
+    // Windows also reports a change to the parent when SQLite creates or
+    // removes a journal. The same local-write check covers both notifications.
+    if (pathKey(file) === pathKey(tagDatabase) || /^\.editorlm$/i.test(file)) this.databaseEvent = true;
     else if (!uri || !file || /^\.editorlm\//i.test(file) ||
       (this.changed && pathKey(this.changed.file) !== pathKey(file))) this.global = true;
     // A local SQLite event can be the last notification in the burst. Keep the
     // actual document URI, including its original filesystem spelling.
     else if (!this.global) this.changed = { file, uri };
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => {
+    const flush = () => {
       if (this.disposed || !this.available()) return;
+      // A previous journal event can arrive during the next save, after COMMIT
+      // but before the async lock release and rows.saved(). Wait just for this
+      // window's database writes. Document changes always retain their own timer.
+      const pending = this.databaseEvent && !this.global && !this.changed && pendingTagWrite(this.root);
+      if (pending) {
+        const ticket = this.timer;
+        void pending.then(() => {
+          if (!this.disposed && this.timer === ticket) this.timer = setTimeout(flush, 0);
+        });
+        return;
+      }
       if (this.databaseEvent) {
         this.databaseEvent = false;
         if (!this.rows.currentLocalWrite()) this.global = true;
@@ -151,7 +181,8 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
       this.editor.refresh(single?.file, true);
       this.viewers.refresh(single?.uri);
       this.view.refresh();
-    }, 450);
+    };
+    this.timer = setTimeout(flush, 450);
   }
 
   async renamed(files: readonly { oldUri: vscode.Uri; newUri: vscode.Uri }[]) {

@@ -46,6 +46,50 @@ test("the single Explorer view loads only local scripts and sends project conten
   assert.equal(f.gone,true);
 });
 
+test("large lists update the changed range only for a confirmed view of the same project", async () => {
+  let next: PanelState = sample();
+  next.passages = Array.from({length: 1000}, (_, i) => ({...next.passages[0]!, id:"row-" + i}));
+  let deliver = true;
+  const f = tagFixture({state:async () => next, post:() => deliver});
+  const refresh = async (changes: Partial<PanelState> = {}) => {
+    next = {...next, ...changes};
+    f.instance.refresh();
+    await turn();
+    return f.messages.at(-1);
+  };
+  f.send(ready);
+  await turn();
+  const first = f.messages[0];
+  assert.equal(first.type,"state");
+  const rows = next.passages.slice();
+  rows[760] = {...rows[760]!,note:"הערה",searchUnits:["updated"]};
+  const updated = await refresh({passages:rows, token:"second"});
+  assert.equal(updated.type,"passageUpdate");
+  assert.deepEqual([updated.base,updated.head,updated.tail],[first.sequence,760,239]);
+  assert.deepEqual(plain(updated.state.passages),plain([rows[760]]));
+  // A command for an unchanged row is checked against the full new projection.
+  f.send(action({type:"open",id:"row-15"},"second"));
+  await turn();
+  assert.equal(f.actions.at(-1).action.id,"row-15");
+  const removed = await refresh({passages:rows.filter((_,i) => i !== 5)});
+  assert.deepEqual([removed.head,removed.tail,removed.state.passages.length],[5,994,0]);
+  const inserted = await refresh({passages:rows});
+  assert.deepEqual([inserted.head,inserted.tail,inserted.state.passages.length],[5,994,1]);
+  assert.equal((await refresh({locale:"he"})).type,"state");
+  assert.equal((await refresh({scopeId:"other"})).type,"state");
+  deliver = false;
+  assert.equal((await refresh()).type,"passageUpdate");
+  deliver = true;
+  assert.equal((await refresh()).type,"state");
+  f.visible(false); f.visible(true); await turn();
+  assert.equal(f.messages.at(-1).type,"state");
+  f.send({type:"resync"}); await turn();
+  assert.equal(f.messages.at(-1).state.passages.length,1000);
+  assert.equal((await refresh({error:"Unavailable",passages:[]})).type,"state");
+  assert.equal((await refresh({error:undefined,passages:rows})).type,"state");
+  f.instance.dispose();
+});
+
 test("tag actions reject stale tokens, unrecognized data, duplicate IDs and unavailable targets", async () => {
   const f = tagFixture();
   f.send(ready);

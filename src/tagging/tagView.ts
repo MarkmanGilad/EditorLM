@@ -1,10 +1,25 @@
 import { randomBytes } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import * as vscode from "vscode";
 import { getInterfaceLocale } from "../ui/interfaceLocale.js";
 import { passageSearchKey, tagSearchKey, type PanelAction, type PanelFocus, type PanelHost,
   type PanelState, type TagView } from "./panelContract.js";
 
 const viewId = "editorlm.tags";
+
+// The editor still checks every document. Only skip sending unchanged passage rows
+// to the same visible panel. The complete new state stays authoritative for actions.
+function passageUpdate(previous: PanelState | undefined, next: PanelState, base: number | undefined) {
+  if (!previous || base === undefined || previous.error || next.error || previous.scopeId !== next.scopeId ||
+      previous.locale !== next.locale || next.passages.length < 512) return;
+  const before = previous.passages, after = next.passages;
+  const limit = Math.min(before.length, after.length);
+  let head = 0, tail = 0;
+  while (head < limit && isDeepStrictEqual(before[head], after[head])) head++;
+  while (head + tail < limit && isDeepStrictEqual(before[before.length - 1 - tail], after[after.length - 1 - tail])) tail++;
+  if (2 * (head + tail) < after.length) return;
+  return { type: "passageUpdate", base, head, tail, state: { ...next, passages: after.slice(head, after.length - tail) } };
+}
 
 function viewHtml(webview: vscode.Webview, folder: vscode.Uri): string {
   const nonce = randomBytes(24).toString("hex");
@@ -98,10 +113,12 @@ export function createTagView(context: vscode.ExtensionContext, host: PanelHost)
   let generation = 0, ready = false, disposed = false;
   let running: PanelState | undefined;
   let previousScope: unknown;
+  let delivered: number | undefined;
   let handles: vscode.Disposable[] = [];
   const release = () => {
     generation++;
     ready = false;
+    delivered = undefined;
     running = previousScope = undefined;
     pendingResult = undefined;
     view = last = undefined;
@@ -139,12 +156,18 @@ export function createTagView(context: vscode.ExtensionContext, host: PanelHost)
       if (pendingResult) await sendResult(current);
       if (generation !== ticket || current !== view) return;
       const focus = pendingFocus;
+      const update = passageUpdate(last, state, delivered) ?? {type:"state", state};
+      delivered = undefined;
       last = state;
-      const sent = await post(current,{type:"state", state, focus});
-      if (sent && generation === ticket && focus === pendingFocus) pendingFocus = undefined;
+      const sent = await post(current,{...update, sequence:ticket, focus});
+      if (sent && generation === ticket && view === current) {
+        if (current.visible) delivered = ticket;
+        if (focus === pendingFocus) pendingFocus = undefined;
+      }
     } catch {
       if (generation !== ticket || current !== view) return;
       last = undefined;
+      delivered = undefined;
       await post(current,{type:"unavailable", locale:getInterfaceLocale()});
     }
   }
@@ -155,6 +178,11 @@ export function createTagView(context: vscode.ExtensionContext, host: PanelHost)
       return refresh();
     }
     if (!ready) return;
+    if (data.type === "resync" && current.visible && Object.keys(data).length === 1) {
+      delivered = undefined;
+      last = undefined;
+      return refresh();
+    }
     if (data.type === "retry" && !last && Object.keys(data).length === 1) return refresh();
     if (data.type !== "perform" || Object.keys(data).length !== 3 || running) return;
     const action = current.visible && last && data.token === last.token && parseAction(data.action, last);
@@ -191,7 +219,7 @@ export function createTagView(context: vscode.ExtensionContext, host: PanelHost)
       const webview = current.webview;
       webview.options = {enableScripts:true, enableCommandUris:false, localResourceRoots:[folder]};
       handles.push(current.onDidDispose(release),
-        current.onDidChangeVisibility(() => { if (current.visible) void refresh(); else generation++; }),
+        current.onDidChangeVisibility(() => { delivered = undefined; if (current.visible) void refresh(); else generation++; }),
         webview.onDidReceiveMessage(data => void receive(current, data)));
       webview.html = viewHtml(webview, folder);
     },
