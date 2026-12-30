@@ -24,49 +24,60 @@ async function probe() {
     assert(ino > 0n);
     return String(dev)+'-'+String(ino);
   };
-  let check = 'folder count ' + (vscode.workspace.workspaceFolders?.length ?? 0);
+  let check;
+  function step(label) {
+    check = label;
+    fs.writeFileSync(join(__dirname,'progress'),label);
+  }
+  step('folder count ' + (vscode.workspace.workspaceFolders?.length ?? 0));
   try {
     assert.equal(vscode.workspace.workspaceFolders?.length, 1);
-    check = 'dedicated workspace path';
+    step('dedicated workspace path');
     assert.equal(fileId(vscode.workspace.workspaceFolders[0].uri.fsPath),fileId(info.project));
-    check = 'loaded extension path';
+    step('loaded extension path');
     const extension = vscode.extensions.getExtension('editorlm.editorlm');
     assert.ok(extension);
-    check = 'extension directory, version '+extension.packageJSON.version;
+    step('extension directory, version '+extension.packageJSON.version);
     assert.equal(fileId(extension.extensionPath),fileId(info.ext));
     assert.equal(extension.packageJSON.version,info.version);
-    check = 'activation';
+    // The Office viewer is an existing dependency on both supported bases.
+    // Keep the same feature settings as the installed application.
+    step('Office viewer dependency');
+    const viewer=vscode.extensions.getExtension('editorlm.office-open-xml-viewer');
+    assert.ok(viewer && viewer.packageJSON.version);
+    step('activation');
     await extension.activate();
     assert.equal(extension.isActive,true);
+    assert.equal(viewer.isActive,true);
     const commands = await vscode.commands.getCommands(true);
     assert.ok(commands.includes('editorlm.openPreviewPdfPage'));
-    check = 'open the test document';
+    step('open the test document');
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(info.file));
     const editor = await vscode.window.showTextDocument(doc, {preview:false});
     const content = () => doc.getText().replace(/\r\n/g,'\n');
     if (info.initial) {
       assert.equal(content(),info.original);
-      check = 'make an unsaved edit';
+      step('make an unsaved edit');
       assert.ok(await editor.edit(e=>e.insert(doc.positionAt(doc.getText().length),info.change)));
       assert.ok(doc.isDirty);
       stage('dirty');
-      check = 'wait for the staged download';
+      step('wait for the staged download');
       for(let i=0;i<600&&!ready('prepared');i++) await new Promise(r=>setTimeout(r,100));
       assert.ok(ready('prepared'));
       assert.ok(doc.isDirty);
       assert.equal(vscode.extensions.getExtension('editorlm.editorlm').packageJSON.version,info.version);
       assert.ok(await doc.save());
     }
-    check = 'preserved document';
+    step('preserved document');
     assert.equal(content(),info.original+info.change);
     assert.equal(doc.isDirty,false);
     assert.ok(extension.isActive);
     if (info.pdfReader) {
-      check = 'external PDF commands in the isolated editor';
+      step('external PDF commands in the isolated editor');
       await verifyPdfCommands(vscode,info);
     }
     fs.writeFileSync(join(__dirname, 'result.json'),JSON.stringify({version:extension.packageJSON.version,
-      active:true, exactDirectory:true, saved:true, host:vscode.version,...(info.pdfReader?{trusted:info.expectTrusted,renderedPdfCount:info.expectTrusted?2:0}:{})}),{flag:'wx'});
+      active:true, viewer:viewer.packageJSON.version, exactDirectory:true, saved:true, host:vscode.version,...(info.pdfReader?{trusted:info.expectTrusted,renderedPdfCount:info.expectTrusted?2:0}:{})}),{flag:'wx'});
   } catch (e) {
     const detail = info.pdfReader && e.name==='AssertionError'
       ? ' '+String(e.message).replaceAll(info.project,'[fixture]').slice(0,240)
@@ -174,7 +185,7 @@ function createWorkbench(host, root, userData, {pdfReader} = {}) {
   fs.writeFileSync(settings,JSON.stringify({'telemetry.telemetryLevel':'off','update.mode':'none',
     'extensions.autoUpdate':false,'extensions.autoCheckUpdates':false,'extensions.ignoreRecommendations':true,
     'workbench.startupEditor':'none','files.autoSave':'off','files.eol':'\n','editor.fontSize':17,
-    'workbench.enableExperiments':false}),{flag:'wx'});
+    'workbench.enableExperiments':false,'security.workspace.trust.startupPrompt':'never'}),{flag:'wx'});
   const file=join(project,'trial.md'), original='# Trial\n\n', change='העריכה נשמרה גם אחרי העדכון.\n';
   fs.writeFileSync(file,original,{flag:'wx'});
   const env={HOME:home,USERPROFILE:home,APPDATA:join(home,'Roaming'),LOCALAPPDATA:join(home,'Local'),
@@ -210,14 +221,19 @@ function createWorkbench(host, root, userData, {pdfReader} = {}) {
       '--folder-uri='+require('node:url').pathToFileURL(project).href];
     // Keep only bounded startup diagnostics from this synthetic profile, never
     // from a user log. A host may fail before the development extension runs.
-    if (mac) args.unshift('--disable-gpu','--verbose');
+    // The isolated test editor profile must not wait for interactive
+    // first-run UI or macOS password storage. App sign-in and Keychain have
+    // separate native checks. The PDF probe still requires both trust states.
+    if (mac) args.unshift('--disable-gpu','--no-first-run','--disable-background-networking',
+      '--use-mock-keychain','--verbose');
     const child=spawn(exe,args,{env,cwd:root,windowsHide:true,stdio:['ignore','pipe','pipe']});
     let errors='',recent='';
     for (const stream of [child.stdout,child.stderr]) stream.on('data',chunk=>{
       const value=chunk.toString();
       recent=(recent+value).slice(-1800);
       for (const line of value.split(/\r?\n/)) {
-        if (/error|fail|exception|denied|listen |not found|terminat/i.test(line))
+        if (/error|fail|exception|denied|listen |not found|terminat/i.test(line)
+          && !/configuration file|ENOENT|ChatModelChanged|File Watcher/.test(line))
           errors=(errors+'\n'+line.slice(0,400)).slice(-1800);
       }
     });
@@ -246,10 +262,28 @@ function createWorkbench(host, root, userData, {pdfReader} = {}) {
       assert.equal(JSON.parse(fs.readFileSync(settings,'utf8'))['editor.fontSize'],17);
       console.log('WORKBENCH_CHECK',label,JSON.stringify(result));
     } catch (error) {
-      const diagnostic=(errors||recent).replaceAll(root,'[profile]')
+      const scrub=value=>value.replaceAll(root,'[profile]')
         .replace(/https?:\/\/[^\s"']+|[\w-]{64,}|Bearer\s+\S+/gi,'[redacted]');
+      const progress=fs.existsSync(path('progress'))?fs.readFileSync(path('progress'),'utf8'):'probe has not started';
       console.error('WORKBENCH_FAILURE',label,JSON.stringify({
-        exit:child.exitCode,signal:child.signalCode,prepared,diagnostic}));
+        exit:child.exitCode,signal:child.signalCode,prepared,progress,
+        diagnostic:scrub(errors),recent:scrub(recent)}));
+      // The log root is below the newly created fixture. Do not follow symlinks.
+      const inspect=(folder,depth)=>{
+        if (!depth || !fs.existsSync(folder) || !fs.lstatSync(folder).isDirectory()) return;
+        for (const f of fs.readdirSync(folder,{withFileTypes:true}).slice(-24)) {
+          const p=join(folder,f.name);
+          if (f.isDirectory()) inspect(p,depth-1);
+          if (f.isFile() && /^(main|renderer|exthost|sharedprocess)\.log$/.test(f.name)
+              && fs.statSync(p).size<2000000) {
+            const tail=fs.readFileSync(p,'utf8').split(/\r?\n/).filter(l=>
+              /error|failed|activat|extension host|test|dialog|crash|trust/i.test(l)
+              && !/ENOENT|ChatModelChanged|File Watcher/.test(l)).slice(-10);
+            console.error('WORKBENCH_LOG', f.name,JSON.stringify(scrub(tail.join('\n')).slice(-1300)));
+          }
+        }
+      };
+      try { inspect(join(userData,'logs'),5); } catch { /* preserve the host error */ }
       throw error;
     } finally {
       if(!ended&&child.pid){
