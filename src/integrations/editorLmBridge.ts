@@ -297,6 +297,11 @@ async function handleWorkspaceBridgeRequest(request: BridgeRequest, workspace: s
   if (request.method === "managed_tool") {
     if (!openSourcePage) throw codedError("extension_unavailable", "EditorLM local operations are unavailable.");
     const params = request.params ?? {};
+    if (params.operation === "list_tags" || params.operation === "find_tagged") {
+      const { readTagQuery } = await import("../tagging/query.js");
+      return readTagQuery(workspace, params.operation, params.request, file => vscode.workspace.textDocuments
+        .some(doc => doc.isDirty && doc.uri.scheme === "file" && path.relative(file, doc.uri.fsPath) === ""));
+    }
     return dispatchManagedTool(new ManagedToolService(workspace, openSourcePage), params);
   }
   throw codedError("unknown_bridge_method", "Unknown EditorLM bridge method.");
