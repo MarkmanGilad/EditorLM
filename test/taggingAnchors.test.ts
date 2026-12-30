@@ -55,6 +55,59 @@ test("preserve exact unique text in its unchanged block, reject changed wording,
   assert.equal(locate(moved, second, { ...trail, to: sha("stale") }).active, undefined);
 });
 
+test("a hundred Hebrew selections survive proven shifts and isolate punctuation, spacing, context and duplicate cases", () => {
+  // The first 80 spans are unique. The final 20 repeat the same quote.
+  const rows = Array.from({length:100}, (_, i) => {
+    const label = String(i).padStart(3, "0");
+    const before = "סעיף " + label + " · 👁 ";
+    const quote = i < 80 ? "תמיכה במחקר " + label : "תמיכה חוזרת";
+    return { before, quote, after: " נרשמה." };
+  });
+  const header = "כותרת חדשה\n\n";
+  const markdown = rows.map(row => row.before + row.quote + row.after).join("\n");
+  const source = direct(markdown);
+  const saved = rows.map((row, i) => {
+    const at = source.positions.line(i + 1) + row.before.length;
+    return anchorFor(source, at, at + row.quote.length);
+  });
+  const changes = [{start:0, end:0, text:header}];
+  const next = header + rows.map(({before,quote,after}, i) => {
+    const at = saved[i]!.start;
+    if (i < 20) {
+      // Ten punctuation changes and ten spacing changes within the selection.
+      const text = quote.replace(" ", i < 10 ? ", " : "  ");
+      changes.push({ start:at, end:at + quote.length, text });
+      return before + text + after;
+    }
+    if (i < 30) {
+      changes.push({ start:at, end:at, text:"לא " });
+      return before + "לא " + quote + after;
+    }
+    return before + quote + after;
+  }).join("\n");
+  for (const [text, recorded, expected] of [
+    [header + markdown, true, 100],
+    [header + markdown, false, 80],
+    [next, true, 70],
+    [next, false, 50],
+  ] as const) {
+    const revised = direct(text);
+    const trail = recorded ? {from:sha(markdown), to:sha(text), batches:[text===next ? changes : changes.slice(0,1)]} : undefined;
+    let active = 0;
+    for (const [i, anchor] of saved.entries()) {
+      const decision = locate(revised, anchor, trail);
+      const exact = (text !== next || i >= 30) && (recorded || i < 80);
+      assert.equal(!!decision.active, exact, "unexpected review state for row " + i);
+      if (!decision.active) continue;
+      ++active;
+      const wanted = revised.positions.line(i + 3) + rows[i]!.before.length;
+      assert.deepEqual([decision.active.start, decision.active.end, decision.active.text],
+        [wanted, wanted + anchor.text.length, anchor.text], "wrong occurrence for row " + i);
+    }
+    assert.equal(active, expected);
+  }
+});
+
 test("a technical slide heading is not its author's text, unmapped rows and ambiguous placements block only that range", () => {
   const text = "# Slide 1\n# Slide 1\nחסר\nעוד";
   const map = [row("slide", "slide[1]", 1), row("text", "slide[1]/shape[1]", 2), row("text", "slide[1]/shape[2]", 4)];
