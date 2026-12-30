@@ -6,6 +6,7 @@ import test, { type TestContext } from "node:test";
 import { initializeTestProject } from "./projectFixture.js";
 import { processBasicSourcePath, processBasicTextSource, processExistingBasicTextSources, processWatchedSourceChanges } from "../src/sources/basicProcessing.js";
 import { isRegisterableSourcePath } from "../src/shared/sourceFormats.js";
+import { ProjectBoundary } from "../src/shared/projectBoundary.js";
 import { collectSourceInventory } from "../src/sources/sourceDiscovery.js";
 import { isFeedbackSource } from "../src/sources/sourceReadinessFeedback.js";
 import { readSourceRegistry } from "../src/sources/sourceRegistry.js";
@@ -70,6 +71,27 @@ test("a nested project contributes no private data, sources or drafts to its par
   await assert.rejects(listTargets(root,[branch + "/work"],true));
   assert.ok(!(await listTargets(root,["sources","work"],true)).some(file=>file===foreign || file.includes("different")));
   assert.equal(await fs.readFile(path.join(root, internal),"utf8"), "private fixture");
+});
+
+test("a project directory alias cannot expose another project's metadata or draft to direct registration", async t => {
+  const {root, save} = await setup(t);
+  const other = "sources/תיקיה/inner";
+  await save(other + "/.EditorLM/STATE/Source-Registry.json", "{}");
+  await save(other + "/.EditorLM/memo.md");
+  await save(other + "/work/שיעור.md");
+  await save("sources/swapped 2/שיעור.md", "parent");
+  const boundary = new ProjectBoundary(root);
+  for (const [dir, link, name] of [["work","swapped","שיעור.md"], [".EditorLM","meta","memo.md"]] as const) {
+    const alias = path.join(root,"sources",link);
+    await fs.symlink(path.join(root, other, dir), alias, process.platform === "win32" ? "junction" : "dir");
+    const file = "sources/" + link + "/" + name;
+    assert.equal(await boundary.excludes(file), true);
+    assert.equal((await processBasicTextSource(root, file)).outcome, "not-applicable");
+    await assert.rejects(new TagFiles(root).read(file), {code:"outside_project"});
+  }
+  assert.equal(await boundary.excludes(other + "/work/שיעור.md"), true);
+  assert.equal(await boundary.excludes("sources/swapped 2/שיעור.md"), false);
+  assert.deepEqual(Object.keys((await readSourceRegistry(root)).sources), []);
 });
 
 test("a late project marker stops further reading without deleting a previous registration", async t => {

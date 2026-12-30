@@ -25,7 +25,10 @@ const gone = (e: unknown) => ["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoEx
 
 /** Inspect names only. The ordinary recursive scan already has the directory listing. */
 export async function nestedProjectFolder(folder: string, entries?: readonly Dirent[]): Promise<boolean> {
-  const candidates = entries?.filter(e => projectDataPath(e.name)).map(e => e.name) ?? [".editorlm"];
+  // Direct lookups and scans must agree on case-sensitive volumes. On
+  // Windows use the usual case-insensitive lookup without listing the corpus.
+  const candidates = entries ? entries.filter(e => projectDataPath(e.name)).map(e => e.name)
+    : process.platform === "win32" ? [".editorlm"] : (await fs.readdir(folder)).filter(projectDataPath);
   for (const name of candidates) {
     const location = path.join(folder, name);
     try {
@@ -34,9 +37,11 @@ export async function nestedProjectFolder(folder: string, entries?: readonly Dir
       if (!stat.isDirectory()) continue;
       const files = await fs.readdir(location, {withFileTypes:true});
       if (files.some(entry => marker.test(entry.name))) return true;
-      const state = files.find(entry => entry.name.toLowerCase() === "state");
-      if (state?.isSymbolicLink()) return true;
-      if (state?.isDirectory() && (await fs.readdir(path.join(location, state.name))).some(file => marker.test("state/" + file))) return true;
+      for (const state of files) {
+        if (state.name.toLowerCase() !== "state") continue;
+        if (state.isSymbolicLink()) return true;
+        if (state.isDirectory() && (await fs.readdir(path.join(location, state.name))).some(file => marker.test("state/" + file))) return true;
+      }
     } catch (error) {
       if (!gone(error)) return true; // An unreadable private directory cannot establish ownership.
     }
@@ -47,7 +52,17 @@ export async function nestedProjectFolder(folder: string, entries?: readonly Dir
 /** Use a new instance per operation, never across file events. */
 export class ProjectBoundary {
   private readonly parents = new Map<string, Promise<boolean>>();
+  private base?: Promise<string>;
   constructor(private readonly root: string) {}
+
+  private async excludesDirectory(relative: string): Promise<boolean> {
+    const base = await (this.base ??= fs.realpath(this.root));
+    const physical = await existingProjectPath(base, relative);
+    // A junction can point straight into another project's work or metadata
+    // directory, skipping the ancestor that contains its project marker.
+    if (path.relative(path.join(base, relative).normalize("NFC"), physical.normalize("NFC"))) return true;
+    return nestedProjectFolder(physical);
+  }
 
   async excludes(relative: string): Promise<boolean> {
     if (projectDataPath(relative)) return true;
@@ -58,7 +73,7 @@ export class ProjectBoundary {
       dir = dir ? dir + "/" + part : part;
       let pending = this.parents.get(dir);
       if (!pending) {
-        pending = existingProjectPath(this.root, dir).then(physical => nestedProjectFolder(physical))
+        pending = this.excludesDirectory(dir)
           .catch(error => { if (gone(error)) return false; throw error; });
         this.parents.set(dir, pending);
       }
