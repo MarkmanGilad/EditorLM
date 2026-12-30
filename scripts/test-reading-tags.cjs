@@ -269,11 +269,23 @@ async function run(browser, lab, origin, format) {
     for (let turn = 0; turn < 3; turn++) {
       await page.emulateMediaType('print');
       await page.waitForFunction(() => matchMedia('print').matches, { timeout: 3000 });
-      const printed = await page.$$eval('.elm-reading-layer,.elm-reading-overlay,.elm-reading-ui,.elm-scan-layer',
-        nodes => nodes.filter(n => getComputedStyle(n).display !== 'none').map(n => [n.className, getComputedStyle(n).display]));
-      assert.deepEqual(printed, [], 'print never contains tags');
+      // Read live elements and layout in a single renderer task. Puppeteer
+      // handles captured before a Word redraw can refer to detached layers.
+      const printed = await page.evaluate(() => {
+        const nodes = Array.from(document.querySelectorAll('.elm-reading-layer,.elm-reading-overlay,.elm-reading-ui,.elm-scan-layer'));
+        return {
+          media: matchMedia('print').matches,
+          ui: nodes.some(n => n.classList.contains('elm-reading-ui')),
+          visible: nodes.filter(n => getComputedStyle(n).display !== 'none' || n.getClientRects().length)
+            .map(n => [n.className, getComputedStyle(n).display]),
+          chips: Array.from(document.querySelectorAll('.elm-reading-chip')).filter(n => n.getClientRects().length).length,
+        };
+      });
+      assert.deepEqual(printed, { media: true, ui: true, visible: [], chips: 0 }, 'print never contains tags');
       await page.emulateMediaType('screen');
       await page.waitForFunction(() => matchMedia('screen').matches, { timeout: 3000 });
+      await ready();
+      await page.waitForSelector(toggle, { visible: true, timeout: 3000 });
     }
     if (format === 'pdf') {
       await page.evaluate(() => { window.PDFViewerApplication.pdfViewer.currentPageNumber = 2; });
