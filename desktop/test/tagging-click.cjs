@@ -45,9 +45,15 @@ async function fixture(root) {
 
 // The entry point is scoped to this disposable directory and cannot run against
 // another workspace. Preserve the original command, view and keybinding declarations.
-function extension(base, source) {
+function extension(base, repo, prepared) {
+  const source = prepared ? p.join(prepared,'editorlm') : repo;
   const folder = p.join(base,'tag-test-host');
   const pkg = JSON.parse(fs.readFileSync(p.join(source,'package.json'),'utf8'));
+  if (prepared) {
+    assert.equal(pkg.publisher+'.'+pkg.name, 'editorlm.editorlm');
+    assert.equal(pkg.version, JSON.parse(fs.readFileSync(p.join(repo,'package.json'),'utf8')).version);
+    console.log('Testing the staged VSIX core with its desktop viewers',pkg.version);
+  }
   fs.mkdirSync(folder);
   for (const path of ['resources/tagging','resources/pdf-viewer','resources/project-shell','resources/preview-refresh.cjs','out/src']) {
     fs.cpSync(p.join(source,path),p.join(folder,path),{recursive:true});
@@ -229,56 +235,86 @@ async function verify(page,test,report) {
     const entry = await panel.waitForSelector('button.read[data-row="'+id+'"]',{visible:true,timeout:6500});
     assert.equal(await entry.$eval('.quote', el=>el.textContent),quote);
     await entry.click();
-    await until('active editor for '+path,()=>page.evaluate(name=>
-      [...document.querySelectorAll('.tabs-container .tab.active')].some(el=>
-        el.textContent.includes(name) && el.getClientRects().length>0),p.basename(path)));
-    const isWord = path===word;
-    const layer = isWord ? '[data-source-path="[1]"][data-source-story=body]' : '.textLayer span[dir]';
-    const frame=await until('destination in the requested editor '+path,()=>findFrame(page,async frame=>{
-      const marker = await frame.$('.elm-reading-chip.elm-destination');
-      if (!marker || !await marker.boundingBox() || !await frame.$(layer)) return;
-      return frame;
-    }));
-    const result = await frame.evaluate((isWord,layer,quote)=>{
-      const targets = Array.from(document.querySelectorAll('.elm-reading-chip.elm-destination'))
-        .map(el=>el.getBoundingClientRect());
-      const spans = Array.from(document.querySelectorAll(layer));
-      let left, right, y, text;
-      if (isWord) {
-        // Body paragraph 2 is RTL. Its first two visual runs contain the second occurrence.
-        const a=spans[0].getBoundingClientRect(), b=spans[1].getBoundingClientRect();
-        left=a.left; right=b.right; y=a.top+a.height/2;
-        text=[spans[1].textContent,spans[0].textContent].map(s=>s.trim()).join(' ');
-      } else {
-        const node = spans.find(el=>el.textContent.includes('another')).firstChild;
-        const start=node.data.lastIndexOf(quote), range = document.createRange();
-        range.setStart(node,start); range.setEnd(node,start+quote.length);
-        const r=range.getBoundingClientRect();
-        left=r.left; right=r.right; y=r.y+r.height/2;
-        text=range.toString();
-      }
-      return {text, left, right, highlighted: targets.map(r=>[r.left,r.right]),
-        visible: y>0 && y<innerHeight && left>=0 && right<=innerWidth &&
-          targets.length>0 && targets.every(r=>r.top<=y && r.bottom>=y && r.left>=left-3 && r.right<=right+3)};
-    },isWord,layer,quote);
-    assert.equal(result.text,quote);
-    assert.ok(result.visible,'incorrect occurrence on screen '+JSON.stringify(result));
-    assert.ok(Math.abs(result.left-Math.min(...result.highlighted.map(pair=>pair[0])))<5);
-    assert.ok(Math.abs(result.right-Math.max(...result.highlighted.map(pair=>pair[1])))<5);
-    fs.appendFileSync(reportPath('click-verification.jsonl'),JSON.stringify({path,id,...result})+'\n');
-    await page.screenshot({path:reportPath('return-'+p.extname(path).slice(1)+suffix+'.png')});
-    console.log('Explorer click returned to exact highlight',path);
-    await delay(350);
+    await verifyTarget(page,path,id,quote,suffix,false);
   }
   await open(pdf);
   await open(word);
   await open(pdf,'-again');
   await open(word,'-again');
   for (const path of [pdf,word,md]) assert.equal(digest(p.join(test.root,path)),test.checked[path].hash);
-  assert.equal(readTags(test.root).passages.size,3);
+  const state = readTags(test.root);
+  assert.equal(state.passages.size,3);
+  test.commit = state.token;
+  test.evidence = evidence;
+  if (await sidebarVisible(page)) await chord(page,'b');
+  await until('closed sidebar',async()=>!(await sidebarVisible(page)));
 }
 
-const suite = {fixture,extension,open,verify};
+const sidebarVisible = page=>page.evaluate(()=>{
+  const sidebar = document.querySelector('.part.sidebar');
+  return !!sidebar && sidebar.getBoundingClientRect().width > 0 && getComputedStyle(sidebar).visibility !== 'hidden';
+});
+
+async function verifyTarget(page,path,id,quote,suffix,reopened) {
+  await until('active editor for '+path,()=>page.evaluate(name=>
+    [...document.querySelectorAll('.tabs-container .tab.active')].some(el=>
+      el.textContent.includes(name) && el.getClientRects().length>0),p.basename(path)));
+  const isWord = path===word;
+  const selector = reopened ? '.elm-reading-chip' : '.elm-reading-chip.elm-destination';
+  const layer = isWord ? '[data-source-path="[1]"][data-source-story=body]' : '.textLayer span[dir]';
+  const frame=await until('destination in the requested editor '+path,()=>findFrame(page,async frame=>{
+    const marker = await frame.$(selector);
+    if (!marker || !await marker.boundingBox() || !await frame.$(layer)) return;
+    return frame;
+  }));
+  const result = await frame.evaluate((isWord,layer,quote,selector)=>{
+    const targets = Array.from(document.querySelectorAll(selector))
+      .map(el=>el.getBoundingClientRect());
+    const spans = Array.from(document.querySelectorAll(layer));
+    let left, right, y, text;
+    if (isWord) {
+      // Body paragraph 2 is RTL. Its first two visual runs contain the second occurrence.
+      const a=spans[0].getBoundingClientRect(), b=spans[1].getBoundingClientRect();
+      left=a.left; right=b.right; y=a.top+a.height/2;
+      text=[spans[1].textContent,spans[0].textContent].map(s=>s.trim()).join(' ');
+    } else {
+      const node = spans.find(el=>el.textContent.includes('another')).firstChild;
+      const start=node.data.lastIndexOf(quote), range = document.createRange();
+      range.setStart(node,start); range.setEnd(node,start+quote.length);
+      const r=range.getBoundingClientRect();
+      left=r.left; right=r.right; y=r.y+r.height/2;
+      text=range.toString();
+    }
+    return {text, left, right, highlighted: targets.map(r=>[r.left,r.right]),
+      visible: y>0 && y<innerHeight && left>=0 && right<=innerWidth &&
+        targets.length>0 && targets.every(r=>r.top<=y && r.bottom>=y && r.left>=left-3 && r.right<=right+3)};
+  },isWord,layer,quote,selector);
+  assert.equal(result.text,quote);
+  if (isWord) assert.equal(result.highlighted.length,1,'the RTL phrase should have one outline');
+  assert.ok(result.visible,'incorrect occurrence on screen '+JSON.stringify(result));
+  assert.ok(Math.abs(result.left-Math.min(...result.highlighted.map(pair=>pair[0])))<5);
+  assert.ok(Math.abs(result.right-Math.max(...result.highlighted.map(pair=>pair[1])))<5);
+  fs.appendFileSync(reportPath('click-verification.jsonl'),JSON.stringify({path,id,reopened,...result})+'\n');
+  await page.screenshot({path:reportPath('return-'+p.extname(path).slice(1)+suffix+'.png')});
+  console.log(reopened?'Restored exact highlight after editor restart':'Explorer click returned to exact highlight',path);
+  await delay(350);
+}
+
+async function reopen(page,test) {
+  // No tag command, selection or panel request should be needed on the next run.
+  for (const path of [pdf,word]) {
+    if (path === word) await chord(page,'F9');
+    const {id,quote} = test.evidence.find(row=>row.path===path);
+    await verifyTarget(page,path,id,quote,'-restart',true);
+    assert.equal(await sidebarVisible(page),false,'restart should preserve the closed sidebar');
+  }
+  const state = require('../../out/src/tagging/store.js').readTags(test.root);
+  assert.equal(state.token,test.commit);
+  assert.deepEqual([...state.passages.keys()].sort(),test.evidence.map(row=>row.id).sort());
+  for (const path of [pdf,word,md]) assert.equal(digest(p.join(test.root,path)),test.checked[path].hash);
+}
+
+const suite = {fixture,extension,open,verify,reopen};
 module.exports = {suite};
 if (require.main===module) {
   assert.doesNotMatch(fs.realpathSync.native(os.tmpdir()),/dropbox/i);

@@ -185,6 +185,7 @@ async function run(browser, lab, origin, format) {
     }, isWord, he);
     const placement = await page.evaluate(bounds => Array.from(document.querySelectorAll('.elm-reading-chip')).map(el => el.getBoundingClientRect())
       .filter(r => r.top <= bounds.from.y && r.bottom >= bounds.from.y).map(r => [r.left, r.right]), area);
+    if (isWord) assert.equal(placement.length, 1, 'adjacent RTL runs form one highlight');
     assert.ok(placement.length && placement.every(([a,b]) => a >= area.left - 2 && b <= area.right + 2), 'only the intended repeated phrase is painted');
     assert.ok(Math.abs(Math.min(...placement.map(p => p[0])) - area.left) < 5 &&
       Math.abs(Math.max(...placement.map(p => p[1])) - area.right) < 5, 'complete extent');
@@ -213,6 +214,38 @@ async function run(browser, lab, origin, format) {
     await page.click(details);
     await waitFor(() => viewed.length, 'passage details');
     assert.equal(viewed[0], 'second');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+    // Force a text-only redraw in the same task as the click. Neither the
+    // mutation observer nor a new animation frame can protect that first click.
+    await drag(page, area.from, area.to);
+    await page.waitForSelector(tip, {visible: true, timeout: 3000});
+    const checkpoint = events.length;
+    assert.equal(events.filter(e => e.page === 1 && e.in === 'unload').length, 0,
+      'no page remappings during ordinary text selection');
+    const replaced = await page.evaluate(button => {
+      const range = getSelection().getRangeAt(0);
+      const node = range.startContainer;
+      if (node.nodeType !== Node.TEXT_NODE || range.startOffset >= node.length) throw Error('No selection run');
+      const value = node.data, at = range.startOffset;
+      window.restoreSyntheticRun = () => { node.data = value; };
+      node.data = value.slice(0,at) + 'Z' + value.slice(at + 1);
+      document.querySelector(button).click();
+      return node.data !== value && node.length === value.length;
+    }, tip);
+    assert.equal(replaced, true);
+    const changed = () => events.slice(checkpoint);
+    await waitFor(() => changed().some(e => e.in === 'unload' && e.page === 1), 'discarded changed text');
+    await waitFor(() => changed().some(e => e.out === 'paint' && e.page === 1), 'read changed text');
+    assert.equal(changed().some(e => e.in === 'tag'), false, 'never submit offsets from replaced text');
+    assert.equal(selected.length, 1);
+    const repainted = events.length;
+    await page.evaluate(() => { window.restoreSyntheticRun(); delete window.restoreSyntheticRun; });
+    await waitFor(() => events.slice(repainted).some(e => e.out === 'paint' &&
+      e.keys?.some(pair => pair[1].includes('second'))), 'restored text is verified and repainted');
+    await ready();
+    await page.keyboard.press('Escape');
+    console.log(format + ' stale selection rejected before observer and marks restored after text-only change');
     await page.click(toggle);
     assert.equal(await count(), 0, 'toggle hides only this view');
     await go('last');

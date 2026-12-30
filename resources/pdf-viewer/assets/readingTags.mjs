@@ -81,7 +81,11 @@ export function installReadingTags(adapter, api, selectionSession) {
     page.layer.remove();
     page.scan?.remove();
     if (saved?.parts.some(p => p.page === page.number)) clearSelection();
-    if (pointed?.page === page.number) detail.hidden = true;
+    if (pointed?.page === page.number) {
+      clearTimeout(hoverTimer);
+      pointed = undefined;
+      detail.hidden = true;
+    }
   }
 
   function clearSelection() {
@@ -115,14 +119,48 @@ export function installReadingTags(adapter, api, selectionSession) {
   function watch() {
     if (!observer) {
       observer = new MutationObserver(entries => {
-        if (entries.some(e => !e.target.closest?.('.elm-reading-layer,.elm-scan-layer')
-          && (e.type !== 'childList' || [...e.addedNodes, ...e.removedNodes].some(n => !n.matches?.('.elm-reading-layer,.elm-scan-layer'))))) schedule();
+        for (const e of entries) {
+          const owner = e.target.nodeType === Node.TEXT_NODE ? e.target.parentElement : e.target;
+          if (owner?.closest?.('.elm-reading-layer,.elm-scan-layer') && e.type !== 'characterData') continue;
+          if (e.type === 'childList' && ![...e.addedNodes, ...e.removedNodes].some(n =>
+            !n.matches?.('.elm-reading-layer,.elm-scan-layer'))) continue;
+          // PDF.js moves an empty end-of-content helper during every drag.
+          // It must not invalidate the selection or trigger a second mapping.
+          const changedText = e.type === 'characterData' || (e.type === 'childList' &&
+            [...e.addedNodes, ...e.removedNodes].some(n => n.textContent?.trim() && !n.matches?.('.endOfContent')));
+          if (changedText) {
+            // An invalid run can disappear from the next mapping. Re-read even
+            // an empty group when the renderer restores its original text.
+            for (const page of pages.values()) {
+              if (page.surface.contains(e.target) || page.scan?.contains(e.target)) page.changed = true;
+            }
+          }
+          schedule();
+        }
       });
       resize = new ResizeObserver(schedule);
     }
-    observer.observe(adapter.root, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'data-page-index', 'data-page-number'] });
+    observer.observe(adapter.root, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['style', 'data-page-index', 'data-page-number'] });
     resize.observe(adapter.root);
     schedule();
+  }
+
+  function sameText(page) {
+    return !page.changed && page.layer.isConnected && page.layer.parentNode === page.parent &&
+      adapter.root.contains(page.surface) && page.parent.contains(page.surface) &&
+      [...page.groups.values()].every(g => g.runs.every(run =>
+        run.node.isConnected && run.node.data === g.text.slice(run.start, run.end) &&
+        (run.span ? page.scan?.parentNode === page.parent && run.span.parentNode === page.scan &&
+          run.node.parentNode === run.span : page.surface.contains(run.node))));
+  }
+
+  // A click can precede both MutationObserver and the next drawing frame.
+  function currentText(page) {
+    if (pages.get(page.number) !== page) return false;
+    if (sameText(page)) return true;
+    drop(page);
+    schedule();
+    return false;
   }
 
   function refresh() {
@@ -136,8 +174,7 @@ export function installReadingTags(adapter, api, selectionSession) {
     for (const v of visible) {
       const { number, surface, parent, stamp } = v;
       const prior = pages.get(number);
-      if (prior && prior.surface === surface && prior.stamp === stamp && prior.layer.isConnected &&
-        [...prior.groups.values()].every(g => g.runs.every(run => run.node.isConnected && run.node.data === g.text.slice(run.start, run.end)))) continue;
+      if (prior && prior.surface === surface && prior.stamp === stamp && sameText(prior)) continue;
       if (prior) drop(prior);
       const layer = el('div', 'elm-reading-layer', parent);
       layer.setAttribute('aria-hidden', 'true');
@@ -213,7 +250,32 @@ export function installReadingTags(adapter, api, selectionSession) {
     return range.getClientRects();
   }
 
+  // Word can split an RTL phrase into text, space and text in separate runs.
+  // Paint one outline for touching fragments of this mark on the same line.
+  // Keep the original ranges for evidence and the polygons for scanned words.
+  function highlightBoxes(runs, mark) {
+    const boxes = [];
+    for (const run of runs) {
+      for (const rect of runRects(run, mark)) {
+        if (rect.width < 0.1 || !rect.height) continue;
+        const last = boxes.at(-1);
+        if (!run.span && last && !last.scan &&
+            Math.abs(last.top - rect.top) <= 0.25 && Math.abs(last.height - rect.height) <= 0.25 &&
+            Math.max(last.left, rect.left) <= Math.min(last.right, rect.right) + 0.25) {
+          last.left = Math.min(last.left, rect.left);
+          last.right = Math.max(last.right, rect.right);
+          last.width = last.right - last.left;
+        } else {
+          boxes.push({left:rect.left, right:rect.right, top:rect.top, width:rect.width,
+            height:rect.height, scan:run.span});
+        }
+      }
+    }
+    return boxes;
+  }
+
   function paint(page, packet) {
+    if (!currentText(page)) return;
     page.painted = true;
     if (packet.scan && !page.groups.size) {
       const g = scanGroup(page, packet.scan);
@@ -229,17 +291,14 @@ export function installReadingTags(adapter, api, selectionSession) {
       local.valid = true;
       for (const mark of group.marks) {
         let first = mark.first;
-        for (const run of local.runs) {
-          for (const rect of runRects(run, mark)) {
-            if (rect.width < 0.1 || !rect.height) continue;
-            const chip = el('span', 'elm-reading-chip', fragment);
-            rectStyle(chip, rect, bounds);
-            if (run.span) chip.style.clipPath = run.span.style.clipPath;
-            chip.style.backgroundColor = mark.color + '59';
-            chip.style.borderBottom = '1px solid ' + mark.color + 'ba';
-            page.chips.push({ mark, first, chip });
-            first = false;
-          }
+        for (const box of highlightBoxes(local.runs, mark)) {
+          const chip = el('span', 'elm-reading-chip', fragment);
+          rectStyle(chip, box, bounds);
+          if (box.scan) chip.style.clipPath = box.scan.style.clipPath;
+          chip.style.backgroundColor = mark.color + '59';
+          chip.style.borderBottom = '1px solid ' + mark.color + 'ba';
+          page.chips.push({ mark, first, chip });
+          first = false;
         }
       }
     }
@@ -273,7 +332,7 @@ export function installReadingTags(adapter, api, selectionSession) {
   function tryTarget() {
     if (!goal || goal.checking) return;
     const page = pages.get(goal.page);
-    if (!page?.painted) return;
+    if (!page?.painted || !currentText(page)) return;
     const dest = page.chips.find(c => c.mark.id === goal.id && c.first);
     if (!dest) {
       const next = adapter.next?.(goal.key, page.number);
@@ -290,7 +349,7 @@ export function installReadingTags(adapter, api, selectionSession) {
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (goal !== active) return;
       active.checking = false;
-      if (!dest.chip.isConnected || pages.get(page.number) !== page) return schedule();
+      if (!dest.chip.isConnected || !currentText(page)) return schedule();
       const r = dest.chip.getBoundingClientRect(), b = adapter.root.getBoundingClientRect();
       finishTarget(!!r.width && !!r.height && r.bottom > Math.max(b.top, 0) && r.top < Math.min(innerHeight, b.bottom)
         && r.right > Math.max(0, b.left) && r.left < Math.min(innerWidth, b.right), page);
@@ -323,7 +382,7 @@ export function installReadingTags(adapter, api, selectionSession) {
         }
       }
     }
-    if (!parts.length || parts.length > 4096) return;
+    if (!parts.length || parts.length > 4096 || !validSelection(parts)) return;
     // All selected characters must belong to known runs. Ignore only whitespace separators.
     const root = range.commonAncestorContainer;
     if (root.nodeType === Node.TEXT_NODE && !seen.has(root)) return;
@@ -368,8 +427,20 @@ export function installReadingTags(adapter, api, selectionSession) {
     }
   }
 
+  function validSelection(parts) {
+    const checked = new Set();
+    for (const part of parts) {
+      const page = pages.get(part.page);
+      if (!page || page.request !== part.request || !page.groups.get(part.key)?.valid) return false;
+      if (!checked.has(page) && !currentText(page)) return false;
+      checked.add(page);
+    }
+    return true;
+  }
+
   function collect() {
-    if (!saved || !saved.parts.every(p => pages.get(p.page)?.request === p.request)) {
+    if (!saved || !validSelection(saved.parts)) {
+      clearSelection();
       fallback = adapter.current();
       buttons();
       open.focus({ preventScroll: true });
@@ -556,7 +627,7 @@ export function installReadingTags(adapter, api, selectionSession) {
   }, { signal, capture: true });
   document.addEventListener('selectionchange', selectionChanged, { signal });
   document.addEventListener('copy', e => {
-    if (!wordDrag || !saved || !e.clipboardData || !e.isTrusted) return;
+    if (!wordDrag || !saved || !e.clipboardData || !e.isTrusted || !validSelection(saved.parts)) return;
     const { start, end } = saved.parts[0];
     e.clipboardData.setData('text/plain', wordDrag.page.groups.get('scan').text.slice(start, end));
     e.preventDefault();

@@ -177,7 +177,7 @@ function stage(base, archive, assets, doc, preparedViewers, suite) {
   fs.writeFileSync(p.join(opener,'package.json'),JSON.stringify({
     name:'open-markdown',publisher:'test',version:'0.0.1',main:'./index.js',engines:{vscode:'^1.101.0'},activationEvents:['onStartupFinished'],
   }));
-  const development = suite ? suite.extension(base,repo) : repo;
+  const development = suite ? suite.extension(base,repo,preparedViewers) : repo;
   fs.writeFileSync(p.join(opener,'index.js'),[
     'const api = require("vscode"), fs = require("node:fs");',
     'const log = row => fs.appendFileSync('+JSON.stringify(p.join(process.env.EDITORLM_TEST_REPORT,'tabs.jsonl'))+',JSON.stringify(row)+"\\n");',
@@ -208,13 +208,13 @@ function stage(base, archive, assets, doc, preparedViewers, suite) {
     fs.mkdirSync(env[key]);
   }
   env.HOME=env.USERPROFILE;
-  const child = cp.spawn(p.join(app,'VSCodium.exe'),[
+  const launch = () => cp.spawn(p.join(app,'VSCodium.exe'),[
     '--new-window','--no-first-run','--skip-welcome','--skip-release-notes','--disable-gpu',
     '--disable-workspace-trust','--disable-background-networking','--disable-extensions-auto-update',
     '--user-data-dir='+profile,'--extensions-dir='+extensions,'--extensionDevelopmentPath='+development,
     '--remote-debugging-port=0','--remote-debugging-address=127.0.0.1', p.join(base,'project'),
   ],{cwd:base,env,windowsHide:true,stdio:['ignore','pipe','pipe']});
-  return {child,profile};
+  return {launch,profile};
 }
 
 async function until(what, test, timeout=25000) {
@@ -401,7 +401,15 @@ async function run({archive,assets,puppeteer,preparedViewers,suite}) {
   const test = await (suite?.fixture ?? fixture)(root);
   fs.writeFileSync(p.join(report,'references.json'),JSON.stringify(test.checked,null,2));
   console.log('Staging',preparedViewers?'prepared':'pinned','desktop viewers in disposable VSCodium.');
-  const {child,profile} = stage(base,archive,assets,test.doc,preparedViewers,suite);
+  const {launch,profile} = stage(base,archive,assets,test.doc,preparedViewers,suite);
+  await visit(launch(),profile,puppeteer,test,report,suite?.verify ?? verify,'');
+  if (suite?.reopen) {
+    fs.renameSync(p.join(report,'tabs.jsonl'),p.join(report,'tabs-before-restart.jsonl'));
+    await visit(launch(),profile,puppeteer,test,report,suite.reopen,'-reopened');
+  }
+}
+
+async function visit(child,profile,puppeteer,test,report,check,suffix) {
   let browser,page,log='',early;
   child.on('error',err=>{early=err;});
   const collect = data=>{ log=(log+data.toString()).slice(-32000); };
@@ -421,7 +429,7 @@ async function run({archive,assets,puppeteer,preparedViewers,suite}) {
     // Select the existing document tab without accepting any terms.
     await until('initial editor tabs',()=>fs.existsSync(p.join(report,'tabs.jsonl')) && fs.readFileSync(p.join(report,'tabs.jsonl'),'utf8').includes('"ready":true'),30000);
     await delay(950);
-    await (suite?.verify ?? verify)(page,test,report);
+    await check(page,test,report);
     console.log('Live editor clicks and unchanged source verified.');
   } catch (error) {
     if (page) await diagnostics(page,report);
@@ -432,8 +440,8 @@ async function run({archive,assets,puppeteer,preparedViewers,suite}) {
       await Promise.race([new Promise(done=>child.once('exit',done)), delay(3000)]);
       if (child.exitCode===null) cp.spawnSync('taskkill.exe',['/PID',String(child.pid),'/T','/F'],{windowsHide:true});
     }
-    fs.writeFileSync(p.join(report,'editor.log'),log);
-    if (fs.existsSync(p.join(profile,'logs'))) fs.cpSync(p.join(profile,'logs'),p.join(report,'logs'),{recursive:true});
+    fs.writeFileSync(p.join(report,'editor'+suffix+'.log'),log);
+    if (fs.existsSync(p.join(profile,'logs'))) fs.cpSync(p.join(profile,'logs'),p.join(report,'logs'+suffix),{recursive:true});
   }
 }
 module.exports = {run,until,findFrame,tab,python,digest};
