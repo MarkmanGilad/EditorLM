@@ -64,7 +64,8 @@ const coreAdaptations = {
   // The active bundle and the individual modules can be stale independently.
   'out/src/extension.js':['editorlm.openSlideAt','editorlm.openSlideEvidenceLink','editorlm.openPdfAtPage','editorlm.openPdfEvidenceLink',
     'componentRestart','show-desktop-update','_editorlm.waitForAssistantView','workspace-chat',
-    'EDITORLM_DESKTOP_SELECTED_AGENTS','desktop_agent_selection_unavailable','agentProgress','agentInstallPercent','assistantProgressText'],
+    'EDITORLM_DESKTOP_SELECTED_AGENTS','desktop_agent_selection_unavailable','agentProgress','agentInstallPercent','assistantProgressText',
+    'registerTagging','editorlm.tagsReady','registerTagViewers','trackPdfView','readTagQuery','find_tagged'],
   'out/src/core/agentHosts.js':['desktopStarterHosts','EDITORLM_DESKTOP_SELECTED_AGENTS','invalid_desktop_assistant_selection'],
   'out/src/gateway/desktopSession.js':['componentReady','componentRestart','addDesktopAgent','desktop_agent_selection_unavailable',
     'Codex Audio','agentInstallPercent','retry-download'],
@@ -88,7 +89,29 @@ const coreAdaptations = {
   'out/src/ui/desktopAgents.js':['prepareDesktopAgents','onDesktopAgentAdded','desktopAgentVerified','trustGranted'],
   'out/src/mcp/issueApproval.js':['IssueApproval'],
   'out/src/shared/issueReport.js':['buildIssueReport','redactIssueText'],
-  'resources/pdf-viewer/assets/main.mjs':['initialPage','goToPage']
+  'out/src/integrations/editorLmBridge.js':['readTagQuery','find_tagged'],
+  'out/src/integrations/pdfViewer.js':['trackPdfView'],
+  'out/src/integrations/codexMcpConfig.js':['editorlm_list_tags','editorlm_find_tagged'],
+  'out/src/mcp/server.js':['editorlm_list_tags','editorlm_find_tagged'],
+  'out/src/tagging/registration.js':['registerTagging','editorlm.tagsReady','isTrusted'],
+  'out/src/tagging/host.js':['createTagView','registerTagViewers','TagTextEditors'],
+  'out/src/tagging/tagView.js':['registerWebviewViewProvider','enableCommandUris','editorlm.tags'],
+  'out/src/tagging/actions.js':['saveCapture','saveDocuments'],
+  'out/src/tagging/store.js':['readTags','writeTags','backupTags','restoreTags'],
+  'out/src/tagging/query.js':['readTagQuery','tag_selection_changed'],
+  'out/src/tagging/viewerPorts.js':['editorlm-reading-tags/v1','trackPdfView'],
+  'out/src/tagging/viewerBridge.js':['registerTagViewers','ooxmlViewer.docxEditor','editorlm.pdfView'],
+  'out/src/tagging/readingSession.js':['ReadingSession','matchSelection','retainedWords'],
+  'out/src/tagging/viewerMapping.js':['matchSelection','physicalPage','wordLocations','pdf-user-space'],
+  'out/src/tagging/viewerScan.js':['retainedWords','projectWords'],
+  'resources/tagging/panel.css':['--vscode-sideBar-background'],
+  'resources/tagging/panel.js':['acquireVsCodeApi','postMessage','perform'],
+  'resources/tagging/results.js':['TagResults','tagDifference'],
+  'resources/tagging/toolbar.js':['dictionary','searchBox'],
+  'resources/tagging/rows.js':['function isolated','Tag passage'],
+  'resources/pdf-viewer/assets/main.mjs':['initialPage','goToPage','attachPdfTags'],
+  'resources/pdf-viewer/assets/pdfReadingTags.mjs':['attachPdfTags','installReadingTags','convertToPdfPoint','pdfQuad'],
+  'resources/pdf-viewer/assets/readingTags.mjs':['installReadingTags','editorlm-reading-tags/v1','elm-reading-chip','@media print']
 };
 
 // Check executable paths and their calling sites, not only the vendor version.
@@ -101,9 +124,19 @@ function checkAdaptations(id, group) {
     return body;
   }
   if (id === 'editorlm.editorlm') {
-    const main = JSON.parse(requireText('package.json')).main.replace(/^\.\//,'');
+    const manifest = JSON.parse(requireText('package.json'));
+    const main = manifest.main.replace(/^\.\//,'');
     if (main !== 'out/src/extension.js') throw Error('Review the active EditorLM entry point');
     for (const [name,markers] of Object.entries(coreAdaptations)) requireText(name,...markers);
+    if (compare(manifest.version, '2.7.60') >= 0) {
+      const commands = new Set(manifest.contributes?.commands?.map(item => item.command));
+      const explorer = manifest.contributes?.views?.explorer?.find(view => view.id === 'editorlm.tags');
+      if (explorer?.type !== 'webview' || !explorer.when?.includes('editorlm.tagsReady') ||
+          !explorer.when.includes('isWorkspaceTrusted') ||
+          ['show','open','passage','text','documents'].some(action =>
+            ['', 'He'].some(suffix => !commands.has('editorlm.tags.'+action+suffix))))
+        throw Error('Review the Desktop tagging activation manifest');
+    }
     return;
   }
   const host = 'dist/extension.js';
@@ -124,10 +157,15 @@ function checkAdaptations(id, group) {
   if (!pkg.activationEvents?.includes('onCommand:ooxmlViewer.openSlide') ||
       pkg.contributes?.configuration?.properties?.['ooxmlViewer.mcpServer.enabled']?.default !== 'never')
     throw Error('Review Office slide activation and MCP settings');
-  requireText(host,'editorlm-slide-navigation.cjs');
-  requireText('dist/editorlm-slide-navigation.cjs','registerSlideNavigation','ooxmlViewer.openSlide','editorlm-slide-result');
+  const controller = requireText(host);
+  const inline = !controller.includes('editorlm-slide-navigation.cjs');
+  requireText(inline ? host : 'dist/editorlm-slide-navigation.cjs','registerSlideNavigation','ooxmlViewer.openSlide','editorlm-slide-result');
+  if (compare(pkg.version,'0.86.6') < 0) throw Error('Review the Office viewer version for reading tags');
+  if (!inline) requireText(host,'editorlm-word-reading.cjs','trackWord','wordReadingApi');
+  requireText(inline ? host : 'dist/editorlm-word-reading.cjs','editorlm-reading-tags/v1','trackWord','wordReadingApi','selectionSession');
   const spacing = 'function sharesParagraphSpacing';
-  const webview = requireText('dist/webview.js','editorlm-slides-ready','editorlm-show-slide','editorlm-slide-result','scrollToSlide','bytes=0-',spacing);
+  const webview = requireText('dist/webview.js','editorlm-slides-ready','editorlm-show-slide','editorlm-slide-result','scrollToSlide','bytes=0-',spacing,
+    'editorlm-reading-tags/v1','elm-reading-chip','data-ooxml-selection-surface','@media print');
   // Word, slides and spreadsheets share the render-worker filename prefix.
   // Inspect only workers actually selected by this webview, including the DOCX renderer.
   const workers = new Set(webview.match(/assets\/render-worker-[\w-]+\.js/g));
@@ -163,6 +201,12 @@ function completeSnapshot(options, files) {
     if (changed.has(id) || id !== 'editorlm.editorlm') checkAdaptations(id,group.files);
     for (const row of group.files.values()) result.push(row);
   }
+  // These older bases predate the Word port. A new core must bring the viewer
+  // even when no previous component package contained an Office override.
+  const core = before.get('editorlm.editorlm');
+  if (core && compare(core.manifest.version, '2.7.60') >= 0 && compare(minBase,'2.7.60') < 0 &&
+      !before.has('editorlm.office-open-xml-viewer'))
+    throw Error('Desktop tagging requires the matching Word viewer on this base');
   const agents = options.agents === undefined ? parent.agents : options.agents;
   if (agents !== undefined) validateAgents(agents);
   for (const prior of parent.agents ?? []) {

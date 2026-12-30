@@ -60,8 +60,9 @@ function activate(directory) {
   const folder=path.join(extensions,directory);
   const context={extensionPath:folder,extensionUri:Uri.file(folder),subscriptions:[]};
   const entry = path.join(folder,'dist','extension.js');
-  require(entry).activate(context);
+  const api=require(entry).activate(context);
   cleanup.push(()=>context.subscriptions.forEach(item=>item?.dispose?.()));
+  return api;
 }
 async function open(file,kind) {
   const row=[...providers].find(([id])=>id.toLowerCase().includes(kind==='md'?'rtf-markdown':kind));
@@ -81,7 +82,7 @@ async function open(file,kind) {
     onDidReceiveMessage:messages.event,
     postMessage(message) {
       if (message.type==='externalUpdate') events.push(message);
-      if (message.type==='editorlm-show-slide') sent.push(message);
+      if (message.type==='editorlm-show-slide' || message.type==='editorlm-reading-tags/v1') sent.push(message);
       return Promise.resolve(true);
     },
   };
@@ -188,7 +189,7 @@ function examples(folder) {
   const win = process.platform === 'win32';
   const python = path.join(runtime,win?'python/python.exe':'python/bin/python3');
   const pandoc = path.join(runtime,win?'pandoc/pandoc.exe':'pandoc/pandoc');
-  execFileSync(python,['-I','-c',[
+  execFileSync(python,['-I','-B','-c',[
     'from pathlib import Path','import sys,subprocess','from docx import Document','from openpyxl import Workbook',
     'for name in ["start","final"]:',
     '    doc=Document(); doc.add_paragraph(name); doc.save(name+".docx")',
@@ -203,7 +204,8 @@ async function verify(folder) {
   assert.equal(typeof require(path.join(native,direction)), 'function');
   assert.equal(fs.readFileSync(path.join(native,'extension.js'),'utf8')
     .split('require("./'+direction+'")(n.tokens)').length, 2, 'missing or duplicate native Markdown table adapter');
-  activate('editorlm.office-open-xml-viewer');
+  const reading = await activate('editorlm.office-open-xml-viewer');
+  assert.equal(reading?.protocol,'editorlm-reading-tags/v1');
   activate('editorlm.rtf-markdown-editor');
   const office=path.join(extensions,'editorlm.office-open-xml-viewer','dist','webview.js');
   assert.ok(fs.readFileSync(office,'utf8').includes('Range:"bytes=0-"'));
@@ -222,6 +224,27 @@ async function verify(folder) {
   await delay(2450);
   for (const {kind,events} of actual) assert.equal(events.length,0,kind+' refreshed its opening bytes twice');
   await checkSlideNavigation(actual.find(item=>item.kind==='pptx'));
+  // Attach after the provider opened its documents, just like a restored Word tab.
+  const ports = [];
+  const link = reading.connect(port=>ports.push(port));
+  assert.equal(ports.length,1,'only Word should expose selection messages');
+  const docx = actual.find(item=>item.kind==='docx');
+  assert.equal(ports[0].uri.fsPath,docx.file);
+  const packets = [];
+  const listener = ports[0].onMessage(data=>packets.push(data));
+  assert.equal(await ports[0].send({action:'discover'}),true);
+  const {selectionSession,type} = docx.sent.at(-1);
+  assert.equal(type,reading.protocol);
+  assert.ok(Number.isSafeInteger(selectionSession));
+  docx.messages.fire({type,selectionSession:selectionSession-1,packet:{action:'stale'}});
+  docx.messages.fire({type,selectionSession,packet:{action:'ready'}});
+  assert.deepEqual(packets,[{action:'ready'}]);
+  listener.dispose();
+  link.dispose();
+  docx.messages.fire({type,selectionSession,packet:{action:'unexpected'}});
+  assert.equal(packets.length,1);
+  assert.throws(()=>{const another=reading.connect(()=>{}); try{reading.connect(()=>{});} finally{another.dispose();}},
+    /already connected/);
   const md=actual.at(-1);
   const officeDocs=actual.slice(0,-1);
   if (process.platform === 'win32') {

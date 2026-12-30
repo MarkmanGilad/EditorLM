@@ -370,9 +370,10 @@ test('packaging rejects unadapted viewers and missing navigation, direction, ref
   const mail=pack('email-reader',{'dist/extension.js':refresh+' dir="auto" decode:'});
   const rich=pack('rtf-markdown-editor',{'dist/extension.js':links+' editorlm_attachment','media/editor.bundle.js':'/open-media /open-slide /open-pdf'});
   const office=active=>pack('office-open-xml-viewer',{
-    'dist/extension.js':links+' editorlm-slide-navigation.cjs',
+    'dist/extension.js':links+' editorlm-slide-navigation.cjs editorlm-word-reading.cjs trackWord wordReadingApi',
+    'dist/editorlm-word-reading.cjs':'editorlm-reading-tags/v1 trackWord wordReadingApi selectionSession',
     'dist/editorlm-slide-navigation.cjs':'registerSlideNavigation ooxmlViewer.openSlide editorlm-slide-result',
-    'dist/webview.js':'editorlm-slides-ready editorlm-show-slide editorlm-slide-result scrollToSlide bytes=0- function sharesParagraphSpacing assets/render-worker-word.js assets/render-worker-sheet.js',
+    'dist/webview.js':'editorlm-reading-tags/v1 elm-reading-chip data-ooxml-selection-surface @media print editorlm-slides-ready editorlm-show-slide editorlm-slide-result scrollToSlide bytes=0- function sharesParagraphSpacing assets/render-worker-word.js assets/render-worker-sheet.js',
     'dist/assets/render-worker-word.js':'word/document.xml flowBounds function sharesParagraphSpacing',
     'dist/assets/render-worker-sheet.js':'spreadsheet'
   },{activationEvents:['onCommand:ooxmlViewer.openSlide'],contributes:{configuration:{properties:{'ooxmlViewer.mcpServer.enabled':{default:active}}}}});
@@ -398,7 +399,11 @@ test('packaging rejects unadapted viewers and missing navigation, direction, ref
     ['gateway/desktopSession','Codex Audio'], ['gateway/desktopSession','retry-download'],
     ['integrations/desktopStartup','workspace-chat'], ['integrations/capabilityIntegration','addSelectedDesktopAgent'],
     ['integrations/capabilityIntegration','assistantProgressText'], ['ui/capabilityMessages','"audio"'],
-    ['ui/desktopAgents','onDesktopAgentAdded']
+    ['ui/desktopAgents','onDesktopAgentAdded'],
+    ['extension','registerTagging'], ['extension','registerTagViewers'], ['extension','readTagQuery'],
+    ['tagging/registration','editorlm.tagsReady'], ['tagging/viewerMapping','wordLocations'],
+    ['tagging/readingSession','retainedWords'], ['integrations/pdfViewer','trackPdfView'],
+    ['mcp/server','editorlm_find_tagged'], ['integrations/codexMcpConfig','editorlm_list_tags']
   ]) {
     const target = 'editorlm.editorlm/out/src/' + module + '.js';
     const broken = core.map(row => row.path !== target ? row : {...row,
@@ -407,14 +412,16 @@ test('packaging rejects unadapted viewers and missing navigation, direction, ref
     assert.throws(()=>checkStagedExtensions([...broken,...all],markdown),/adaptation/,target);
   }
   for (const marker of ['recoverAzureOcr','checkSchoolAccess','openSystemPdf','editorlm.openSlideAt',
-    'registerClaudeGuidance','prepareDesktopMcp','codexQueuePatchVersionFamily','RegistryBusyError','initialPage']) {
+    'registerClaudeGuidance','prepareDesktopMcp','codexQueuePatchVersionFamily','RegistryBusyError','initialPage',
+    'attachPdfTags','pdfQuad','editorlm-reading-tags/v1','TagResults','registerWebviewViewProvider']) {
     const broken = core.map(row => ({...row,
       data:Buffer.from(Buffer.from(row.data,'base64').toString().replace(marker,'missing')).toString('base64')}));
     assert.throws(()=>check(broken),/adaptation/,marker);
     assert.throws(()=>checkStagedExtensions([...broken,...all],markdown),/adaptation/,marker);
   }
   for (const file of all) assert.throws(()=>check(all.filter(f=>f!==file)),/adaptation|manifest|worker|entry point/);
-  for (const marker of ['editorlm.openSlideAt','/open-slide','dir="auto"','editorlm-slide-result','bytes=0-','closedOfficePackage']) {
+  for (const marker of ['editorlm.openSlideAt','/open-slide','dir="auto"','editorlm-slide-result','bytes=0-','closedOfficePackage',
+    'wordReadingApi','trackWord','editorlm-reading-tags/v1','elm-reading-chip','data-ooxml-selection-surface']) {
     const damaged=all.map(row=>({...row,data:Buffer.from(Buffer.from(row.data,'base64').toString().replace(marker,'missing')).toString('base64')}));
     assert.throws(()=>check(damaged),/adaptation/);
   }
@@ -425,6 +432,24 @@ test('packaging rejects unadapted viewers and missing navigation, direction, ref
     {contributes:{viewsContainers:{activitybar:[{icon:'media/missing.svg'}]}}});
   assert.throws(()=>check(badIcon),/icon/);
   assert.throws(()=>check(office('always')),/MCP/);
+  const changeManifest=(list,properties)=>list.map(row=>!row.path.endsWith('/package.json') ? row : {...row,
+    data:Buffer.from(JSON.stringify({...JSON.parse(Buffer.from(row.data,'base64')), ...properties})).toString('base64')});
+  const oldViewer=changeManifest(office('never'),{version:'0.86.5'});
+  assert.throws(()=>check(oldViewer),/Office viewer version/);
+  const v='2.7.60';
+  const {commands,views}=require('../../package.json').contributes;
+  const current=changeManifest(core,{version:v,contributes:{commands,views}});
+  for(const [platform,minBase] of [['windows','2.7.56'],['macos','2.7.45']]){
+    const snapshot=files=>completeSnapshot({...input,platform,minBase,version:v},files);
+    assert.throws(()=>snapshot(current),/matching Word viewer/);
+    assert.throws(()=>snapshot([...current,...oldViewer]),/Office viewer version/);
+    const ready=changeManifest(office('never'),{version:'0.86.6'});
+    assert.throws(()=>snapshot([...changeManifest(current,{contributes:{}}),...ready]),/tagging activation/);
+    assert.doesNotThrow(()=>snapshot([...current,...ready]));
+    for(const name of ['toolbar.js','rows.js','results.js','panel.js','panel.css']){
+      assert.throws(()=>snapshot([...current.filter(f=>!f.path.endsWith('/tagging/'+name)),...ready]),/adaptation/);
+    }
+  }
   assert.throws(()=>check([...mail,mail[0]]),/duplicate/);
   assert.throws(()=>check([...mail,{...mail[1],path:mail[1].path.replace('dist','Dist')}]),/duplicate/);
   assert.throws(()=>check([...mail,{...mail[1],path:'editorlm.email-reader/../secret'}]),/Invalid/);
