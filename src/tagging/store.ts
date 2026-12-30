@@ -1,4 +1,8 @@
 import * as fs from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
+import { migrationActive } from "../project/projectMigrationInspection.js";
+import { acquireOwnedFileLock } from "../shared/ownedFileLock.js";
+import { tagLock } from "./storagePath.js";
 import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
@@ -80,7 +84,9 @@ export function readTags(root: string, mode: "readOnly" | "editor" = "readOnly")
   try {
     const { file, fileId } = inspect(root);
     if (!fileId) return emptyState();
-    const result = load(file, readProjectIdentity(root).id, mode === "readOnly");
+    const recover = mode === "editor" && !!fileInfo(file + "-journal");
+    if (recover) requireWritable(root);
+    const result = load(file, readProjectIdentity(root).id, !recover);
     if (inspect(root).fileId !== fileId) throw new TagError("conflict");
     remember(file, fileId, result);
     return result;
@@ -223,10 +229,48 @@ function commit(root: string, token: string, action: Action, automatic: boolean)
   }
 }
 
+function checkRootForLock(root: string) {
+  if (!fileInfo(path.join(root, ".editorlm"), true)) throw new TagError("outside_project");
+  const lock = path.join(root, tagLock);
+  fileInfo(lock);
+  fileInfo(lock + ".recovery");
+  return lock;
+}
+
+function requireWritable(root: string) {
+  if (fs.lstatSync(path.join(root, migrationActive), { throwIfNoEntry: false })) throw new TagError("busy");
+}
+
+async function ownWrites<T>(root: string, run: () => Promise<T>, upgrading = false) {
+  if (!upgrading) requireWritable(root);
+  const lock = checkRootForLock(root);
+  for (let i = 0; ; i++) {
+    let handle;
+    try { handle = await acquireOwnedFileLock(lock, "local-tagging"); }
+    catch (error) {
+      if ((error as Error).message !== "editorlm_registration_busy") throw error;
+      if (!upgrading || i >= 120) throw new TagError("busy");
+      await delay(50);
+      continue;
+    }
+    try {
+      if (!upgrading) requireWritable(root);
+      return await run();
+    } finally { await handle.release(); }
+  }
+}
+
+/** The existing project upgrade already owns its active marker. Drain writers, then check the intact DB. */
+export async function settleTagsBeforeUpgrade(root: string) {
+  if (!fileInfo(path.join(root, migrationActive))) throw new TagError("busy");
+  await queue.get(root);
+  return ownWrites(root, async () => { readTags(root); }, true);
+}
+
 const queue = new Map<string, Promise<void>>();
 function serialize<T>(root: string, task: () => Promise<T>): Promise<T> {
   const before = queue.get(root) ?? Promise.resolve();
-  const next = before.then(task).catch(failure);
+  const next = before.then(() => ownWrites(root, task)).catch(failure);
   const done = next.then(() => undefined, () => undefined);
   queue.set(root, done);
   void done.then(() => { if (queue.get(root) === done) queue.delete(root); });
