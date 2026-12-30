@@ -19,13 +19,57 @@ const [application, archiveFile, envelopeFile, base, target, digest, mode, host,
 const portable = !native && process.platform === 'win32' && mode === '--archive-only';
 const platform = 'macos';
 
+// A valid envelope is insufficient if opening a document has changed the
+// notarized installation. Observe the tree without following any links.
+// Keep the first differences by stage, even if a later operation undoes one.
+function watchBundle(folder) {
+  function scan() {
+    const items=new Map();
+    function visit(dir) {
+      for (const entry of fs.readdirSync(dir,{withFileTypes:true})) {
+        const full=join(dir,entry.name);
+        if (entry.isDirectory()) { visit(full); continue; }
+        const stat=fs.lstatSync(full,{bigint:true});
+        const link=stat.isSymbolicLink()?fs.readlinkSync(full):'';
+        items.set(path.relative(folder,full),[stat.mode,stat.size,stat.mtimeNs,stat.ino,link].join(':'));
+      }
+    }
+    visit(folder);
+    return items;
+  }
+  let previous=scan(),count=0;
+  console.log('MAC_APP_INVENTORY',previous.size);
+  return phase=>{
+    const current=scan();
+    const added=[],missing=[],changed=[];
+    for (const [name,props] of current) {
+      if (!previous.has(name)) added.push(name);
+      else if (previous.get(name)!==props) changed.push(name);
+    }
+    for (const name of previous.keys()) if (!current.has(name)) missing.push(name);
+    const rows=added.length+missing.length+changed.length;
+    if (rows) {
+      count+=rows;
+      console.error('MAC_APP_DIFFERENCE',phase,JSON.stringify({
+        added:added.length,missing:missing.length,changed:changed.length,
+        examples:[...added.slice(0,6),...missing.slice(0,6),...changed.slice(0,6)]}));
+    } else console.log('MAC_APP_UNCHANGED',phase);
+    previous=current;
+    return count;
+  };
+}
+
 function validateMac() {
   const run = (file, args) => {
     const r = spawnSync(file, args, {encoding:'utf8', timeout:120000});
-    assert.equal(r.status, 0, path.basename(file) + ' validation failed: ' + String(r.stderr).slice(0, 220));
+    if (r.status!==0) {
+      const details=String(r.stderr).split(/\r?\n/).filter(line=>/invalid|missing|added|modified|sealed|rejected/i.test(line));
+      console.error('MAC_SIGNATURE_FAILURE',JSON.stringify(details.slice(0,12)));
+    }
+    assert.equal(r.status, 0, path.basename(file) + ' validation failed: ' + String(r.stderr).slice(-360));
     return r.stdout + r.stderr;
   };
-  run('/usr/bin/codesign', ['--verify', '--deep', '--strict', application]);
+  run('/usr/bin/codesign', ['--verify', '--deep', '--strict', '--verbose=3', application]);
   const info = run('/usr/bin/codesign', ['-d', '--verbose=4', application]);
   const hash = info.match(/^CDHash=([a-f0-9]+)$/mi)?.[1];
   assert(hash && /^TeamIdentifier=3N5S2U6L22$/m.test(info), 'Unexpected publisher or missing CDHash');
@@ -42,6 +86,7 @@ async function main() {
   assert(/^elm-[A-Za-z0-9]+$/.test(path.basename(tmp)) && !/dropbox/i.test(tmp), 'Use the isolated report runner');
   if (native) assert.equal(process.arch, 'arm64');
   const before = native ? validateMac() : null;
+  const inspect=native?watchBundle(application):()=>0;
   const app = native ? join(application, 'Contents', 'Resources', 'app') : application;
   const builtin = join(app, 'extensions'), access = join(app, 'out', 'editorlm-access');
   const tools = require(join(access, 'updates.cjs'));
@@ -114,6 +159,7 @@ async function main() {
       };
       if (workbench) await workbench('before',builtin,base,prepare);
       else await prepare();
+      inspect('base-editor');
       state = await tools.components(options);
       assert.equal(state.version,target);
       assert.equal(copies,2);
@@ -145,9 +191,11 @@ async function main() {
       assert.deepEqual(json(join(ext,file)),json(join(builtin,'editorlm',file)),file);
     }
     assert.equal(json(join(ext,'desktop-service.json')).accountDeployment.origin,origin);
+    inspect('component-preparation');
     const run = spawnSync(reader,['-IB','-X','utf8',join(__dirname,'document-runtime.py'),runtime,ext],
         {encoding:'utf8',timeout:200000});
     assert.equal(run.status,0,'Installed Hebrew PDF test failed: '+String(run.stderr).slice(-1000));
+    inspect('installed-office-and-pdf');
     console.log('PDF_COMPONENT_OK: office round trip, Hebrew text, table headings, amounts and page render');
     if (controls) {
       const group = join(__dirname, '..', '..', 'test', 'pdf_control_group.py');
@@ -156,6 +204,7 @@ async function main() {
           {encoding:'utf8',timeout:420000});
       assert.equal(result.status,0,'Reference group failed: '+String(result.stderr).slice(-1200));
       console.log(result.stdout.trim());
+      inspect('reference-group');
     }
     const moduleAt = name => import(pathToFileURL(join(ext,'out','src',name)).href);
     const school = await moduleAt('integrations/schoolMcp.js');
@@ -172,13 +221,16 @@ async function main() {
     const processed=await (await moduleAt('sources/basicProcessing.js')).processExistingBasicTextSources(project);
     assert.equal(processed.length,1);
     assert.equal(processed[0].outcome,'processed');
+    inspect('project-registration');
     if (workbench) await workbench('after',snapshot,target);
+    inspect('updated-editor');
     await state.confirm();
     const confirmed = await tools.components(options);
     assert.equal(confirmed.folder,snapshot);
     if (workbench) {
       await refreshBuiltinCache(userData,ext);
       await workbench('reopened',confirmed.folder,target);
+      inspect('reopened-editor');
     }
     assert.equal(copies,2);
     assert.equal(grants,2);
@@ -197,7 +249,9 @@ async function main() {
       registration:true,restoredAfterFailure:true,simulatedGrants:true,realSchoolConnection:false}));
   } finally {
     global.fetch = originalFetch;
+    const changes=inspect('rollback-or-exit');
     if (native) assert.equal(validateMac(),before,'Application signature changed');
+    assert.equal(changes,0,'Test activity changed files inside EditorLM.app');
     assert.equal(json(join(access,'product-version.json')).version,base);
   }
   console.log(native ? 'MAC_UPDATER_OK' : 'PORTABLE_ONLY: native verification remains required');
