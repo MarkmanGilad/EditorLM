@@ -68,7 +68,7 @@ export function desktopHelpHtml(locale: string, hosts: readonly AgentHost[], ima
     agent: `<button type="button" data-jump="start">${t("How to sign in", "איך מתחברים לסוכן?")}</button>`,
     account: `<button type="button" data-command="open-setup">${t("EditorLM Settings", "הגדרות EditorLM")}</button>`,
   };
-  const guide = userGuideTopicsHtml(he, images, process.platform, shortcuts);
+  const guide = userGuideTopicsHtml(he, images, process.platform, shortcuts, true);
   const title = t("Sign in to an assistant", "איך מתחברים לסוכן?");
   const hostsRow = selected.map(host => `<button type="button" id="choose-${host}" data-host="${host}" aria-controls="instructions-${host}" aria-pressed="false" dir="ltr">${agentHosts[host].label}</button>`).join("");
   return `<!doctype html><html lang="${he ? "he" : "en"}" dir="${he ? "rtl" : "ltr"}"><head>
