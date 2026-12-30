@@ -41,14 +41,14 @@ async function fixture(t:TestContext) {
 
 // Build independently checked archives for the import tests. The malformed
 // database is a valid ZIP entry, not a stream with a broken CRC.
-async function zipFolder(project:string, archive:string, managed=false) {
+async function zipFolder(project:string, archive:string, managed=false, omit?:string) {
   const writer = await ZipWriter.create(archive);
   const digest = createHash("sha256");
   let files = 0, bytes = 0;
   const names = (await fs.readdir(project,{recursive:true})).map(name=>name.split(path.sep).join("/")).sort();
   try {
     for (const name of names) {
-      if (managed && isExcludedPath(name)) continue;
+      if (name === omit || managed && isExcludedPath(name)) continue;
       const source = path.join(project,name), stat = await fs.stat(source);
       if (stat.isDirectory()) continue;
       await writer.addFile((managed ? "" : "סקירה/")+name, source, stat.size, stat.mtime);
@@ -184,6 +184,11 @@ test("a damaged tag database requires opt-in and a verified private recovery cop
       assert.deepEqual(await fs.readdir(mismatch.policy.directory),[]);
       await assert.rejects(fs.stat(target),{code:"ENOENT"});
     }
+    const internal = recovery(root);
+    internal.policy.directory = path.join(project,"work");
+    const unchanged = await fs.readdir(internal.policy.directory);
+    await assert.rejects(unpackProjectArchive(archive,target,{tagRecovery:internal.policy}),{code:"transfer_tagging_backup_failed"});
+    assert.deepEqual(await fs.readdir(internal.policy.directory),unchanged);
     const accepted = recovery(root);
     if (managed) accepted.policy.downloadedSha256 = before;
     await unpackProjectArchive(archive,target,{tagRecovery:accepted.policy});
@@ -300,4 +305,93 @@ test("recover the committed note from a folder ZIP with an open rollback journal
   await assert.rejects(fs.stat(path.join(target,tagDatabase+"-journal")),{code:"ENOENT"});
   assert.equal(hash(await fs.readFile(archive)),before);
   assert.equal(readTags(project).passages.get(saved.id)?.note?.text,"הערה פנימית");
+});
+
+test("neither a nested tagging database nor its old backups can cross a project boundary", async t => {
+  for (const name of ["work/other/.editorlm/tagging.sqlite","sources/sub/.EDITORLM/tagging-backups/old.sqlite"]) {
+    const {root,project,archive,target,saved} = await fixture(t);
+    const privateFile = path.join(project,name);
+    await fs.mkdir(path.dirname(privateFile),{recursive:true});
+    await fs.writeFile(privateFile,oldNote);
+    await fs.writeFile(archive,"previous backup");
+    await assert.rejects(estimateProjectSize(project),{code:"transfer_nested_project"});
+    await assert.rejects(packProject(project,archive,options),{code:"transfer_nested_project"});
+    assert.equal(await fs.readFile(archive,"utf8"),"previous backup");
+    const {policy,calls} = recovery(root);
+    for (const managed of [false,true]) {
+      const archiveFile=path.join(root,managed ? "managed.zip" : "plain.zip");
+      await zipFolder(project,archiveFile,managed);
+      await assert.rejects(unpackProjectArchive(archiveFile,target,{tagRecovery:policy}),{code:"transfer_nested_project"});
+      await assert.rejects(fs.stat(target),{code:"ENOENT"});
+    }
+    assert.deepEqual(calls,[]);
+    assert.equal(readTags(project).passages.get(saved.id)!.note!.text,"הערה פנימית");
+    assert.equal(await fs.readFile(privateFile,"utf8"),oldNote);
+  }
+});
+
+test("a destination inside any other project is refused, including a directory alias", async t => {
+  const {root,project,archive} = await fixture(t);
+  const peer = path.join(root,"peer"), destination = path.join(peer,"work","subfolder");
+  await fs.mkdir(peer);
+  await initializeTestProject(peer);
+  await fs.mkdir(destination);
+  const alias = path.join(root,"alias");
+  await fs.symlink(destination,alias,process.platform === "win32" ? "junction" : "dir");
+  await packProject(project,archive,options);
+  for (const dir of [peer,destination,alias]) {
+    const inside = path.join(dir,"backup.zip");
+    const target = path.join(dir,"imported");
+    await assert.rejects(packProject(project,inside,options),{code:"transfer_project_destination"});
+    await assert.rejects(unpackProject(archive,target),{code:"transfer_project_destination"});
+    await assert.rejects(fs.stat(inside),{code:"ENOENT"});
+    await assert.rejects(fs.stat(target),{code:"ENOENT"});
+  }
+  assert.deepEqual(await fs.readdir(destination),[]);
+  const naturalSibling = path.join(root,"peer-restored");
+  await unpackProject(archive,naturalSibling);
+  assert.equal(readTags(naturalSibling).passages.size,1);
+});
+
+test("a folder ZIP with old tag backups but no live database cannot silently import as an untagged project", async t => {
+  const {root,project,archive,db,saved,target}=await fixture(t);
+  await backupTags(project,saved.token);
+  const before=await fs.readFile(db);
+  await zipFolder(project,archive,false,tagDatabase);
+  const original=await fs.readFile(archive);
+  const {policy,calls}=recovery(root);
+  await assert.rejects(unpackProjectArchive(archive,target,{tagRecovery:policy}),{code:"transfer_tagging_missing"});
+  assert.deepEqual(calls,[]);
+  await assert.rejects(fs.stat(target),{code:"ENOENT"});
+  assert.deepEqual(await fs.readFile(archive),original);
+  assert.deepEqual(await fs.readFile(db),before);
+  assert.equal(readTags(project).passages.get(saved.id)!.note!.text,"הערה פנימית");
+
+  const untouched=path.join(root,"never tagged");
+  await fs.mkdir(untouched);
+  await initializeTestProject(untouched);
+  for (const metadata of [false,true]) {
+    const zip=path.join(root,"fresh-"+metadata+".zip"), imported=path.join(root,"fresh-"+metadata);
+    if (metadata) {
+      await fs.mkdir(path.join(untouched,tagBackups));
+      await fs.writeFile(path.join(untouched,tagBackups,".DS_Store"),"finder");
+    }
+    await zipFolder(untouched,zip);
+    await unpackProjectArchive(zip,imported);
+    await assert.rejects(fs.stat(path.join(imported,tagDatabase)),{code:"ENOENT"});
+    await assert.rejects(fs.stat(path.join(imported,tagBackups)),{code:"ENOENT"});
+  }
+});
+
+test("a destination that becomes a project after confirmation cannot receive a private backup",async t=>{
+  const {root,project}=await fixture(t);
+  const other=path.join(root,"was empty"), zip=path.join(other,"save.zip");
+  await fs.mkdir(other);
+  await fs.writeFile(zip,"previous");
+  await assert.rejects(packProject(project,zip,{...options,beforePublish:async()=>{
+    await fs.mkdir(path.join(other,".editorlm"));
+    await fs.writeFile(path.join(other,".editorlm","PROJECT_MAP.md"),"New project");
+  }}),{code:"transfer_project_destination"});
+  assert.equal(await fs.readFile(zip,"utf8"),"previous");
+  assert.deepEqual((await fs.readdir(other)).sort(),[".editorlm","save.zip"]);
 });

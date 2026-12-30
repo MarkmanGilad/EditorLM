@@ -15,8 +15,10 @@ export async function listWorkDocuments(root: string, layout: ProjectLayoutVersi
         const name = entry.name;
         if (name.startsWith("~$") || [".git", ".gitkeep", ".DS_Store", "Thumbs.db"].includes(name)) continue;
         const child = relative + "/" + name;
-        if (entry.isDirectory()) await visit(child);
-        else if (entry.isFile()) files.push(child);
+        if (entry.isDirectory()) {
+          if (/^\.editorlm[ .]*$/i.test(name)) continue;
+          await visit(child);
+        } else if (entry.isFile()) files.push(child);
       }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;

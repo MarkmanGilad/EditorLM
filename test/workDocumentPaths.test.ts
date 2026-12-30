@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rename, symlink, writeFile, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import { initializeTestProject } from "./projectFixture.js";
@@ -65,3 +65,25 @@ test("changing current document language updates role paths and preserves unrela
     assert.equal(updateProjectLanguageSettings(updated, { conversation: "English", artifact: "English" }), original);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+for (const folder of ["Other project", "פרויקט נוסף"]) {
+  test("work files exclude private EditorLM directories under " + folder, async t => {
+    const root = await mkdtemp(join(tmpdir(), "editorlm-private-work-"));
+    t.after(() => rm(root, {recursive:true, force:true}));
+    const base = "work/" + folder;
+    const visible = [base + "/.editorlm-notes/מחשבות.md", base + "/.editorlm.files/notes.txt",
+      base + "/editorlm/report.md", base + "/EditorLM-tags-export.json"];
+    const hidden = [base + "/.editorlm/tagging.sqlite", base + "/.editorlm/tagging.sqlite-journal",
+      base + "/.editorlm/tagging-backups/past.sqlite", base + "/sub/.EditorLM/state/source-registry.json",
+      base + "/deep/sub/.EDITORLM/processed/transcript.txt"];
+    for (const relative of [...visible,...hidden]) {
+      await mkdir(dirname(join(root, relative)), {recursive:true});
+      await writeFile(join(root, relative), "fixture");
+    }
+    assert.deepEqual(await listWorkDocuments(root, 2), visible.sort());
+    await refreshWorkDocumentRegister(root, 2);
+    assert.deepEqual(JSON.parse(await readFile(join(root, ".editorlm/state/work-documents.json"), "utf8")),
+      {documents:visible});
+    for (const relative of hidden) assert.equal(await readFile(join(root, relative), "utf8"), "fixture");
+  });
+}

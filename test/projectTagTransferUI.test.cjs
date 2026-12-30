@@ -172,3 +172,47 @@ test("cloud sharing explains remaining source text and private notes before crea
   assert.match(detail,/Undo history/);
   assert.match(detail,/work\//);
 });
+
+test("desktop chooses a sibling location for backup and restore, never another project's subtree",async t=>{
+  const f=await setup(t),ui=await controller(t,f);
+  const siblings=path.join(f.root,"siblings"), other=path.join(siblings,"other");
+  await fs.mkdir(other,{recursive:true});
+  await initializeTestProject(other);
+  await ui.run("export");
+  assert.deepEqual(ui.errors,[]);
+  const subtree=path.join(other,"work","next");
+  await fs.mkdir(subtree);
+  ui.state.locale="he";
+  ui.state.file=path.join(subtree,"wrong.zip");
+  await ui.run("exportHe");
+  f.parent=subtree;
+  await ui.run("importHe");
+  assert.equal(ui.errors.length,2);
+  for(const error of ui.errors) assert.match(error,/מחוץ לכל פרויקט/);
+  assert.deepEqual(await fs.readdir(subtree),[]);
+  assert.deepEqual(ui.opened,[]);
+  f.parent=siblings;
+  await ui.run("importHe");
+  assert.equal(ui.errors.length,2);
+  assert.deepEqual(ui.opened,[path.join(siblings,path.basename(f.project))]);
+  assert.equal(readTags(ui.opened[0]).passages.get(f.saved.id).note.text,"הערה פנימית");
+  assert.deepEqual(ui.remote,[]);
+});
+
+test("desktop backup and cloud sharing refuse another project before confirming or sending",async t=>{
+  const f=await setup(t), local=await controller(t,f), cloud=await controller(t,f,{cloud:true});
+  const child=path.join(f.project,"work","nested");
+  await fs.mkdir(child);
+  await initializeTestProject(child);
+  await fs.writeFile(path.join(child,"work/note.md"),"private");
+  await saveExample(child,"work/note.md","private");
+  await local.run("export");
+  await cloud.run("share",path.basename(f.project));
+  assert.match(local.errors[0],/another project's data/i);
+  assert.match(cloud.errors[0],/another project's data/i);
+  assert.deepEqual(cloud.messages,[]);
+  assert.equal(cloud.remote.includes("create"),false);
+  assert.equal(cloud.remote.includes("email"),false);
+  await assert.rejects(fs.stat(f.destination),{code:"ENOENT"});
+  assert.equal(readTags(child).passages.size,1);
+});
