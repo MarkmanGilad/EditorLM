@@ -98,6 +98,7 @@ test("verified cloud setup opens Explorer and the agent shortcuts once, without 
   const calls: string[] = [];
   let ready = false, tick = () => {};
   const env = { timer: undefined, observation: 0, disposed: false, checkingConnection: false, verificationAttempted: "op",
+    agentProgress: new WeakMap<object, string>(),
     completionRevealedFor: undefined, showGettingStartedOnDone: true, documents: "/srv/editorlm/user/Documents", verificationError: undefined,
     revealEditorLmSidebar: async () => {}, showInstalledAgents: async () => {}, context: {}, operationStartedHere: true, locale: "he",
     setInterval: (fn: () => void) => { tick = fn; return 1; }, clearInterval() {}, status: (message: string) => assert.fail(message),
