@@ -1,4 +1,4 @@
-name: Signed macOS component acceptance
+name: Signed macOS update and offline PDF controls
 on:
   workflow_dispatch:
     inputs:
@@ -30,6 +30,46 @@ jobs:
           set -eu
           [[ "$BUILD" =~ ^[a-f0-9]{40}$ && "$SHA" =~ ^[a-f0-9]{64}$ ]]
           echo "Approved component $SHA for build $BUILD"
+  pdf-controls-linux:
+    needs: approve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      BUILD: ${{ inputs.source_commit }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Bind product files to the paired build
+        run: |
+          git merge-base --is-ancestor "$BUILD" HEAD
+          git diff --exit-code --quiet "$BUILD" -- src resources package.json package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check -r installer/python-requirements-runtime.txt
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.PILOT_BUILD_CLIENT_ID }}
+          tenant-id: ${{ vars.PILOT_BUILD_TENANT_ID }}
+          subscription-id: ${{ vars.PILOT_BUILD_SUBSCRIPTION_ID }}
+      - name: Check both routes on the same frozen group as the installed components
+        run: |
+          set -euo pipefail
+          version="$(python -c 'import json; print(json.load(open("package.json"))["version"])')"
+          az storage blob download --account-name editorlmpilotfilesilc --container-name desktop-internal-builds \
+            --name "$version/macos/$BUILD/component-test/pdf-controls.zip" --file "$RUNNER_TEMP/pdf-controls.zip" \
+            --auth-mode login --only-show-errors --output none
+          az logout
+          az account clear
+          python -IB -X utf8 test/pdf_control_group.py "$RUNNER_TEMP/pdf-controls.zip"
+      - name: Remove test inputs
+        if: always()
+        run: python -c 'import os, pathlib; (pathlib.Path(os.environ["RUNNER_TEMP"]) / "pdf-controls.zip").unlink(missing_ok=True)'
   mac-acceptance:
     needs: approve
     runs-on: macos-15
@@ -78,7 +118,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/mac-check"
-          for file in "EditorLM-Setup-$BASE.pkg" "EditorLM-Components-$VERSION.json.gz" envelope.json; do
+          for file in "EditorLM-Setup-$BASE.pkg" "EditorLM-Components-$VERSION.json.gz" envelope.json pdf-controls.zip; do
             az storage blob download --account-name editorlmpilotfilesilc --container-name desktop-internal-builds \
               --name "$VERSION/macos/$BUILD/component-test/$file" --file "$file" \
               --auth-mode login --only-show-errors --output none
@@ -103,7 +143,7 @@ jobs:
           folder="$RUNNER_TEMP/mac-check"
           "$node" scripts/test-report.cjs mac-activation "$node" desktop/test/verify-mac-components.cjs \
             "$app" "$folder/EditorLM-Components-$VERSION.json.gz" "$folder/envelope.json" \
-            "$BASE" "$VERSION" "$SHA" --workbench "$HOST"
+            "$BASE" "$VERSION" "$SHA" --workbench "$HOST" "$folder/pdf-controls.zip"
       - name: Remove private test inputs
         if: always()
         run: |

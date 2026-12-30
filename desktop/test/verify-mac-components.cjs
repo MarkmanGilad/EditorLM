@@ -15,7 +15,7 @@ const json = p => JSON.parse(fs.readFileSync(p, 'utf8'));
 const {join} = path;
 const hex = /^[0-9a-f]{64}$/;
 const native = process.platform === 'darwin';
-const [application, archiveFile, envelopeFile, base, target, digest, mode, host] = process.argv.slice(2);
+const [application, archiveFile, envelopeFile, base, target, digest, mode, host, controls] = process.argv.slice(2);
 const portable = !native && process.platform === 'win32' && mode === '--archive-only';
 const platform = 'macos';
 
@@ -149,6 +149,14 @@ async function main() {
         {encoding:'utf8',timeout:200000});
     assert.equal(run.status,0,'Installed Hebrew PDF test failed: '+String(run.stderr).slice(-1000));
     console.log('PDF_COMPONENT_OK: office round trip, Hebrew text, table headings, amounts and page render');
+    if (controls) {
+      const group = join(__dirname, '..', '..', 'test', 'pdf_control_group.py');
+      const installed = join(ext, 'resources', 'project-shell', 'tools');
+      const result = spawnSync(reader, ['-IB','-X','utf8',group,controls,'--tools',installed],
+          {encoding:'utf8',timeout:420000});
+      assert.equal(result.status,0,'Reference group failed: '+String(result.stderr).slice(-1200));
+      console.log(result.stdout.trim());
+    }
     const moduleAt = name => import(pathToFileURL(join(ext,'out','src',name)).href);
     const school = await moduleAt('integrations/schoolMcp.js');
     const fixture={userId:'ordinary',accessToken:'synthetic',expiresAt:Date.now()+300000};
