@@ -174,7 +174,7 @@ test("Explorer, tag picker and accessible panel preserve private data and operat
       assert.equal(app.picker.existing().length,0);
       app.picker.input("שנ");
       app.picker.choose(items[0].group);
-      assert.match(app.picker.items[0].detail,/4 מסמכים.*(?:1 שיוכים חדשים|שיוך (?:חדש|אחד)).*3 קיימים/);
+      assert.match(app.picker.items[0].detail,/^4 מסמכים · שיוך חדש אחד · 3 שיוכים קיימים$/);
       app.answers.push("הצג");
       app.picker.choose("apply");
       assert.equal(await batch,true);
@@ -217,10 +217,10 @@ test("Explorer, tag picker and accessible panel preserve private data and operat
       app.picker.input("תכ");
       app.picker.choose(plan.id);
       assert.match(app.picker.title,/5 קטעים/);
-      assert.match(app.picker.items[0].detail,/3 מסמכים.*3 שיוכים חדשים.*2 קיימים/);
+      assert.match(app.picker.items[0].detail,/3 מסמכים.*3 שיוכים חדשים · 2 שיוכים קיימים/);
       app.picker.input("ב");
       app.picker.choose(school.id);
-      assert.match(app.picker.items[0].detail,/8 שיוכים חדשים.*2 קיימים/);
+      assert.match(app.picker.items[0].detail,/8 שיוכים חדשים · 2 שיוכים קיימים/);
       app.picker.hide();
       await completed("cancelled");
       assert.match(await page.locator(".selection").innerText(),/5 קטעים/);

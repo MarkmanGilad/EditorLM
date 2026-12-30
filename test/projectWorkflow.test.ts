@@ -1969,7 +1969,10 @@ test("EditorLM contributes its setup and registration-status view in its own Act
     type: "webview",
     visibility: "visible",
   }]);
-  assert.deepEqual(manifest.contributes.views?.explorer, [{ id: "editorlm.projects", name: "Projects", when: "editorlm.cloudProjectFolders && editorlm.projectListVisible" }]);
+  assert.deepEqual(manifest.contributes.views?.explorer, [
+    { id: "editorlm.projects", name: "Projects", when: "editorlm.cloudProjectFolders && editorlm.projectListVisible" },
+    { id: "editorlm.tags", name: "תגיות · Tags", type: "webview", visibility: "collapsed", when: "isWorkspaceTrusted && editorlm.tagsReady" },
+  ]);
   assert.equal(manifest.author, "Gilad Markman");
   assert.ok(manifest.activationEvents.includes("onStartupFinished"));
   assert.ok(manifest.activationEvents.includes("onUri"));
