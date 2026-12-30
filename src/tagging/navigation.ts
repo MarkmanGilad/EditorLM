@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { ProjectBoundary } from "../shared/projectBoundary.js";
 import { visibleTranscriptPath } from "../transcription/visibleTranscript.js";
 import { TagFiles, type TagDocument } from "./files.js";
 import { sameContent } from "./anchors.js";
@@ -94,8 +95,10 @@ export class TagNavigation {
   async openChecked(view: VerifiedTags, id: string, original = false, forceText = false) {
     const passage = view.data.passages.get(id);
     const a = view.active.get(id), doc = passage && view.loaded.get(passage.documentId);
-    if (!passage || !a || !doc || dirty(doc.physical)) throw new TagError("changed");
+    if (!passage || !a || !doc) throw new TagError("changed");
+    await view.files.validate();
     this.guard();
+    if (dirty(doc.physical) || tagToken(this.root) !== view.data.token) throw new TagError("changed");
     let shown = false, requested: vscode.Uri | undefined;
     if (original) {
       try {
@@ -141,6 +144,7 @@ export class TagNavigation {
   async preview(uri: vscode.Uri) {
     const path = this.text.source(uri);
     if (uri.scheme !== "file" || !markdown(path)) throw new TagError("invalid");
+    if (await new ProjectBoundary(this.root).excludes(path)) throw new TagError("outside_project");
     this.guard();
     await vscode.commands.executeCommand("vscode.openWith", uri, "vscode.markdown.preview.editor", { preview: false });
   }

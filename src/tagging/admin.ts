@@ -3,7 +3,7 @@ import { TagEdit, TagError } from "./model.js";
 import type { PanelAction } from "./panelContract.js";
 import { askNote, compact, tagProperties } from "./picker.js";
 import { exportTags, reference, tr } from "./presentation.js";
-import type { VerifiedTags } from "./review.js";
+import { visibleTags, type VerifiedTags } from "./review.js";
 import { availableBackups, backupTags, purgePreview, purgeTags, readTags, restoreTags, tagToken, writeTags, type PurgeTarget } from "./store.js";
 
 export const backupNotice = () => tr("התיוגים וההערות נשמרים בפרויקט. מומלץ ליצור גם גיבוי פרויקט נפרד. Git אינו מגבה אותם בדרך כלל.",
@@ -70,16 +70,22 @@ export async function utility(action: PanelAction, root: string, guard: () => vo
 }
 
 async function erase(root: string, state: VerifiedTags, target: PurgeTarget, guard: () => void) {
+  const visible = visibleTags(state);
+  const label = "all" in target ? tr("כל התיוגים בפרויקט", "All project tags") : "document" in target
+    ? visible.documents.get(target.document)?.path : visible.passages.get(target.passage)?.anchor.text;
+  if (!label) throw new TagError("changed");
   const plan = purgePreview(root, target);
   if (plan.token !== state.data.token) throw new TagError("changed");
-  const label = "all" in target ? tr("כל התיוגים בפרויקט", "All project tags") : "document" in target
-    ? state.data.documents.get(target.document)?.path : state.data.passages.get(target.passage)?.anchor.text;
-  if (!label) throw new TagError("changed");
-  const detail = compact(label) + "\n" + plan.records + tr(" רשומות, ", " records, ") + plan.history + tr(" פעולות ביטול, ", " undo entries, ") +
+  const scope = "all" in target && visible !== state.data
+    ? tr("כל הרשומות בפרויקט זה, כולל רשומות עבר שאינן מוצגות, כל היסטוריית הביטול ו־",
+      "Every record in this project, including hidden past records, all undo history and ")
+    : plan.records + tr(" רשומות, ", " records, ") + plan.history + tr(" פעולות ביטול, ", " undo entries, ");
+  const detail = compact(label) + "\n" + scope +
     plan.backups.length + tr(" גיבויים. השינוי סופי. קובצי המקור, קובצי ייצוא, עותקי שחזור מבודדים והיסטוריית סנכרון יישארו.",
       " backups. This cannot be undone. Original files, exports, isolated recovery copies and sync history remain.");
   if (!await confirm(tr("למחוק לצמיתות גם מעותקי התיוג?", "Permanently erase from tag storage and its backups?"),
     detail, tr("מחיקה לצמיתות", "Erase permanently"))) return false;
+  if (!("all" in target)) await state.files.validate();
   guard();
   const result = await purgeTags(root, target, plan);
   if (result.retained.length) void vscode.window.showWarningMessage(tr("המחיקה חלקית. נותרו גיבויים בתיקיית הפרויקט.",
@@ -89,6 +95,11 @@ async function erase(root: string, state: VerifiedTags, target: PurgeTarget, gua
 
 export async function manage(root: string, action: PanelAction, state: VerifiedTags, guard: () => void) {
   const { data } = state;
+  if ("id" in action) {
+    await state.files.validate();
+    guard();
+    if (tagToken(root) !== data.token) throw new TagError("changed");
+  }
   if (action.type === "purgeProject") return erase(root, state, { all: true }, guard);
   if (action.type === "purgePassage") return erase(root, state, { passage: action.id }, guard);
   if (action.type === "purgeDocument") return erase(root, state, { document: action.id }, guard);
@@ -108,7 +119,8 @@ export async function manage(root: string, action: PanelAction, state: VerifiedT
   }
   if (!("id" in action)) throw new TagError("invalid");
   const edit = new TagEdit(data);
-  const tag = data.tags.get(action.id), item = data.passages.get(action.id);
+  const visible = visibleTags(state);
+  const tag = data.tags.get(action.id), item = visible.passages.get(action.id);
   let bulk = false;
   if (action.type === "editTag" || action.type === "deleteTag") {
     if (!tag) throw new TagError("changed");
@@ -117,7 +129,13 @@ export async function manage(root: string, action: PanelAction, state: VerifiedT
       if (!next) return false;
       edit.editTag(next.name, next.color, next.definition, tag.id);
     } else {
-      const count = [...data.documents.values(), ...data.passages.values()].filter(row => row.links.some(l => l.tagId === tag.id)).length;
+      // Do not remove unseen assignments when confirming a count based on visible rows.
+      let count = 0;
+      for (const table of ["documents", "passages"] as const) for (const row of data[table].values()) {
+        if (!row.links.some(link => link.tagId === tag.id)) continue;
+        if (!visible[table].has(row.id)) throw new TagError("outside_project");
+        count++;
+      }
       if (!await confirm(tr("למחוק את התגית ", "Delete tag ") + compact(tag.name) + "?",
         count + tr(" שיוכים יוסרו. הקטעים, ההערות ויתר התגיות יישמרו.", " links will be removed. Passages, notes and other tags remain."),
         tr("מחק תגית", "Delete tag"))) return false;
@@ -129,9 +147,6 @@ export async function manage(root: string, action: PanelAction, state: VerifiedT
     if (action.type === "copy") {
       const a = state.active.get(item.id);
       if (!a) throw new TagError("changed");
-      await state.files.validate();
-      guard();
-      if (tagToken(root) !== data.token) throw new TagError("changed");
       await vscode.env.clipboard.writeText(reference(a, data.documents.get(item.documentId)!.path));
       return true;
     }

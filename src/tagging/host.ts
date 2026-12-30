@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { randomUUID } from "node:crypto";
 import { getInterfaceLocale } from "../ui/interfaceLocale.js";
+import { nestedRootFromMarker } from "../shared/projectBoundary.js";
 import { manage, utility } from "./admin.js";
 import { TagAssignments } from "./assignments.js";
 import { TagEditorState } from "./editorState.js";
@@ -121,6 +122,14 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
       try { file = localPath(this.root, uri); } catch { return; }
       if (/^\.editorlm\//i.test(file) && !/^\.editorlm\/(?:state\/source-registry\.json|processed\/|tagging\.sqlite$)/i.test(file)) return;
       if (/^(?:\.git|\.vscode|node_modules)\//i.test(file)) return;
+    }
+    if (nestedRootFromMarker(file) || /\/\.editorlm[ .]*(?:\/state)?$/i.test(file)) {
+      // A new marker changes ownership of siblings, not only the marker itself.
+      // Clear old decorations and cancel an in-flight panel render immediately.
+      this.editor.refresh(undefined, true);
+      this.viewers.refresh();
+      this.view.refresh();
+      return;
     }
     if (pathKey(file) === pathKey(tagDatabase)) this.databaseEvent = true;
     else if (!file || /^\.editorlm\//i.test(file)) this.global = true;

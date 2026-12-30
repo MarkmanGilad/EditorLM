@@ -7,7 +7,8 @@ import { eligibility, problem, type TagDocument } from "./files.js";
 import { orderedTags, TagError, type Anchor, type Passage, type TagProblem } from "./model.js";
 import type { PanelState } from "./panelContract.js";
 import { searchable } from "./content.js";
-import type { VerifiedTags } from "./review.js";
+import { ProjectBoundary } from "../shared/projectBoundary.js";
+import { visibleTags, type VerifiedTags } from "./review.js";
 import { tagToken } from "./store.js";
 
 export const tr = (he: string, en: string, locale = getInterfaceLocale()) => locale === "he" ? he : en;
@@ -109,7 +110,9 @@ export function sortedPassages(items: Iterable<Passage>) {
 /** Ephemeral view projection. Only editor-side trusted code can make this model. */
 export function panel(state: VerifiedTags, scopeId: string, currentDocumentId?: string,
   quickTagName?: string, highlightsVisible = true, locale: InterfaceLocale = getInterfaceLocale()): PanelState {
-  const { data, issues, loaded, active, candidates } = state;
+  const { issues, loaded, active, candidates } = state;
+  const data = visibleTags(state);
+  if (currentDocumentId && !data.documents.has(currentDocumentId)) currentDocumentId = undefined;
   const documents = [...data.documents.values()].sort((a, b) => a.path.localeCompare(b.path, locale));
   const grouped = new Map<string, Passage[]>();
   for (const item of data.passages.values()) {
@@ -142,14 +145,15 @@ export function panel(state: VerifiedTags, scopeId: string, currentDocumentId?: 
 /** Explicit, current-only export. Never overwrite a work file or follow a redirected work folder. */
 export async function exportTags(root: string, state: VerifiedTags) {
   const file = "work/EditorLM-tags-" + randomUUID() + ".json";
+  const { documents, passages } = visibleTags(state);
   const data = {
     format: "editorlm-tags", schemaVersion: 1, createdAt: new Date().toISOString(), revision: state.data.revision,
     offsetConvention: "UTF-16, leading BOM removed, line endings LF, end exclusive",
     tags: [...state.data.tags.values()],
-    documents: [...state.data.documents.values()].map(d => ({ ...d, role: eligibility(d.path),
+    documents: [...documents.values()].map(d => ({ ...d, role: eligibility(d.path),
       ...(state.issues.has(d.id) ? { issue: state.issues.get(d.id)!.code } : {}) })),
-    passages: [...state.data.passages.values()].map(p => {
-      const current = state.active.get(p.id), file = state.data.documents.get(p.documentId)!.path;
+    passages: [...passages.values()].map(p => {
+      const current = state.active.get(p.id), file = documents.get(p.documentId)!.path;
       return { ...p, anchor: current ?? p.anchor, needsReview: !current, role: eligibility(file),
         ...(current?.kind === "text" && eligibility(file) === "source" ? { quote: current.text } : {}) };
     }),
@@ -157,10 +161,12 @@ export async function exportTags(root: string, state: VerifiedTags) {
   const base = await fs.realpath(root);
   const work = path.join(base, "work");
   try { await fs.mkdir(work); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; }
-  const folder = await fs.lstat(work);
-  if (folder.isSymbolicLink() || !folder.isDirectory() || await fs.realpath(work) !== work) throw new TagError("outside_project");
   const body = JSON.stringify(data, null, 2) + "\n";
   await state.files.validate();
+  const folder = await fs.lstat(work);
+  if (folder.isSymbolicLink() || !folder.isDirectory() || await fs.realpath(work) !== work) throw new TagError("outside_project");
+  // work/ can itself have become another project, even with no tagged files in it.
+  if (await new ProjectBoundary(base).excludes(file)) throw new TagError("outside_project");
   if (tagToken(root) !== state.data.token) throw new TagError("changed");
   const target = path.join(base, file);
   const handle = await fs.open(target, "wx", 0o600);
