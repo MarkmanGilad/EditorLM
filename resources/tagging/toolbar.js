@@ -206,13 +206,20 @@ function selectionBar(view) {
   const assign = key(button(tag, () => apply(false), "primary"), "assign");
   const remove = key(button(t("Remove tags…","הסר תגיות…"), () => apply(true), "secondary"), "remove");
   assign.disabled = remove.disabled = !count || !!hidden.length;
-  if (hidden.length) bar.append(element("div","warning",
-    t(hidden.length + " hidden or unavailable", hidden.length === 1 ? "אחד מוסתר או לא זמין" : hidden.length + " מוסתרים או לא זמינים")),
-    element("div", "wrap", !view.selectedOnly && button(t("Show selected", "הצג את הנבחרים"), () => view.revealChecks(true), "link"),
+  if (hidden.length) {
+    const warning = t(hidden.length + " hidden or unavailable", hidden.length === 1 ? "אחד מוסתר או לא זמין" : hidden.length + " מוסתרים או לא זמינים");
+    if (view.compact) selected.append(" ", element("span","warning",warning));
+    else bar.append(element("div","warning",warning));
+    bar.append(element("div", "wrap", !view.selectedOnly && button(t("Show selected", "הצג את הנבחרים"), () => view.revealChecks(true), "link"),
       button(t("Deselect hidden", "הסר מהבחירה את המוסתרים"), () => {
         for (const id of hidden) view.checked.delete(id);
         view.render("end");
       }, "link")));
-  if (count) bar.append(element("div","wrap", assign,remove));
+  }
+  if (count) {
+    const actions = element("div","wrap", assign,remove);
+    actions.hidden = view.compact && !!hidden.length;
+    bar.append(actions);
+  }
   return bar;
 }

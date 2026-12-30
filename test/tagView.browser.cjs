@@ -409,6 +409,106 @@ const run = async browser => {
     assert(Math.abs(applied-top)<2);
     assert.deepEqual([...fixture.actions.at(-1).action.ids],["r24","r25"]);
     await screen("10-scroll-after-batch");
+
+    // The Explorer split after returning from a document can be only 118 CSS px.
+    // Move just the main scroll area. Hit-test the real target so a covering
+    // heading or a second scrollbar cannot silently pass as a visible control.
+    const hit = async (control, center = false) => {
+      const result = await control.evaluate((el, center) => {
+        const pane = el.closest(".scroll");
+        if (center && pane) {
+          const frame = pane.getBoundingClientRect(), rect = el.getBoundingClientRect();
+          pane.scrollTop += (rect.top + rect.bottom - frame.top - frame.bottom) / 2;
+        }
+        const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+        let exposed = 0;
+        for (let row = Math.ceil(r.top); row < Math.floor(r.bottom); row++)
+          if (el.contains(document.elementFromPoint(x,row + .5))) exposed++;
+        return {x,y,exposed,control:el.dataset.key || el.title,center:el.contains(document.elementFromPoint(x,y))};
+      },center);
+      assert(result.center && result.exposed >= 12, JSON.stringify(result));
+      return result;
+    };
+    for (const locale of ["he","en"]) {
+      const he = locale === "he", test = sample(locale);
+      test.passages = test.passages.filter(row => ["p1","p3","p4"].includes(row.id));
+      test.documents[0].path = he ? "בדיקת חזרה.docx" : "Return.docx";
+      Object.assign(test.passages[0], {location:he ? "פסקה 2" : "Paragraph 2",text:he ? "ליווי שבועי" : "Weekly support"});
+      await page.setViewportSize({width:299,height:118});
+      await reload(test,dark);
+      await key("all").click();
+      await key("row:p1").click();
+      await key("back").waitFor();
+      await page.locator("#panel[aria-busy=false]").waitFor();
+      await key("back").click();
+      for (const action of ["expand","copy","note","original","more"]) await hit(key(action + ":p1"));
+      await hit(page.locator(".result-group > .group").first());
+      await screen("11-short-active-" + locale);
+      await key("multi").click();
+      await key("check:p1").check();
+      await hit(key("tab:docs"),true);
+      const previous = await scrollTop();
+      await key("tab:docs").click();
+      const dismiss = button(he ? "סגור" : "Dismiss");
+      await hit(dismiss);
+      await hit(key("assign"));
+      await hit(key("remove"));
+      await screen("11-short-warning-" + locale);
+      await dismiss.click();
+      assert(previous > 0 && Math.abs(await scrollTop() - previous) < 2);
+      await key("tab:docs").press("Enter");
+      assert(await dismiss.evaluate(el => el === document.activeElement && el.matches(":focus-visible")));
+      await hit(dismiss);
+      await screen("11-short-keyboard-" + locale);
+      await page.keyboard.press("Escape");
+      assert(await key("tab:docs").evaluate(el => el === document.activeElement));
+      await hit(key("tab:docs"));
+      assert(await key("check:p1").isChecked());
+      await key("tab:docs").click();
+      const target = await hit(key("check:p3"),true);
+      console.log("Second checkbox under switch warning",locale,target);
+      await screen("12-short-target-" + locale);
+      await page.mouse.click(target.x,target.y);
+      assert(await key("check:p3").isChecked());
+      assert(await key("check:p1").isChecked());
+      await dismiss.click();
+      await key("filters").click();
+      await key("notes").check();
+      await key("tab:docs").click();
+      const show = button(he ? "הצג את הנבחרים" : "Show selected");
+      const drop = button(he ? "הסר מהבחירה את המוסתרים" : "Deselect hidden");
+      assert(await key("assign").isDisabled() && await key("remove").isDisabled());
+      await hit(show);
+      await hit(drop);
+      await hit(dismiss);
+      await hit(button(he ? "נקה בחירה והמשך" : "Clear and continue"));
+      const scrollers = await page.evaluate(() => [...document.querySelectorAll("body *")].filter(node =>
+        /^(auto|scroll)$/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight + 1).map(node => node.className));
+      assert.deepEqual(scrollers,["scroll"]);
+      await screen("13-short-hidden-" + locale);
+      await key("end").focus();
+      await page.keyboard.press("Tab");
+      assert(await show.evaluate(el => el === document.activeElement));
+      await page.keyboard.press("Enter");
+      assert.equal(await page.locator("article :checked").count(),2);
+      await page.keyboard.press("Escape");
+      assert.equal(await page.locator("#notice > *").count(),0);
+      await button(he ? "חזרה לתוצאות" : "Back to results").click();
+      await drop.click();
+      assert(await key("assign").isEnabled());
+      await hit(key("end"));
+      await key("end").focus();
+      await page.setViewportSize({width:180,height:82});
+      await page.locator(".scroll > .selection").waitFor();
+      assert(await key("end").evaluate(el => el === document.activeElement));
+      await hit(key("end"),true);
+      await page.setViewportSize({width:340,height:620});
+      await page.locator("body > #notice").waitFor({state:"attached"});
+      assert(await key("check:p1").isChecked());
+      assert(await page.locator("#panel > nav").isVisible());
+      await key("end").click();
+      assert.equal(await page.locator(".selection").count(),0);
+    }
     assert.deepEqual(problems,[]);
     assert.deepEqual(blocked,[]);
     console.log("PASS Hebrew and English, keyboard, review, counts, filters, selected items, cancellation, cross-project isolation, text escaping, dark and light themes and forced colors.");

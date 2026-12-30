@@ -5,6 +5,7 @@
   const api = acquireVsCodeApi();
   const root = document.getElementById("panel"), notice = document.getElementById("notice"), live = document.getElementById("live");
   const pageSize = 36;
+  const shortView = window.matchMedia("(max-height: 235px)");
   const defaults = () => ({text:"", kind:"", notes:false, agents:false});
   const focusByKey = value => [...root.querySelectorAll("[data-key]")].find(node => node.dataset.key === value);
 
@@ -18,7 +19,8 @@
     const fits = target => {
       const box = target.getBoundingClientRect();
       const heading = target.closest("article")?.closest(".result-group")?.firstElementChild;
-      const top = frame.top + (heading?.getBoundingClientRect().height || 0);
+      const sticky = heading && getComputedStyle(heading).position === "sticky";
+      const top = frame.top + (sticky ? heading.getBoundingClientRect().height : 0);
       return box.top >= top - 1 && Math.min(box.bottom,box.top + frame.bottom - top) <= frame.bottom + 1;
     };
     if (fits(node)) return;
@@ -45,8 +47,20 @@
     }
 
     message(text, ...actions) {
+      const top = this.compact ? this.scroll.scrollTop : undefined;
+      const restore = !text && notice.contains(document.activeElement) && this.noticeFocus;
+      this.noticeFocus = undefined;
       notice.replaceChildren();
-      if (text) notice.append(element("span","grow",text),...actions,tool(t("Dismiss","סגור"),"clear",() => notice.replaceChildren()));
+      if (text) {
+        const dismiss = key(tool(t("Dismiss","סגור"),"clear",() => this.message("")),"dismiss");
+        notice.append(element("span","grow",text),...actions,dismiss);
+        if (this.compact) this.scroll.scrollTop = 0;
+      } else if (top === 0 && this.noticeTop) {
+        // Restore the reading position on dismissal, unless the user has moved on.
+        this.scroll.scrollTop = this.noticeTop;
+      }
+      this.noticeTop = text ? top : undefined;
+      if (restore) focusByKey(restore)?.focus();
     }
 
     update(data) {
@@ -134,12 +148,19 @@
         change();
         return;
       }
-      this.message(t("Finish or clear the selection before switching.", "סיימו או נקו את הבחירה לפני המעבר."),
+      this.message(t(this.compact ? "Finish or clear selection to switch." : "Finish or clear the selection before switching.",
+        "סיימו או נקו את הבחירה לפני המעבר."),
         button(t("Clear and continue","נקה בחירה והמשך"), () => {
           this.message("");
           this.endSelection();
           change();
         }, "link"));
+      // A keyboard switch scrolls its own tab out of view. Focus the safe action
+      // and let Escape return to that tab without clearing any checks.
+      if (this.compact && document.activeElement.matches(":focus-visible")) {
+        this.noticeFocus = document.activeElement.dataset.key || "tab:" + this.tab;
+        focusByKey("dismiss").focus();
+      }
     }
 
     changeScope(patch) {
@@ -359,7 +380,14 @@
       if (position < 0) return;
       this.page = Math.floor(position / pageSize);
       this.render("row:" + id);
-      focusByKey("row:" + id)?.scrollIntoView({block:"nearest"});
+      const row = focusByKey("row:" + id), article = this.compact && row?.closest("article");
+      // Include the actions, and the document name when both fit in the split.
+      if (article && article.offsetHeight <= this.scroll.clientHeight) {
+        const heading = article.previousElementSibling;
+        if (heading?.matches(".group") && heading.offsetHeight + article.offsetHeight <= this.scroll.clientHeight)
+          heading.scrollIntoView({block:"nearest"});
+        article.scrollIntoView({block:"nearest"});
+      } else row?.scrollIntoView({block:"nearest"});
     }
 
     keys(event) {
@@ -516,6 +544,19 @@
       return element("nav", "",prev,status,next,back);
     }
 
+    fitSelection() {
+      if (!this.compact || !this.multi || !this.scroll?.isConnected) return;
+      const bar = root.querySelector(".selection");
+      // At high zoom or very small widths, even two rows can fill the viewport.
+      // Keep at least one full row available, without adding a nested scrollbar.
+      const parent = root.clientHeight - bar.offsetHeight >= 36 ? root : this.scroll;
+      if (bar.parentElement !== parent) {
+        const focused = bar.contains(document.activeElement) && document.activeElement;
+        parent.prepend(bar);
+        if (focused) focused.focus({preventScroll:true});
+      }
+    }
+
     render(focus, reset = false) {
       // On first paint the focused DOM element can still belong to a previous project.
       const old = this.list ? document.activeElement : null, target = focus || old?.dataset.key;
@@ -567,10 +608,17 @@
       }
       root.setAttribute("aria-busy", String(!!this.pending));
       root.replaceChildren();
+      this.compact = shortView.matches;
+      root.classList.toggle("compact", this.compact);
+      // A short Explorer split has room for one toolbar and one scrolling area.
+      // Keep the active selection actions pinned, with notices and navigation in reach.
+      if (this.compact) scroll.prepend(notice);
+      else if (notice.parentElement !== document.body) root.before(notice);
       if (this.multi) root.append(selectionBar(this));
       root.append(scroll);
       const nav = this.navigation();
-      if (nav) root.append(nav);
+      if (nav) (this.compact && this.multi ? scroll : root).append(nav);
+      this.fitSelection();
       this.refreshDictionary();
       let ref = target && focusByKey(target);
       if ((!ref || ref.disabled) && (owned || focus)) {
@@ -596,7 +644,13 @@
 
   let panel = new Panel(), scope;
   root.addEventListener("keydown", event => panel.keys(event));
-  new ResizeObserver(() => revealControl(document.activeElement)).observe(document.documentElement);
+  shortView.addEventListener("change", () => {
+    if (panel.scroll?.isConnected) panel.render();
+  });
+  new ResizeObserver(() => {
+    panel.fitSelection();
+    revealControl(document.activeElement);
+  }).observe(document.documentElement);
   document.addEventListener("click", event => {
     if (panel.pending) { event.preventDefault(); event.stopPropagation(); }
   }, true);
