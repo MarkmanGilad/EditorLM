@@ -77,7 +77,7 @@ async function fixture(root) {
       const state = session.read();
       sample("readCommittedRows", reload);
       const verified = start();
-      const view = await verifyTags(root, { data: state, editor: true });
+      const view = await verifyTags(root, { data: state, editor: true, files: next.files });
       sample("verifyAllFiles", verified);
       const hydrate = start();
       const updated = panel(view, "bench");
@@ -85,12 +85,19 @@ async function fixture(root) {
       sample("confirmationToFullProjection", at);
       assert.equal(updated.passages.filter(p => p.id === next.id && p.tagIds.length === 2).length, 1);
     }
-    const view = await verifyTags(root, { editor: true });
-    const batch = planGroup(new TagEdit(view.data), "passages", [...view.active.keys()].slice(0, 200), [{ id: tags.at(-2).id }]);
     at = start();
-    await writeTags(root, view.data.token, batch.edit.changes(), { bulk: true, validate: () => view.files.validate() });
-    sample("groupCommitIncludingBackup", at);
-    panel(await verifyTags(root, { editor: true }), "bench");
+    const view = await verifyTags(root, { editor: true, data: session.read() });
+    sample("groupRevalidation", at);
+    const batch = planGroup(new TagEdit(view.data), "passages", [...view.active.keys()].slice(0, 200), [{ id: tags.at(-2).id }]);
+    const locking = start();
+    const token = await writeTags(root, view.data.token, batch.edit.changes(), {
+      bulk: true, validate: () => view.files.validate(), confirm: view.files.confirm,
+    });
+    session.saved(batch.edit.data, token);
+    sample("groupCommitIncludingBackup", locking);
+    const refreshed = panel(await verifyTags(root, { editor: true, data: session.read(), files: view.files }), "bench");
+    const targets = new Set(batch.ids);
+    assert.equal(refreshed.passages.filter(p => targets.has(p.id) && p.tagIds.includes(tags.at(-2).id)).length, 200);
     sample("groupIncludingProjection", at);
     const ms = Object.fromEntries(Object.entries(stats).map(([name, samples]) => {
       samples.sort((a, b) => a - b);
