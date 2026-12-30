@@ -163,6 +163,7 @@ export function createTagView(context: vscode.ExtensionContext, host: PanelHost)
       return refresh();
     }
     const submitted = running = last;
+    const beforeAction = generation;
     const token = submitted.token;
     let status: "done" | "cancelled" | "failed";
     try {
@@ -174,6 +175,9 @@ export function createTagView(context: vscode.ExtensionContext, host: PanelHost)
     running = undefined;
     pendingResult = {type:"result",status,token};
     await sendResult(current);
+    // A successful write can start its own projection using the source verification
+    // from this save. A second request would discard it and reread every source.
+    if (current !== view || (status !== "failed" && generation !== beforeAction)) return;
     if (status === "failed" || action.type === "refresh" ||
         status === "done" && !["open", "openDocument", "original", "copy", "backups", "export", "help"].includes(action.type)) {
       await refresh();

@@ -77,6 +77,35 @@ test("tag actions reject stale tokens, unrecognized data, duplicate IDs and unav
   f.instance.dispose();
 });
 
+test("an in-flight projection from a save is not displaced by a second read of the source", async () => {
+  let reads = 0;
+  let complete!: (value: PanelState) => void;
+  const f = tagFixture({
+    state:async () => ++reads === 1 ? sample() : new Promise<PanelState>(resolve => { complete = resolve; }),
+    perform:async () => { f.instance.refresh(); return true; }
+  });
+  f.send(ready); await turn();
+  f.send(action({type:"note",id:"p3"})); await turn();
+  assert.equal(reads, 2);
+  assert.equal(f.messages.at(-1).status, "done");
+  complete({...sample(),token:"saved"}); await turn();
+  assert.equal(f.messages.at(-1).state.token, "saved");
+  assert.equal(reads, 2);
+  f.instance.dispose();
+});
+
+test("a host without its own projection still refreshes the panel once, including explicit retries", async () => {
+  let reads = 0;
+  const f = tagFixture({state:async () => ({...sample(), token:"version-" + ++reads})});
+  f.send(ready); await turn();
+  f.send(action({type:"note",id:"p3"})); await turn();
+  assert.equal(f.messages.at(-1).state.token, "version-2");
+  f.send(action({type:"refresh"},"version-2")); await turn();
+  assert.equal(f.messages.at(-1).state.token, "version-3");
+  assert.equal(reads, 3);
+  f.instance.dispose();
+});
+
 test("only the latest tagging projection and focus survive out-of-order reads and disposal", async () => {
   const waiting: ((state:PanelState) => void)[] = [];
   const f = tagFixture({state:() => new Promise(resolve => waiting.push(resolve))});
