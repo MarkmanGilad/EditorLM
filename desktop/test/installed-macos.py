@@ -43,13 +43,14 @@ if installed_icon.read_bytes() != approved_icon.read_bytes():
     raise RuntimeError("Installed application icon differs from the approved artwork")
 subprocess.run(["codesign","--verify","--deep","--strict",app],check=True)
 runtime = app / "Contents/Resources/app/editorlm-runtime"
-for args in ([runtime/"python/bin/python3","-I","-c","import pypdf,pypdfium2,openpyxl,docx,pptx,PIL"],
+for args in ([runtime/"python/bin/python3","-IB","-c","import pypdf,pypdfium2,openpyxl,docx,pptx,PIL"],
              [runtime/"node/node","-e","require('node:sqlite')"],[runtime/"pandoc/pandoc","--version"],
              [runtime/"office/LibreOffice.app/Contents/MacOS/soffice","--version"]):
-    subprocess.run(args,check=True,timeout=60)
-subprocess.run([runtime/"python/bin/python3","-I",Path(__file__).with_name("document-runtime.py"),runtime],check=True,timeout=180)
+    subprocess.run(args,check=True,timeout=60,env={**os.environ,"PYTHONDONTWRITEBYTECODE":"1"})
+subprocess.run([runtime/"python/bin/python3","-IB",Path(__file__).with_name("document-runtime.py"),runtime],check=True,timeout=180)
 subprocess.run([runtime/"python/bin/python3","-IB",Path(__file__).resolve().parents[2]/"test/office_images_test.py",
                 "--installed-tools",manifest.parent/"resources/project-shell/tools"],check=True,timeout=120)
+subprocess.run(["codesign","--verify","--deep","--strict",app],check=True)
 with subprocess.Popen([app/"Contents/MacOS"/info["CFBundleExecutable"],
                        "--remote-debugging-port=19248", "--disable-extensions"]) as process:
     try:

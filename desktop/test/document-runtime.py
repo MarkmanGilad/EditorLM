@@ -1,4 +1,5 @@
 """Round-trip a synthetic bilingual source using only the installed desktop tools."""
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -37,8 +38,10 @@ with tempfile.TemporaryDirectory(prefix="editorlm-document-check-", dir=cleanup_
     subprocess.run([pandoc, docx, "-t", "plain", "-o", output], check=True, timeout=60)
     if "מסמך בדיקה בעברית" not in output.read_text(encoding="utf-8"):
         raise RuntimeError("Pandoc did not preserve the Hebrew source")
+    # The embedded interpreter in LibreOffice must not change the signed app.
     subprocess.run([office, "-env:UserInstallation=" + (root/"profile").as_uri(), "--headless", "--convert-to",
-                    "pdf", "--outdir", root, docx],check=True,timeout=100)
+                    "pdf", "--outdir", root, docx], check=True, timeout=100,
+                   env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
     pdf = root / "sample.pdf"
     with pdf.open("rb") as source:
         pages = PdfReader(source).pages
