@@ -25,6 +25,13 @@ interface AssignmentHost {
 
 export class TagAssignments {
   recent?: string;
+  private batch?: { before: string; saved: string };
+
+  // The panel's contextual Undo belongs to the specific operation that changed
+  // the store. The underlying database token never needs to enter the webview.
+  undoBatchFor(current: string) {
+    return this.batch?.saved === current ? this.batch.before : undefined;
+  }
   reselect?: { passage: string; document: string; token: string };
 
   constructor(private root: string, private host: AssignmentHost) {}
@@ -123,6 +130,7 @@ export class TagAssignments {
       bulk: ids.length > 1, validate: async () => { await fresh.files.validate(); this.host.guard(); }, confirm: fresh.files.confirm,
     });
     this.host.rows.saved(batch.edit.data, token);
+    if (token !== view.data.token) this.batch = { before: view.fingerprint, saved: token };
     return this.saved(view.data.token, token, table === "documents" ? { documentIds: ids } : { passageIds: ids }, groupSummary(batch, remove), fresh.files);
   }
 

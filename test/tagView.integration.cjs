@@ -233,6 +233,29 @@ test("Explorer, tag picker and accessible panel preserve private data and operat
       await waitFor(() => last().passages.every(row => row.tagIds.includes(plan.id)));
       assert.ok(ids.every(id => linked("passages",id,plan.id)));
       assert.equal(await key("query").inputValue(),"המורות");
+      // A second window edits a note after the first window's batch save.
+      // Even a previously held reference to the old Undo button must do nothing.
+      const batchUndo = page.locator("#notice").getByRole("button",{name:"בטל תיוג",exact:true});
+      await batchUndo.waitFor();
+      const oldUndo = await batchUndo.elementHandle();
+      const peer = new TagEdit(readTags(root));
+      peer.memo(ids[1],"הערה מחלון אחר");
+      const peerToken = await writeTags(root,peer.data.token,peer.changes());
+      f.instance.refresh();
+      await waitFor(() => last().passages.some(row => row.note === "הערה מחלון אחר"));
+      await settled();
+      assert.equal(await batchUndo.count(),0);
+      await oldUndo.evaluate(node => node.click());
+      await settled();
+      assert.equal(f.actions.length,completedCount);
+      assert.equal(readTags(root).token,peerToken);
+      assert.equal(readTags(root).passages.get(ids[1]).note.text,"הערה מחלון אחר");
+      await writeTags(root,peerToken,"undo");
+      f.instance.refresh();
+      await waitFor(() => !last().passages.some(row => row.note === "הערה מחלון אחר"));
+      await settled();
+      assert.equal(await batchUndo.count(),0);
+      console.log("PASS a batch notification cannot undo another window's note.");
       await button("הצג קטעים שתויגו").press("Enter");
       assert.equal(await page.locator(".passage").count(),5);
       assert.equal(await page.locator(".selection").count(),0);
@@ -342,6 +365,15 @@ test("Explorer, tag picker and accessible panel preserve private data and operat
       await waitFor(() => last().documents.every(row => row.tagIds.includes(school.id)));
       assert.ok(docs.every(id => linked("documents",id,school.id)));
       assert.ok(ids.every(id => !linked("passages",id,school.id)));
+      await batchUndo.press("Enter");
+      await completed();
+      await waitFor(() => last().documents.every(row => !row.tagIds.includes(school.id)));
+      assert.ok(docs.every(id => !linked("documents",id,school.id)));
+      await press("menu");
+      await press("redo");
+      await completed();
+      await waitFor(() => last().documents.every(row => row.tagIds.includes(school.id)));
+      assert.ok(docs.every(id => linked("documents",id,school.id)));
       await chooseDocs();
       await press("remove");
       await waitFor(() => app.picker);

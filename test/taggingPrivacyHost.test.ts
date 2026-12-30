@@ -123,6 +123,14 @@ test("a project marker next to an already open tagged file clears highlights and
       await until(() => views.length > 0);
       assert.deepEqual(views, [target.fsPath]);
 
+      // Keep the document deadline even when another database or directory
+      // event arrives less than 450 ms after the document change.
+      host.invalidate(target as any);
+      await delay(270);
+      host.invalidate(directory as any);
+      await delay(270);
+      assert.deepEqual(views.splice(1), [target.fsPath]);
+
       // A second window's write invalidates all readers. A repeated notification
       // for our own write must never request a second drawing of the same page.
       host.invalidate(directory as any);

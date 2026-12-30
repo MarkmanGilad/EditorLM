@@ -235,6 +235,9 @@ export function createTagView(context: vscode.ExtensionContext, host: PanelHost)
     dispose() {
       disposed = true;
       pendingFocus = undefined;
+      // A retained Explorer view can outlive the provider after a project is
+      // closed, restored or locked. Clear its content even if it is hidden.
+      try { if (view) view.webview.html = ""; } catch { /* Already closed. */ }
       release();
       registration.dispose();
     }

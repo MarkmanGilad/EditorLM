@@ -150,15 +150,18 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
     }
     // Windows also reports a change to the parent when SQLite creates or
     // removes a journal. The same local-write check covers both notifications.
-    if (pathKey(file) === pathKey(tagDatabase) || /^\.editorlm$/i.test(file)) this.databaseEvent = true;
-    else if (!uri || !file || /^\.editorlm\//i.test(file) ||
+    if (pathKey(file) === pathKey(tagDatabase) || /^\.editorlm$/i.test(file)) {
+      this.databaseEvent = true;
+      // Background tagging must not postpone an already scheduled source refresh.
+      if (this.timer && (this.changed || this.global)) return;
+    } else if (!uri || !file || /^\.editorlm\//i.test(file) ||
       (this.changed && pathKey(this.changed.file) !== pathKey(file))) this.global = true;
     // A local SQLite event can be the last notification in the burst. Keep the
     // actual document URI, including its original filesystem spelling.
     else if (!this.global) this.changed = { file, uri };
     clearTimeout(this.timer);
     const flush = () => {
-      if (this.disposed || !this.available()) return;
+      if (this.disposed || !this.available()) { this.timer = undefined; return; }
       // A previous journal event can arrive during the next save, after COMMIT
       // but before the async lock release and rows.saved(). Wait just for this
       // window's database writes. Document changes always retain their own timer.
@@ -170,6 +173,7 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
         });
         return;
       }
+      this.timer = undefined;
       if (this.databaseEvent) {
         this.databaseEvent = false;
         if (!this.rows.currentLocalWrite()) this.global = true;
@@ -215,7 +219,9 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
       const source = this.currentPath();
       const current = source && [...view.data.documents.values()].find(d => pathKey(d.path) === pathKey(source))?.id;
       const quick = this.assignments.recent && this.editor.hasManualSelection() ? view.data.tags.get(this.assignments.recent)?.name : undefined;
-      return panel(view, this.scopeId, current, quick, this.editor.highlights);
+      const state = panel(view, this.scopeId, current, quick, this.editor.highlights);
+      if (state.canUndo) state.undoBatchFor = this.assignments.undoBatchFor(view.data.token);
+      return state;
     } catch (error) {
       this.guard();
       return { scopeId: this.scopeId, token: randomUUID(), locale: getInterfaceLocale(), error: explanation(error),

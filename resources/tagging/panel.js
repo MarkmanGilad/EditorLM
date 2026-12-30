@@ -47,6 +47,7 @@
     }
 
     message(text, ...actions) {
+      this.batchUndo = undefined;
       const top = this.compact ? this.scroll.scrollTop : undefined;
       const restore = !text && notice.contains(document.activeElement) && this.noticeFocus;
       this.noticeFocus = undefined;
@@ -63,8 +64,24 @@
       if (restore) focusByKey(restore)?.focus();
     }
 
+    syncBatchUndo() {
+      const entry = this.batchUndo;
+      if (!entry) return;
+      const current = this.state;
+      if (current?.canUndo && current.undoBatchFor === entry.from) {
+        entry.button.disabled = false;
+      } else if (current?.token !== entry.from) {
+        entry.button.remove();
+        this.batchUndo = undefined;
+      } else {
+        // The success message can precede the projection produced by this save.
+        entry.button.disabled = true;
+      }
+    }
+
     update(data) {
       if (data.type === "unavailable" || data.type === "state" && data.state.error) {
+        this.batchUndo = undefined;
         this.state = data.state;
         const retry = () => this.state ? this.perform({type:"refresh"}) : api.postMessage({type:"retry"});
         const error = this.state?.error || t("Could not load tagging data.", "לא ניתן לטעון את נתוני התיוג.");
@@ -80,6 +97,7 @@
       if (data.type === "result") return this.finish(data);
       if (data.type !== "state") return;
       this.state = data.state;
+      this.syncBatchUndo();
       this.index = new TagResults(this.state);
       if (this.filter.tag && !this.index.tags.has(this.filter.tag)) {
         this.filter.tag = undefined;
@@ -103,7 +121,7 @@
 
     finish({status,token}) {
       if (!this.pending || token !== undefined && this.pending.token !== token) return;
-      const {action, bulk} = this.pending;
+      const {action, bulk, token:from} = this.pending;
       this.pending = undefined;
       root.setAttribute("aria-busy","false");
       if (!this.state || this.state.error) return;
@@ -133,8 +151,13 @@
           () => this.focus({passageIds:action.ids}), "link"));
         if (action.type === "tagDocuments") actions.push(button(t("Show passages from these documents", "הצג קטעים ממסמכים אלה"),
           () => this.fromDocuments(action.ids), "link"));
-        this.message(t("Saved · ", "נשמר · ") + details, ...actions,
-          button(t("Undo tagging", "בטל תיוג"), () => this.perform({type:"undo"}), "link"));
+        const undo = button(t("Undo tagging", "בטל תיוג"), () => {
+          if (this.batchUndo?.button === undo && this.state?.canUndo && this.state.undoBatchFor === from)
+            this.perform({type:"undo"});
+        }, "link");
+        this.message(t("Saved · ", "נשמר · ") + details, ...actions, undo);
+        this.batchUndo = {from, button:undo};
+        this.syncBatchUndo();
       }
       if (action.type === "approve" || action.type === "reselect") this.skip(action.id);
       if (action.type === "copy") live.textContent = t("Copied with reference", "הועתק עם הפניה");
@@ -636,8 +659,7 @@
       if (focus || ref && ref.dataset.key !== target) revealControl(ref,focus === "multi");
       if (this.active && !this.visible.has(this.active) && !this.closed.size && !this.selectedOnly) {
         this.active = undefined;
-        if (!notice.childNodes.length) this.message(t("The active item is no longer in these results.","הפריט הפעיל כבר אינו בתוצאות האלה."),
-          ...this.state.canUndo ? [button(t("Undo tagging", "בטל תיוג"), () => this.perform({type:"undo"}),"link")] : []);
+        if (!notice.childNodes.length) this.message(t("The active item is no longer in these results.","הפריט הפעיל כבר אינו בתוצאות האלה."));
       }
     }
   }

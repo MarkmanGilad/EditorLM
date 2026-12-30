@@ -44,6 +44,7 @@ test("the single Explorer view loads only local scripts and sends project conten
   await f.instance.show();
   assert.equal(f.commands.length,1);
   assert.equal(f.gone,true);
+  assert.equal(f.webview.html,"");
 });
 
 test("large lists update the changed range only for a confirmed view of the same project", async () => {

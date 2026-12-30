@@ -44,6 +44,7 @@ export interface PanelState {
   currentDocumentId?: string;
   quickTagName?: string;
   canUndo: boolean;
+  undoBatchFor?: string; // previous panel token only while this exact batch is last
   canRedo: boolean;
   highlightsVisible: boolean;
   error?: string;

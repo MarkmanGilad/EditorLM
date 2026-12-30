@@ -59,6 +59,9 @@ const run = async browser => {
     state:async () => data,
     perform:async action => {
       if (outcome === "error") throw Error("sensitive exception");
+      if (outcome && action.type === "tagPassages" && data.scopeId === "scale") {
+        data = {...data,token:"saved-batch",undoBatchFor:data.token};
+      }
       if (outcome && action.type === "approve") {
         const item = data.passages.find(row => row.id === action.id);
         item.text = item.review.candidate;
@@ -413,7 +416,11 @@ const run = async browser => {
     // cannot combine a new partial message with an older copy of the list.
     const revised = (id,text) => ({...data,token:text,passages:data.passages.map(row =>
       row.id === id ? {...row,text,searchUnits:[text]} : row)});
-    await refresh(revised("r24","שינוי יחיד"));
+    const batchUndo = page.locator("#notice").getByRole("button",{name:"בטל תיוג",exact:true});
+    assert.equal(await batchUndo.count(),1);
+    assert(await batchUndo.isEnabled());
+    await refresh({...revised("r24","שינוי יחיד"),undoBatchFor:undefined});
+    assert.equal(await batchUndo.count(),0);
     const patch = fixture.messages.at(-1);
     assert.equal(patch.type,"passageUpdate");
     assert.equal(patch.state.passages.length,1);
