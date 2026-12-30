@@ -48,12 +48,12 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
     this.view = createTagView(context, this);
     this.viewers = registerTagViewers(context, {
       snapshot: uri => this.navigation.snapshot(uri).catch(() => undefined),
-      tag: async target => {
+      tag: async (target, isCurrent) => {
         const source = this.editor.source(target.uri);
         const verify = () => {
           this.guard();
           const active = activeUri();
-          if (!active || pathKey(this.editor.source(active)) !== pathKey(source) || dirty(target.uri.fsPath))
+          if (!isCurrent() || !active || pathKey(this.editor.source(active)) !== pathKey(source) || dirty(target.uri.fsPath))
             throw new TagError("changed");
         };
         try { await this.assignments.passage({ ...target, type: "viewer", source }, verify); }

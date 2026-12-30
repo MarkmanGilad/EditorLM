@@ -14,7 +14,7 @@ const version = { sourceId: "s", versionId: "v1", sourceSha256: hash("pdf"), can
 function source(text: string): ViewerSnapshot {
   const lines = textLines(text);
   return { uri: { scheme: "file", path: "/sources/דו״ח.pdf" }, source: "sources/דו״ח.pdf", root: "",
-    canonical: { record: {}, text, lines, version, entries: lines.map((_, i) => ({
+    canonical: { record: { lastProcessed: { locationMapSha256: hash("map") } }, text, lines, version, entries: lines.map((_, i) => ({
       parsedTextLineStart: i + 1, parsedTextLineEnd: i + 1, sourceLocation: "page[" + (i + 1) + "]", kind: "pdf-page"
     })) }, highlights: [] } as unknown as ViewerSnapshot;
 }

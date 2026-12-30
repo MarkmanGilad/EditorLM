@@ -19,19 +19,19 @@ export type ViewerFragment = { start: number; end: number } & (
   | { kind: "docx"; sourcePart: string; elementId: string; structuralPath: string; from: number; to: number }
 );
 
-export interface ViewerSelection {
+// Host-only publication identity. Never take a version or a map hash from the viewer.
+export type ViewerSelection = ViewerSnapshot["canonical"]["version"] & {
   uri: vscode.Uri;
-  sourceSha256: string;
-  canonicalTextSha256: string;
+  locationMapSha256: string;
   start: number;
   end: number;
   quote: string;
   fragments?: ViewerFragment[];
-}
+};
 
 export interface ViewerHooks {
   snapshot(uri: vscode.Uri): Promise<ViewerSnapshot | undefined>;
-  tag(selection: ViewerSelection): Promise<void>;
+  tag(selection: ViewerSelection, isCurrent: () => boolean): Promise<void>;
   openText(uri: vscode.Uri, page?: number): Promise<void>;
   details(id: string): Promise<void>;
 }

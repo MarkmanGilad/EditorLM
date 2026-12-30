@@ -78,6 +78,22 @@ def scan(destination, source, digest, entries):
     return {"ocrManifestPath": root + "/manifest.json"}
 
 
+def snapshot(output, name, path, text, entries, processed):
+    source = "sources/" + path.name
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    text_digest = hashlib.sha256(text.encode("utf8")).hexdigest()
+    relative = f".editorlm/processed/test/{name}/location-map.json"
+    map_digest = write(output / relative, {"schemaVersion": 3, "sourcePath": source,
+                        "sourceSha256": digest, "canonicalTextSha256": text_digest, "entries": entries})
+    record = {"format": path.suffix[1:], "lastProcessed": {**processed, "locationMapPath": relative,
+              "locationMapSha256": map_digest}}
+    version = {"sourceId": "fixture", "versionId": "v1", "canonicalRevision": 1,
+               "sourceSha256": digest, "canonicalTextSha256": text_digest}
+    write(output / (name + ".json"), {"source": source, "file": path.name,
+          "canonical": {"text": text, "lines": text.splitlines(), "entries": entries,
+                        "record": record, "version": version}})
+
+
 if __name__ == "__main__":
     tools = Path(__file__).resolve().parents[1] / "resources/project-shell/tools"
     sys.path.insert(0, str(tools))
@@ -87,11 +103,7 @@ if __name__ == "__main__":
         path = output / "hebrew.pdf"
         text, entries = extractor["extract_pdf"](path)
         assert text.count("ליווי שבועי") == 2 and "2026" in text and "52" in text
-        write(output / "hebrew.json", {"source": "sources/hebrew.pdf", "file": path.name,
-              "canonical": {"text": text, "lines": text.splitlines(), "entries": entries,
-                            "record": {"format": "pdf"},
-                            "version": {"sourceId": "fixture", "versionId": "v1", "sourceSha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-                                        "canonicalTextSha256": hashlib.sha256(text.encode("utf8")).hexdigest()}}})
+        snapshot(output, "hebrew", path, text, entries, {})
         sys.exit(0)
     output.mkdir(exist_ok=False)
     for fmt, generate in [("docx", word), ("pdf", pdf)]:
@@ -104,8 +116,4 @@ if __name__ == "__main__":
         if fmt == "pdf":
             processed = scan(output, source, digest, entries)
             text = text.replace("\n\n", "\n\nFirst second\n\n")
-        write(output / (fmt + ".json"), {"source": source, "file": path.name,
-              "canonical": {"text": text, "lines": text.splitlines(), "entries": entries,
-                            "record": {"format": fmt, "lastProcessed": processed},
-                            "version": {"sourceId": "fixture", "versionId": "v1", "sourceSha256": digest,
-                                        "canonicalTextSha256": hashlib.sha256(text.encode("utf8")).hexdigest()}}})
+        snapshot(output, fmt, path, text, entries, processed)

@@ -8,7 +8,7 @@ import { panel, exportTags, reference } from "../src/tagging/presentation.js";
 import { verifyTags } from "../src/tagging/review.js";
 import { readTags, tagToken, writeTags } from "../src/tagging/store.js";
 import { setInterfaceLocale } from "../src/ui/interfaceLocale.js";
-import { publishTestMap, sandbox, saveExample } from "./taggingFixture.js";
+import { publishTestMap, sandbox, saveExample, viewerPublication } from "./taggingFixture.js";
 
 test("capture preserves a specific repeated Hebrew occurrence; the canonical and viewer paths share it", async t => {
   const root = await sandbox(t), source = "sources/חומר.pdf", text = "\ufeffאור\r\nאור";
@@ -20,7 +20,7 @@ test("capture preserves a specific repeated Hebrew occurrence; the canonical and
   assert.equal(tagToken(root), "");
   const saved = await saveCapture(root, one, { tags: [{ create: "חומר" }] });
   const fromPdf = { type: "viewer" as const, source, start: text.lastIndexOf("אור"), end: text.length, quote: "אור",
-    sourceSha256: one.identity.hash, canonicalTextSha256: sha(text) };
+    ...await viewerPublication(root, source) };
   const viewer = await capture(root, fromPdf);
   assert.equal(viewer.existing, saved.id);
   const same = await saveCapture(root, viewer, { tags: [{ id: saved.tags[0]! }] });

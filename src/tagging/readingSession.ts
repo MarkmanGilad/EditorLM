@@ -192,7 +192,11 @@ export class ReadingSession implements vscode.Disposable {
       return;
     }
     this.saving = true;
-    try { await this.hooks.tag(selection); }
+    // A file can be reopened at the same URI while the native picker is open.
+    // A new iframe, page render or source refresh must invalidate that old choice.
+    const isCurrent = () => !this.disposed && this.trusted() && this.port.visible && this.port.active &&
+      this.paper === paper && parts.every(p => paper.pages.get(p.page)?.request === p.request);
+    try { await this.hooks.tag(selection, isCurrent); }
     finally { this.saving = false; }
   }
 

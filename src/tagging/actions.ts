@@ -2,7 +2,8 @@ import { isDeepStrictEqual } from "node:util";
 import { isMediaSourcePath } from "../shared/sourceFormats.js";
 import { anchorFor } from "./anchors.js";
 import { checkViewerSelection } from "./checkViewerSelection.js";
-import type { ViewerFragment } from "./viewerContract.js";
+import type { ViewerSelection } from "./viewerContract.js";
+import { samePublicationVersion } from "../sources/sourceRegistry.js";
 import { added } from "./content.js";
 import { selectOpened, TagFiles, type OpenedText } from "./files.js";
 import { documentFor, sameTarget, sha, TagEdit, TagError, type Anchor, type DocumentIdentity,
@@ -13,7 +14,7 @@ import type { TagEditorState } from "./editorState.js";
 
 export type Selection =
   | { type: "text"; source: string; start: number; end: number; normalizedHash: string }
-  | { type: "viewer"; source: string; start: number; end: number; sourceSha256: string; canonicalTextSha256: string; quote: string; fragments?: ViewerFragment[] };
+  | ({ type: "viewer"; source: string } & Omit<ViewerSelection, "uri">);
 
 export interface Capture {
   selection: Selection;
@@ -30,8 +31,8 @@ function extract(opened: OpenedText, selection: Selection) {
     if (sha((opened.visible ?? content.positions).text) !== selection.normalizedHash) throw new TagError("changed");
     return selectOpened(opened, selection);
   }
-  if (!opened.doc.canonical || content.version.sourceSha256 !== selection.sourceSha256 ||
-    content.version.canonicalTextSha256 !== selection.canonicalTextSha256 ||
+  if (!opened.doc.canonical || !samePublicationVersion(selection, content.version)
+    || !content.mapHash || content.mapHash !== selection.locationMapSha256 ||
     content.positions.raw.slice(selection.start, selection.end) !== selection.quote) throw new TagError("changed");
   const anchor = anchorFor(content, content.positions.normalizedOffset(selection.start), content.positions.normalizedOffset(selection.end));
   checkViewerSelection(opened.doc, anchor, selection.fragments);
