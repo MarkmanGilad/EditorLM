@@ -181,6 +181,18 @@
         "title": "EditorLM: Restore Project Upgrade"
       },
       {
+        "command": "editorlm.reprocessSource",
+        "title": "Reprocess Document…",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.reprocessSourceHe",
+        "title": "עיבוד המסמך מחדש…",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "editorlm.reprocessHeldSource",
         "title": "EditorLM: Reprocess Held Source"
       },
@@ -414,6 +426,16 @@
     "menus": {
       "explorer/context": [
         {
+          "command": "editorlm.reprocessSource",
+          "when": "isWorkspaceTrusted && resourceScheme == file && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]sources[\\\\/](?!(?:starter|examples|templates)[\\\\/]).*\\.(pdf|docx|pptx|rtf|xlsx?|csv|html?|eml|ipynb|png|jpe?g|gif|webp|bmp|tiff?)$/i && editorlm.interfaceLocale != he",
+          "group": "editorlm@9"
+        },
+        {
+          "command": "editorlm.reprocessSourceHe",
+          "when": "isWorkspaceTrusted && resourceScheme == file && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]sources[\\\\/](?!(?:starter|examples|templates)[\\\\/]).*\\.(pdf|docx|pptx|rtf|xlsx?|csv|html?|eml|ipynb|png|jpe?g|gif|webp|bmp|tiff?)$/i && editorlm.interfaceLocale == he",
+          "group": "editorlm@9"
+        },
+        {
           "command": "editorlm.openPdfExternally",
           "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && !explorerResourceIsFolder && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale != he",
           "group": "navigation@8"
@@ -480,6 +502,14 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "editorlm.reprocessSource",
+          "when": "isWorkspaceTrusted && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.reprocessSourceHe",
+          "when": "isWorkspaceTrusted && editorlm.interfaceLocale == he"
+        },
         {
           "command": "editorlm.desktopDiagnostics",
           "when": "editorlm.desktopPilot"

@@ -234,16 +234,29 @@ def text_anomalies(text, quality, low):
 
 
 def selectable_text(page):
-    layout = page.extract_text(extraction_mode="layout") or ""
-    plain = page.extract_text() or ""
-    return plain if len(clean(plain)) > len(clean(layout)) else layout
+    """Compatibility entry for single-page diagnostics. Batch readers share a document."""
+    from pdf_text import PdfTextExtractor
+    with PdfTextExtractor(page.pdf) as extractor:
+        return extractor.page(page.page_number + 1)[0]
 
 
 def selectable_is_usable(text):
+    import unicodedata
     normalized = clean(text)
     if len(normalized) < 40:
         return False
-    readable = sum(character.isalnum() or character.isspace() or character in ".,;:!?()[]{}'\"-/" for character in normalized)
+    readable = 0
+    attached = False
+    marks = set()
+    for character in normalized:
+        if unicodedata.category(character) == 'Mn':
+            if attached and character not in marks and len(marks) < 4:
+                readable += 1
+                marks.add(character)
+            continue
+        marks.clear()
+        attached = character.isalpha()
+        readable += character.isalnum() or character.isspace() or character in ".,;:!?()[]{}'\"-/"
     return readable / len(normalized) >= 0.75
 
 
@@ -297,14 +310,16 @@ def reusable_page(previous, expected_mode, project_root, include_image=True, bin
     return all(reusable_page_field(previous, field, project_root) for field in fields)
 
 
-def unchanged_deferred_publication(project_root, record, manifest_path, manifest, binding, modes, runtime_signature, prepared_inventory):
-    """A complete current publication is not missing evidence merely because it has no PNG."""
+def unchanged_deferred_publication(project_root, record, manifest_path, manifest, binding, modes, runtime_signature, prepared_inventory,
+                                   *, native_review=False):
+    """Reuse the same bound queue. A new review decision is not a new publication."""
     from source_coverage import obsolete_ocr_text_hold
     processed = record.get('lastProcessed') or {}
     if any(obsolete_ocr_text_hold(domain, processed.get('ocrReviewStatus'))
            for domain in (processed.get('coverage') or {}).get('domains', [])):
         return False
-    if not manifest_path or manifest.get('runtimeSignature') != runtime_signature or not any(p.get('reviewImage') for p in manifest.get('pages', [])):
+    if (not manifest_path or manifest.get('runtimeSignature') != runtime_signature
+            or not (native_review or any(p.get('reviewImage') for p in manifest.get('pages', [])))):
         return False
     pages = manifest.get('pages', [])
     if any(p.get('provider') == 'azure-document-intelligence' and p.get('ocrReviewPolicyVersion') != REVIEW_POLICY_VERSION for p in pages):
@@ -320,7 +335,11 @@ def unchanged_deferred_publication(project_root, record, manifest_path, manifest
             if not proof.get(hash_field) or proof[hash_field] != processed.get(hash_field): return False
             if file_fingerprint(existing_project_path(project_root, processed[field])) != proof[hash_field]: return False
         for name, key in [('corrections.jsonl', 'correctionsSha256'), ('review-queue.json', 'queueSha256')]:
-            if file_fingerprint(manifest_path.parent/name) != proof.get(key): return False
+            digest = file_fingerprint(manifest_path.parent/name)
+            # The preflight checked the full decision chain. New decisions
+            # must stay pending until complete_review on a repeated request.
+            if digest != proof.get(key) and not (native_review and name == 'corrections.jsonl'):
+                return False
         if prepared_inventory is not None:
             location = json.loads(existing_project_path(project_root, processed['locationMapPath']).read_text(encoding='utf-8'))
             if location.get('pdfInventory') != prepared_inventory: return False
@@ -475,7 +494,86 @@ def registered_ocr_manifest(project_root, record):
     except FileNotFoundError: return None
 
 
-def preflight_review_routes(project_root, relative_path, record, page_inputs, vision_pages, explicit_pages):
+def registered_pages(project_root, relative_path, record, page_count):
+    """Validate the manifest before using any decision, route or saved text."""
+    pending, published = record.get('ocrPending') or {}, record.get('lastProcessed') or {}
+    if not (pending.get('reviewQueuePath') or published.get('ocrManifestPath')):
+        return None, {}
+    try:
+        path = registered_ocr_manifest(project_root, record)
+        if path is None:
+            raise ValueError('missing manifest')
+        manifest = json.loads(path.read_text(encoding='utf-8'))
+        if (not isinstance(manifest, dict) or manifest.get('sourceBinding') != source_content_binding(record)
+                or manifest.get('sourceFingerprint') != record['sourceSha256']
+                or manifest.get('sourcePath') != relative_path or manifest.get('processorVersion') not in REUSABLE_OCR_PROCESSOR_VERSIONS):
+            raise ValueError('invalid manifest identity')
+        pages = manifest['pages']
+        if (not isinstance(pages, list) or len(pages) != page_count
+                or any(not isinstance(p, dict) or type(p.get('page')) is not int or p['page'] != i
+                       or p.get('mode') not in ('ocr', 'selectable', 'agent-vision') for i, p in enumerate(pages, 1))):
+            raise ValueError('invalid page inventory')
+        return path, {p['page']: p for p in pages}
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        raise SourceReviewRouteConflict('Stored OCR review decisions are missing or lack valid metadata; restore the review metadata before rerunning OCR.') from error
+
+
+def pdf_inputs(project_root, relative_path, record, reader, previous, inventory):
+    """Make the native-vs-image decision once. Previously bound text wins."""
+    from pdf_text import PdfTextExtractor, SavedPdfText
+    saved, inputs, native, methods, origins = None, [], set(), {}, {}
+    published = record.get('lastProcessed') or {}
+    try:
+        if published.get('canonicalTextSha256') and (not previous or any(
+                p['mode'] == 'selectable' or p.get('nativeTextBaseline') for p in previous.values())):
+            saved = SavedPdfText(project_root, relative_path, record)
+            if saved.count != len(reader.pages):
+                raise ValueError('PDF page count changed')
+        with PdfTextExtractor(reader) as extractor:
+            for n in range(1, len(reader.pages) + 1):
+                page = previous.get(n)
+                method, value = None, ''
+                if page is not None:
+                    if page['mode'] == 'selectable' or 'nativeTextBaseline' in page:
+                        raw = existing_project_path(project_root, page['rawTextPath'])
+                        if (page.get('artifactHashes') or {}).get('rawTextPath') != file_fingerprint(raw):
+                            raise ValueError('Saved native text hash differs')
+                        value = raw.read_text(encoding='utf-8').strip()
+                        if (saved and (page['mode'] == 'selectable' or saved.pages.get(n, {}).get('kind') == 'pdf-selectable')
+                                and saved.page(n, 'pdf-selectable') != value):
+                            raise ValueError('Native text differs from canonical page')
+                        method = page.get('pdfTextExtraction')
+                        native.add(n)
+                        origins[n] = (page.get('nativeTextBaseline') or {}).get('origin', page.get('nativeTextOrigin', 'pdf-selectable'))
+                    # A saved OCR or vision route cannot silently become native.
+                elif saved and n in saved.pages:
+                    value = saved.page(n, 'pdf-page')
+                    method = saved.pages[n].get('pdfTextExtraction')
+                    native.add(n)
+                    origins[n] = 'pdf-page'
+                else:
+                    value, method = extractor.page(n)
+                    if selectable_is_usable(value):
+                        native.add(n)
+                    elif method and method['method'] == 'no-contents' and inventory:
+                        item = inventory['pages'][n-1]
+                        if (item['pageNumber'] == n and item['scanStatus'] == 'complete'
+                                and not item['appearanceRequired'] and not item.get('imageCount')
+                                and not item.get('operationsSeen') and not reader.pages[n-1].get('/Annots')
+                                and not any(g.get('pageNumber') == n for g in inventory.get('gaps', []))):
+                            native.add(n)
+                inputs.append((n, value))
+                if method and n in native:
+                    methods[n] = method
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
+        if not (previous or published.get('canonicalTextSha256')):
+            raise
+        raise SourceReviewRouteConflict('Stored PDF page evidence differs from its publication. Restore the saved text and review records before retrying.') from error
+    return inputs, native, methods, origins, saved
+
+
+def preflight_review_routes(project_root, relative_path, record, page_inputs, vision_pages, explicit_pages,
+                            *, registered=None, native=None, origins=None, saved=None):
     """Read-only safety check under the caller's source lock, before runtime/render/write.
 
     A route change is not a review operation. Unchanged selectable text has a
@@ -487,28 +585,19 @@ def preflight_review_routes(project_root, relative_path, record, page_inputs, vi
     has_canonical = any(published.get(key) for key in ('parsedTextPath', 'locationMapPath', 'canonicalTextSha256'))
     has_canonical = has_canonical or published.get('kind') not in (None, 'metadata-recorded')
     pointer = pending.get('reviewQueuePath') or published.get('ocrManifestPath')
-    previous, decisions, queued = {}, {}, set()
+    path, previous = registered if registered is not None else registered_pages(project_root, relative_path, record, len(page_inputs))
+    if native is None:
+        native = {n for n, t in page_inputs if selectable_is_usable(t)}
+    decisions, queued = {}, set()
     if pointer:
         try:
-            path = registered_ocr_manifest(project_root, record)
-            if path is None: raise ValueError('missing manifest')
-            manifest = json.loads(path.read_text(encoding='utf-8'))
-            if (not isinstance(manifest, dict) or manifest.get('sourceBinding') != binding or manifest.get('sourceFingerprint') != record['sourceSha256']
-                    or manifest.get('sourcePath') != relative_path or manifest.get('processorVersion') not in REUSABLE_OCR_PROCESSOR_VERSIONS):
-                raise ValueError('invalid manifest identity')
-            pages = manifest['pages']
-            if (not isinstance(pages, list) or len(pages) != len(page_inputs)
-                    or any(not isinstance(p, dict) or type(p.get('page')) is not int or p['page'] != i
-                    or p.get('mode') not in ('ocr', 'selectable', 'agent-vision') for i, p in enumerate(pages, 1))):
-                raise ValueError('invalid page inventory')
-            previous = {p['page']: p for p in pages}
             decisions = read_corrections(path.parent / 'corrections.jsonl')
             try:
                 queue = json.loads((path.parent / 'review-queue.json').read_text(encoding='utf-8'))
             except FileNotFoundError:
                 # A same-mode recovery can rebuild this derived queue from the
                 # bound manifest and decisions. It cannot authorize a route change.
-                if any(previous[n]['mode'] != ('agent-vision' if n in vision_pages else 'selectable' if selectable_is_usable(t) else 'ocr') for n, t in page_inputs):
+                if any(previous[n]['mode'] != ('agent-vision' if n in vision_pages else 'selectable' if n in native else 'ocr') for n, t in page_inputs):
                     raise ValueError('missing queue for route change')
             else:
                 if not isinstance(queue, dict) or queue.get('sourceBinding') != binding:
@@ -524,6 +613,8 @@ def preflight_review_routes(project_root, relative_path, record, page_inputs, vi
     canonical = None
     def canonical_page(number, expected_kind=None):
         nonlocal canonical
+        if saved:
+            return saved.page(number, expected_kind)
         if canonical is None:
             text_path = existing_project_path(project_root, published['parsedTextPath'])
             map_path = existing_project_path(project_root, published['locationMapPath'])
@@ -549,7 +640,7 @@ def preflight_review_routes(project_root, relative_path, record, page_inputs, vi
         return '\n'.join(lines[start - 1:end])
 
     for number, selected in page_inputs:
-        mode = 'agent-vision' if number in vision_pages else 'selectable' if selectable_is_usable(selected) else 'ocr'
+        mode = 'agent-vision' if number in vision_pages else 'selectable' if number in native else 'ocr'
         old = previous.get(number)
         item_id = f'page-{number:04d}'
         if old and old['mode'] == mode:
@@ -579,13 +670,13 @@ def preflight_review_routes(project_root, relative_path, record, page_inputs, vi
         if old and old['mode'] != 'selectable':
             # Includes empty OCR already queued and protected unselected vision pages.
             conflicts.append(number); continue
-        if mode == 'agent-vision' and selectable_is_usable(selected) and number in explicit_pages:
+        if mode == 'agent-vision' and number in native and number in explicit_pages:
             try:
                 if item_id in decisions: raise ValueError('protected decision')
                 if has_canonical and clean(canonical_page(number)) != clean(selected):
                     raise ValueError('canonical page differs from selectable baseline')
                 if old and not has_canonical: raise ValueError('missing canonical baseline')
-                native_baselines[number] = {'kind': 'pdf-selectable',
+                native_baselines[number] = {'kind': 'pdf-selectable', 'origin': (origins or {}).get(number, 'pdf-selectable'),
                     'sha256': hashlib.sha256((selected.strip() + '\n').encode('utf-8')).hexdigest()}
                 continue
             except (OSError, ValueError, KeyError, TypeError):
@@ -608,34 +699,79 @@ def preflight_review_routes(project_root, relative_path, record, page_inputs, vi
     return native_baselines
 
 
-def process_ocr(project_root, relative_path, original, registry, agent_vision=False, agent_vision_pages=None, selected_languages=DEFAULT_LANGUAGES, prepared_inventory=None):
+def published_native_decisions(saved, baselines, decisions):
+    """Queue preparation preserves submitted edits without publishing them."""
+    if not saved or not baselines or not decisions:
+        return decisions
+    published = dict(decisions)
+    for number in baselines:
+        item = f'page-{number:04d}'
+        decision = decisions.get(item)
+        digest = saved.pages.get(number, {}).get('reviewDecisionHash')
+        if not decision or decision['decisionHash'] == digest:
+            continue
+        if not digest:
+            del published[item]
+            continue
+        # A replacement can still be pending. Keep the last published member
+        # of the already validated chain, not the new or the raw wording.
+        for line in decision['_rawLines']:
+            if hashlib.sha256(line.rstrip('\r\n').encode('utf-8')).hexdigest() == digest:
+                published[item] = dict(json.loads(line), decisionHash=digest)
+                break
+        else:
+            raise SourceReviewRouteConflict('The published native page decision is missing from its review history.')
+    return published
+
+
+def process_ocr(project_root, relative_path, original, registry, agent_vision=False, agent_vision_pages=None, selected_languages=DEFAULT_LANGUAGES, prepared_inventory=None, restart_document=False):
     if registry['sources'].get(relative_path, {}).get('sourceSha256') != file_fingerprint(original):
         raise SourceRegistrationPending('Source is not registered at this content version; wait for local registration before OCR.')
     suffix = original.suffix.lower()
+    record = registry['sources'][relative_path]
+    restart = None
+    if restart_document:
+        from registry_state import require_document_restart
+        if agent_vision or agent_vision_pages:
+            raise ValueError('Reprocessing cannot include review decisions.')
+        restart = require_document_restart(project_root, relative_path, record, 'ocr')
+        # Only this run ignores the previous extraction and its route choices.
+        record = {k: v for k, v in record.items() if k not in ('lastProcessed', 'ocrPending')}
+    native, methods, origins, saved = set(), {}, {}, None
     if suffix == ".pdf":
         from pdf_reader import read_pdf
         reader, _ = read_pdf(original)
-        page_inputs = [(number, selectable_text(page)) for number, page in enumerate(reader.pages, start=1)]
+        registered = registered_pages(project_root, relative_path, record, len(reader.pages))
+        from pdf_text import no_contents
+        if restart and prepared_inventory is None:
+            from pdf_inventory import bounded_inventory_pdf
+            prepared_inventory = bounded_inventory_pdf(original)
+        if prepared_inventory is None and any(no_contents(page) for page in reader.pages):
+            from pdf_inventory import prepare_inventory
+            prepared_inventory = prepare_inventory(project_root, relative_path, original, registry)
+        page_inputs, native, methods, origins, saved = pdf_inputs(
+            project_root, relative_path, record, reader, registered[1], prepared_inventory)
         image_inputs = None
     else:
         frames = image_frames(original)
         page_inputs = [(number, "") for number in range(1, len(frames) + 1)]
+        registered = registered_pages(project_root, relative_path, record, len(frames))
         image_inputs = frames
 
     requested_vision_pages = set(range(1, len(page_inputs) + 1)) if agent_vision else set(agent_vision_pages or set())
     invalid_pages = sorted(requested_vision_pages - set(range(1, len(page_inputs) + 1)))
     if invalid_pages:
         raise ValueError(f"Agent-vision page selection is outside the source: {invalid_pages}")
-    non_selectable_pages = {
-        number for number, selected_text in page_inputs
-        if not (suffix == ".pdf" and selectable_is_usable(selected_text))
-    }
+    non_selectable_pages = {number for number, _ in page_inputs} - native
     # Explicit page selection also covers selectable text that needs visual checking.
     # Whole-source vision mode still preserves usable selectable pages by default.
     vision_pages = requested_vision_pages if agent_vision_pages else requested_vision_pages & non_selectable_pages
+    # Retain other already bound native review pages when one page is requested.
+    vision_pages = vision_pages | {n for n, page in registered[1].items() if page.get('nativeTextBaseline') and page['mode'] == 'agent-vision'}
     ocr_pages = non_selectable_pages - vision_pages
-    native_baselines = preflight_review_routes(project_root, relative_path, registry['sources'][relative_path],
-        page_inputs, vision_pages, set(agent_vision_pages or set()))
+    native_baselines = preflight_review_routes(project_root, relative_path, record,
+        page_inputs, vision_pages, set(agent_vision_pages or set()),
+        registered=registered, native=native, origins=origins, saved=saved)
     if ocr_pages:
         command, tessdata = None, None
         ocr_engine_version = "Azure Document Intelligence prebuilt-read 2024-11-30"
@@ -666,14 +802,13 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
     ocr_root = artifact_root / "ocr" / identity_key / runtime_signature
     manifest_path = ocr_root / "manifest.json"
     previous, previous_corrections = {}, {}
-    registered_manifest = registered_ocr_manifest(project_root, registry['sources'][relative_path])
-    record = registry['sources'][relative_path]
+    registered_manifest = registered[0]
     published = record.get('lastProcessed') or {}
     pending = record.get('ocrPending') or {}
     registered_pointer = pending.get('reviewQueuePath') or published.get('ocrManifestPath')
     # A vanished current manifest is not permission to fall back to an older
     # cache's review decisions. Unreviewed input may be recognized afresh.
-    candidates = [registered_manifest] if registered_pointer else [manifest_path]
+    candidates = [] if restart else [registered_manifest] if registered_pointer else [manifest_path]
     candidates = [value for value in candidates if value is not None]
     previous_manifest_path = None
     reusable_previous_runtime = False
@@ -692,7 +827,7 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
             previous_manifest_path = candidate_path
             reusable_previous_runtime = reusable_ocr_runtime
             break
-    processed = registry['sources'][relative_path].get('lastProcessed') or {}
+    processed = published
     previously_resolved = max(processed.get('ocrRecordedDecisionCount', 0), processed.get('ocrRequiredReviewCount', 0) - processed.get('ocrReviewPendingCount', 0), 0)
     orphaned_decisions = False
     if previous_manifest_path is None and registered_pointer:
@@ -704,14 +839,19 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
     if orphaned_decisions or previously_resolved and (previous_manifest_path is None or len(previous_corrections) < previously_resolved):
         raise ValueError('Stored OCR review decisions are missing or lack valid metadata; preserve the canonical text and restore the review metadata before rerunning OCR.')
     modes = {n: 'agent-vision' if n in vision_pages else 'ocr' if n in ocr_pages else 'selectable' for n, _ in page_inputs}
-    if previous_manifest_path and reusable_previous_runtime and unchanged_deferred_publication(project_root, record, previous_manifest_path,
-            candidate, binding, modes, runtime_signature, prepared_inventory):
+    native_review = bool(saved and agent_vision_pages and requested_vision_pages <= native_baselines.keys())
+    if previous_manifest_path and (reusable_previous_runtime or (native_review and not ocr_pages)) and unchanged_deferred_publication(
+            project_root, record, previous_manifest_path, candidate, binding, modes, runtime_signature,
+            prepared_inventory, native_review=native_review):
         if file_fingerprint(original) != fingerprint:
             raise RuntimeError("The source changed during OCR; retry the source.")
+        if os.environ.get('EDITORLM_SOURCE_OPERATION'):
+            save_state(project_root, registry, dict(at=utc_now(), operation='ocr-reuse', relativePath=relative_path, outcome='reused'))
         print(f"Reused current OCR publication for {console_safe(relative_path)}.")
         return
     needed = {n for n in ocr_pages if not (reusable_previous_runtime and reusable_page(previous.get(n), "ocr", project_root, include_image=False, binding=binding))}
-    azure_results = azure_ocr.prepare(project_root, original, binding, needed, image_inputs, selected_languages) if needed else {}
+    azure_results = azure_ocr.prepare(project_root, original, binding, needed, image_inputs, selected_languages,
+                                     **({'restart': restart} if restart else {})) if needed else {}
     deferred_pages = {n for n in needed if not azure_results[n][1].get('preparedImagePath')
                       and not (previous.get(n, {}).get('mode') == 'ocr' and reusable_page_field(previous[n], 'imagePath', project_root))}
     canvases = page_canvases(original, deferred_pages, image_inputs) if deferred_pages else {}
@@ -746,15 +886,16 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
     }
     for page_number, selected_text in page_inputs:
         paths = page_paths(project_root, ocr_root, page_number)
-        mode = "agent-vision" if page_number in vision_pages else ("selectable" if suffix == ".pdf" and selectable_is_usable(selected_text) else "ocr")
+        mode = modes[page_number]
         old_page = previous.get(page_number)
         same_mode = old_page and old_page.get('mode') == mode
         old_raw_sha = None
         if same_mode and reusable_page_field(old_page, 'rawTextPath', project_root):
             old_raw_sha = file_fingerprint(existing_project_path(project_root, old_page['rawTextPath']))
-        if reusable_previous_runtime and reusable_page(old_page, mode, project_root, binding=binding):
+        can_reuse = reusable_previous_runtime or mode in ("selectable", "agent-vision")
+        if can_reuse and reusable_page(old_page, mode, project_root, binding=binding):
             page_record = dict(old_page)
-        elif (reusable_previous_runtime and same_mode and mode in ('ocr', 'agent-vision') and old_raw_sha
+        elif (can_reuse and same_mode and mode in ('ocr', 'agent-vision') and old_raw_sha
                 and reusable_page(old_page, mode, project_root, include_image=False, binding=binding)):
             # Recover only the rendered image; recognition output is still valid.
             if suffix == '.pdf':
@@ -832,6 +973,10 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
                     "rawLayoutPath": relative_artifact(project_root, raw_layout),
                     "wordCount": structure["quality"]["contentTokenCount"],
                 }
+        if page_number in methods:
+            page_record['pdfTextExtraction'] = methods[page_number]
+        if mode == 'selectable' and origins.get(page_number) == 'pdf-page':
+            page_record['nativeTextOrigin'] = 'pdf-page'
         if page_number in native_baselines:
             page_record['nativeTextBaseline'] = native_baselines[page_number]
         page_record['artifactHashes'] = {field: file_fingerprint(existing_project_path(project_root, page_record[field]))
@@ -856,7 +1001,8 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
     # reserialized object. Earlier generations remain untouched.
     retained_lines = [line for decision in corrections.values() for line in decision['_rawLines']]
     corrections_path.write_bytes(''.join(line if line.endswith('\n') else line + '\n' for line in retained_lines).encode('utf-8'))
-    queue = build_review_queue(project_root, manifest, corrections)
+    published_decisions = published_native_decisions(saved, native_baselines, corrections)
+    queue = build_review_queue(project_root, manifest, published_decisions)
     queue_path = ocr_root / "review-queue.json"
     write_json(queue_path, {"schemaVersion": 3, "sourcePath": relative_path, "sourceBinding": binding, "items": queue})
     ocr_page_count = sum(page["mode"] == "ocr" for page in manifest["pages"])
@@ -877,11 +1023,17 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
     manifest["reviewStatus"] = "required" if queue else "ready-to-complete"
     manifest["reviewItemCount"] = len(queue)
     write_json(manifest_path, manifest)
-    (artifact_root / "OCR_REVIEW.md").write_text(review_markdown(relative_path, queue), encoding="utf-8")
+    if not restart:
+        (artifact_root / "OCR_REVIEW.md").write_text(review_markdown(relative_path, queue), encoding="utf-8")
 
     now = utc_now()
     existing = registry["sources"].get(relative_path, {})
-    registry["sources"][relative_path] = {
+    target = registry
+    if restart:
+        # Stage the replacement off-registry until text, locations and a new
+        # review queue can be published in a single checked commit.
+        target = {**registry, "sources": dict(registry["sources"])}
+    target["sources"][relative_path] = {
         **existing,
         "format": "pdf" if suffix == ".pdf" else "image",
         "lastProcessed": existing.get("lastProcessed"),
@@ -900,19 +1052,22 @@ def process_ocr(project_root, relative_path, original, registry, agent_vision=Fa
         },
         "lastAttempt": {"at": now, "outcome": "review-required" if queue else "review-ready"},
     }
-    save_state(project_root, registry, {
-        "at": now, "operation": "agent-vision-preparation" if recognition_mode == "agent-vision" else ("mixed-readable-text-preparation" if recognition_mode == "mixed" else "ocr-extraction"), "relativePath": relative_path,
-        "outcome": registry["sources"][relative_path]["lastAttempt"]["outcome"],
-        "ocrPageCount": registry["sources"][relative_path]["ocrPending"]["ocrPageCount"],
-        "reviewItemCount": len(queue),
-        "ocrRoutedPageCount": len(routed_ocr_pages),
-        "ocrRoutedRate": routed_rate,
-        "ocrReviewReasonCounts": reason_counts,
-        "ocrRoutingDiagnostic": routing_diagnostic,
-    })
+    if not restart:
+        save_state(project_root, registry, {
+            "at": now, "operation": "agent-vision-preparation" if recognition_mode == "agent-vision" else ("mixed-readable-text-preparation" if recognition_mode == "mixed" else "ocr-extraction"), "relativePath": relative_path,
+            "outcome": registry["sources"][relative_path]["lastAttempt"]["outcome"],
+            "ocrPageCount": registry["sources"][relative_path]["ocrPending"]["ocrPageCount"],
+            "reviewItemCount": len(queue),
+            "ocrRoutedPageCount": len(routed_ocr_pages),
+            "ocrRoutedRate": routed_rate,
+            "ocrReviewReasonCounts": reason_counts,
+            "ocrRoutingDiagnostic": routing_diagnostic,
+        })
     # Commit usable text independently of mandatory review. The same publisher
     # is used again after review; neither publication waives an open queue item.
-    complete_review(project_root, relative_path, original, registry, publish_pending=True, prepared_inventory=prepared_inventory)
+    complete_review(project_root, relative_path, original, target, publish_pending=True,
+                    prepared_inventory=prepared_inventory, restart=restart, published_decisions=published_decisions)
+    registry["sources"][relative_path] = target["sources"][relative_path]
     label = "mixed OCR/agent-vision review" if recognition_mode == "mixed" else ("agent-vision transcription" if recognition_mode == "agent-vision" else "OCR review")
     print(f"Created {label} artifacts for {console_safe(relative_path)} ({len(queue)} review item(s)).")
 
@@ -990,7 +1145,8 @@ class OcrReviewIncomplete(ValueError):
     code = 'ocr_review_incomplete'
 
 
-def complete_review(project_root, relative_path, original, registry, publish_pending=False, prepared_inventory=None):
+def complete_review(project_root, relative_path, original, registry, publish_pending=False, prepared_inventory=None,
+                    restart=None, published_decisions=None):
     if registry['sources'].get(relative_path, {}).get('sourceSha256') != file_fingerprint(original):
         raise SourceRegistrationPending('Source is not registered at this content version; wait for local registration before review publication.')
     identifier = artifact_id(relative_path)
@@ -1012,6 +1168,10 @@ def complete_review(project_root, relative_path, original, registry, publish_pen
     corrections = read_corrections(ocr_root / "corrections.jsonl")
     required = {item["id"] for item in queue}
     missing = sorted(required - corrections.keys())
+    recorded_count = len(corrections)
+    pending_edits = publish_pending and published_decisions is not None and published_decisions != corrections
+    if pending_edits:
+        corrections = published_decisions
     if missing and not publish_pending:
         raise OcrReviewIncomplete(f"OCR review is incomplete; {len(missing)} decisions missing: {', '.join(missing[:20])}")
 
@@ -1053,6 +1213,8 @@ def complete_review(project_root, relative_path, original, registry, publish_pen
         else:
             kind = "ocr-unreviewed"
         metadata = {}
+        if page.get('pdfTextExtraction') and not correction:
+            metadata['pdfTextExtraction'] = page['pdfTextExtraction']
         review_marker = None
         if correction:
             status = correction["status"]
@@ -1108,13 +1270,13 @@ def complete_review(project_root, relative_path, original, registry, publish_pen
         from pdf_inventory import prepare_inventory, cached_inventory
         from pdf_source import retain_registered_pdf_text
         inventory = prepared_inventory if prepared_inventory is not None else prepare_inventory(project_root, relative_path, original, registry)
-        latest_inventory = cached_inventory(project_root, relative_path, original, registry)
+        latest_inventory = None if restart else cached_inventory(project_root, relative_path, original, registry)
         if latest_inventory and latest_inventory['scanComplete']:
             inventory = latest_inventory
         if inventory['sourceSha256'] != manifest['sourceFingerprint']:
             raise ValueError('Source changed during OCR review publication')
         pdf_metadata['pdfInventory'] = inventory
-        pdf_metadata['pdfAppearanceReviews'] = retain_registered_pdf_text(project_root, relative_path,
+        pdf_metadata['pdfAppearanceReviews'] = {} if restart else retain_registered_pdf_text(project_root, relative_path,
             registry['sources'][relative_path], inventory, lines, entries)
     canonical_text = "\n".join(lines) + "\n"
     generation_root = artifact_root / "generations" / uuid.uuid4().hex
@@ -1134,7 +1296,7 @@ def complete_review(project_root, relative_path, original, registry, publish_pen
     })
     # An empty review queue needs no agent publication step. This closes only
     # OCR obligations; page provenance and independent appearance gaps remain.
-    no_review_required = publish_pending and not required and not unresolved
+    no_review_required = publish_pending and not required and not unresolved and not pending_edits
     manifest["reviewStatus"] = "complete" if no_review_required else (("required" if missing else "ready-to-complete") if publish_pending else ("complete-with-limitations" if unresolved else "complete"))
     if publish_pending:
         manifest.pop("reviewCompletedAt", None)
@@ -1178,7 +1340,7 @@ def complete_review(project_root, relative_path, original, registry, publish_pen
             "recognitionMode": manifest.get("recognitionMode", "local-ocr"),
             "ocrReviewStatus": manifest["reviewStatus"],
             "ocrReviewPendingCount": len(missing),
-            "ocrRecordedDecisionCount": len(corrections),
+            "ocrRecordedDecisionCount": recorded_count,
             "ocrRequiredReviewCount": len(required),
             "ocrUnresolvedCount": unresolved,
         },
@@ -1198,6 +1360,7 @@ def complete_review(project_root, relative_path, original, registry, publish_pen
     save_state(project_root, publication_registry, {
         "at": now, "operation": "ocr-canonical-publication" if publish_pending else "ocr-review-completion", "relativePath": relative_path,
         "outcome": outcome, "unresolvedCount": unresolved,
+        **({"documentRestart": restart} if restart else {}),
         "expectedMapSha256": (registry["sources"][relative_path].get("lastProcessed") or {}).get("locationMapSha256"),
     })
     # The caller's failure handler must see only the last committed generation,
@@ -1205,7 +1368,7 @@ def complete_review(project_root, relative_path, original, registry, publish_pen
     registry["sources"][relative_path] = publication_registry["sources"][relative_path]
     # Do not announce completed review in the manifest before the registry
     # commit succeeds. A rejected publication retains the previous committed text.
-    if any(page.get('reviewImage') for page in manifest['pages']):
+    if any(page.get('reviewImage') or page.get('nativeTextBaseline') for page in manifest['pages']):
         current = registry['sources'][relative_path]['lastProcessed']
         manifest['publishedArtifacts'] = dict(canonicalTextSha256=current['canonicalTextSha256'],
             locationMapSha256=current['locationMapSha256'],
@@ -1222,9 +1385,12 @@ def main():
     parser.add_argument("--source", required=True)
     parser.add_argument("--languages", default=DEFAULT_LANGUAGES, help="Captured source-specific OCR language codes; never changes project defaults.")
     parser.add_argument("--complete-review", action="store_true")
+    parser.add_argument("--restart-document", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--agent-vision", action="store_true", help="Render non-selectable pages for Codex visual transcription without running OCR.")
     parser.add_argument("--agent-vision-pages", help="Comma-separated 1-based pages or ranges to route through agent vision; other non-selectable pages use Azure OCR.")
     args = parser.parse_args()
+    if args.restart_document and (args.complete_review or args.agent_vision or args.agent_vision_pages):
+        raise SystemExit("Document reprocessing cannot be combined with review operations.")
     codes = args.languages.split("+")
     if (not 1 <= len(codes) <= 12 or len(set(codes)) != len(codes)
             or any(not re.fullmatch(r"auto|[a-z]{3}(?:_[a-z]{3,8})?", code) for code in codes)
@@ -1251,7 +1417,13 @@ def main():
         snapshot = read_registry(project_root / '.editorlm' / 'state' / 'source-registry.json')
         if snapshot['sources'].get(relative_path, {}).get('sourceSha256') == file_fingerprint(original):
             try:
-                prepared_inventory = prepare_inventory(project_root, relative_path, original, snapshot)
+                if args.restart_document:
+                    from pdf_inventory import bounded_inventory_pdf
+                    from registry_state import require_document_restart
+                    require_document_restart(project_root, relative_path, snapshot['sources'][relative_path], 'ocr')
+                    prepared_inventory = bounded_inventory_pdf(original)
+                else:
+                    prepared_inventory = prepare_inventory(project_root, relative_path, original, snapshot)
             except Exception as error:
                 inventory_error = error
     with registry_lock(lock_root):
@@ -1263,7 +1435,7 @@ def main():
             else:
                 if args.agent_vision and args.agent_vision_pages:
                     raise ValueError("Use either --agent-vision or --agent-vision-pages, not both.")
-                process_ocr(project_root, relative_path, original, registry, args.agent_vision, parse_page_selection(args.agent_vision_pages), "+".join(sorted(codes)), prepared_inventory=prepared_inventory)
+                process_ocr(project_root, relative_path, original, registry, args.agent_vision, parse_page_selection(args.agent_vision_pages), "+".join(sorted(codes)), prepared_inventory=prepared_inventory, restart_document=args.restart_document)
         except (SourceRegistrationPending, OcrReviewIncomplete, azure_ocr.AzureOcrPending) as error:
             # No operation started: preserve the registered version and prior
             # attempts. In particular, do not create an identity-less record.

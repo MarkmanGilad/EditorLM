@@ -1,3 +1,4 @@
+import { restartFingerprint, restartProcessor } from "../sources/sourceReprocessing.js";
 import { TranscriptionToolError, activeTranscriptOutcome, selectActiveTranscript, setDefaultProvider, transcribeSource, transcriptionStatus, type TranscriptionSource } from "../transcription/transcriptionTools.js";
 import { TranscriptPublicationError, publishTranscript } from "../transcription/transcriptPublication.js";
 import { assertProjectMigrationReady, assertSourceMigrationReady, recordMigrationHold } from "../project/projectMigrationGate.js";
@@ -326,6 +327,18 @@ export class ManagedToolService {
     if (limits !== undefined && getSourceFormat(sourcePath) !== "notebook") {
       throw new ManagedToolError("invalid_notebook_limits", "notebook_output_limits requires a notebook source.");
     }
+    if (getSourceFormat(sourcePath) === "pdf") {
+      const record = (await readSourceRegistry(this.projectRoot)).sources[sourcePath];
+      if (record?.lastProcessed?.kind === "pdf-extracted" && !record.relocationRecovery
+        && !record.ocrPending && !record.extractionRequest && !record.activeOperations?.extraction
+        && !failedOcrRoute(record) && !failedOcrJournalRename(record) && validPdfInventoryBinding(record)) {
+        const current = await inspectCanonicalTextReadiness(this.projectRoot, sourcePath, record);
+        if (current.usableText) {
+          await this.schedulePdfInventory(sourcePath);
+          return { status: "reused", source: sourcePath, version: current.version };
+        }
+      }
+    }
     let notebookLimits: ReturnType<typeof notebookOutputLimits> | undefined;
     if (getSourceFormat(sourcePath) === "notebook") {
       try { notebookLimits = notebookOutputLimits(limits); }
@@ -333,6 +346,19 @@ export class ManagedToolService {
     }
     return this.processingQueue().submit(sourcePath, { processor: sourcePath.toLowerCase().endsWith(".msg") ? "convert_msg" : sourcePath.toLowerCase().endsWith(".doc") ? "convert_doc" : "extract", mode: "ocr", languages: [],
       ...(notebookLimits === undefined ? {} : { notebookLimits }) });
+  }
+
+  /** UI-only, after confirmation of the selected publication. No MCP flag
+   * can turn an ordinary extraction or review request into a destructive reset. */
+  async restartSource(source: string, fingerprint: string) {
+    const sourcePath = this.evidenceSource(source);
+    await assertSourceMigrationReady(this.projectRoot, sourcePath);
+    const processor = restartProcessor(sourcePath);
+    if (!processor) throw new Error("This source has no replaceable document extraction.");
+    const record = (await readSourceRegistry(this.projectRoot)).sources[sourcePath];
+    const languages = processor === "ocr" ? sourceOcrLanguages(record,
+      (await readProjectSettings(this.projectRoot))?.ocrLanguages ?? ["eng", "heb"]) : [];
+    return this.processingQueue().submit(sourcePath, { processor, mode: "ocr", languages, restart: fingerprint });
   }
 
   async startSourceOcr(source: string, mode: "ocr" | "agent_vision" | "agent_vision_pages", pages?: string, languages?: unknown): Promise<unknown> {
@@ -1040,12 +1066,18 @@ export class ManagedToolService {
     const scriptPath = path.join(this.projectRoot, ".editorlm", "tools", script);
     await fs.access(scriptPath).catch(() => { throw new ManagedToolError("managed_tool_missing", `EditorLM managed tool ${script} is unavailable. Refresh the project assets.`); });
     const args = ["--source", source];
+    if (request.restart) args.push("--restart-document");
     if (request.notebookLimits !== undefined) args.push("--notebook-output-limits", JSON.stringify(request.notebookLimits));
     if (script === "ocr-source.py") args.push("--languages", request.languages.join("+"));
     if (request.mode === "agent_vision") args.push("--agent-vision");
     if (request.mode === "agent_vision_pages") args.push("--agent-vision-pages", request.pages!);
     const advance = async () => {
       signal.throwIfAborted();
+      if (request.restart) {
+        const current = (await readSourceRegistry(this.projectRoot)).sources[source];
+        if (!current || current.extractionRequest?.id !== request.id || await restartFingerprint(this.projectRoot, source, current) !== request.restart)
+          throw new Error("The document or its review changed before OCR. Reprocessing stopped.");
+      }
       if (recovery) await recoverAzureOcr(this.projectRoot, request, ocrSignal);
       else await advanceAzureOcr(this.projectRoot, request, ocrSignal, undefined,
         () => !signal.aborted && automaticCloudWork.canStart());

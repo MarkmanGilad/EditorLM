@@ -4,7 +4,8 @@ import { SourceEmbeddingMaintenance } from "../src/embedding/sourceEmbeddingMain
 import { FundingWorkAdmission, StorageWorkAdmission } from "../src/core/automaticWorkAdmission.js";
 import { applyManagedSourceDescription } from "../src/sources/regulationsDescription.js";
 import { publishFixtureCoverage } from "./coverageFixture.js";
-import { ManagedToolService } from "../src/tools/managedToolService.js";
+import { prepareSourceRestart } from "../src/sources/sourceReprocessing.js";
+import { ManagedToolService, disposeSourceProcessingQueues } from "../src/tools/managedToolService.js";
 import { processBasicTextSource, processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
 import { saveSourceRegistry, readSourceRegistry, currentSourceVersion, updateSourceNavigation, fileSha256 } from "../src/sources/sourceRegistry.js";
 import assert from "node:assert/strict";
@@ -293,6 +294,112 @@ test("credit quotes round-trip exact available units without subtracting token c
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test("one confirmed document restart replaces only its own publication and withholds stale PDF quotes", async t => {
+  const runtime = path.join(process.env.LOCALAPPDATA ?? "", "EditorLM/runtime/python-3.12.10/Scripts/python.exe");
+  if (process.platform !== "win32" || !await stat(runtime).then(() => true, () => false)) {
+    t.skip("Requires the installed Windows pilot runtime for the real queue."); return;
+  }
+  const root = await mkdtemp(path.join(tmpdir(), "editorlm-restart-"));
+  const source = "sources/דוגמה.pdf", other = "sources/other.docx";
+  const bridge = new FakeBridge(), service = new EditorLmEmbeddingService(root, bridge);
+  const worker = new ManagedToolService(root, async () => { throw new Error("No automatic agent work"); });
+  const waitForPublication = async (name: string) => {
+    for (let i = 0; i < 400; i++) {
+      const record = (await readSourceRegistry(root)).sources[name]!;
+      if (!record.activeOperations?.extraction && !record.extractionRequest) {
+        assert.equal(record.versions[record.currentVersion].domains.extraction.status, "finished", JSON.stringify(record.lastAttempt));
+        return record;
+      }
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    throw new Error("Document processing did not finish");
+  };
+  try {
+    await initializeTestProject(root);
+    const exec = promisify(execFile);
+    await exec(runtime, ["-B", "-c", `import sys
+from pathlib import Path
+from docx import Document
+sys.path.insert(0, 'test')
+from pdf_text_extraction_test import digital_pdf
+digital_pdf(Path(sys.argv[1]), overlap=True, numbered=True)
+doc = Document(); doc.add_paragraph('Other document with separate evidence.'); doc.save(sys.argv[2])`,
+      path.join(root, source), path.join(root, other)]);
+    await processExistingBasicTextSources(root);
+    // Publish different text on the first page only, then let the actual
+    // managed worker read the unchanged original through the new extractor.
+    await exec(runtime, ["-B", "-c", `import sys
+from pathlib import Path
+sys.path.insert(0, 'test')
+from pdf_text_extraction_test import ocr, PdfTextExtractor
+root = Path(sys.argv[1]); source = sys.argv[2]
+registry = ocr.read_registry(root/'.editorlm/state/source-registry.json')
+read_page = PdfTextExtractor.page
+PdfTextExtractor.page = lambda self, n: ('alpha original source publication pending an explicit restart.', None) if n == 1 else read_page(self, n)
+ocr.process_ocr(root, source, root/source, registry)`, root, source]);
+    await exec(runtime, ["-B", path.join(root, ".editorlm/tools/extract-source.py"), "--project-root", root, "--source", other]);
+    await service.projectStatus();
+    await service.embedSources((await service.quoteEmbedding([source, other])).quoteId);
+    const before = await readSourceRegistry(root);
+    const old = before.sources[source]!, original = await fileSha256(path.join(root, source));
+    const oldText = await readFile(path.join(root, old.lastProcessed.parsedTextPath), "utf8");
+    assert.match(oldText, /alpha original/);
+    const initial = await service.semanticSearch("alpha", [source]);
+    assert.ok(initial.results.some(hit => hit.excerpt.includes("alpha original")));
+    const { fingerprint } = await prepareSourceRestart(root, source);
+    await assert.rejects(worker.restartSource(other, fingerprint), /changed/);
+    await assert.rejects(prepareSourceRestart(root, "sources/templates/a.pdf"));
+    await assert.rejects(prepareSourceRestart(root, "work/a.pdf"));
+    await assert.rejects(prepareSourceRestart(root, "sources/notes.md"));
+    const embed = bridge.embed.bind(bridge);
+    bridge.embed = async (project, request) => {
+      if (request.chunks[0] === "during restart") {
+        await worker.restartSource(source, fingerprint);
+        await waitForPublication(source);
+      }
+      return embed(project, request);
+    };
+    const race = await service.semanticSearch("during restart", [source]);
+    assert.ok(race.results.length);
+    assert.ok(race.results.every(hit => hit.stale && hit.excerptWithheld && !hit.excerpt && !hit.pages && !hit.sourceLocations.length));
+    const current = await waitForPublication(source);
+    await assert.rejects(worker.extractSource(source), { code: "source_already_processed" });
+    await assert.rejects(worker.restartSource(source, fingerprint), /changed/);
+    assert.equal(current.sourceId, old.sourceId);
+    assert.equal(current.sourceSha256, original);
+    assert.equal(await fileSha256(path.join(root, source)), original);
+    assert.equal(await readFile(path.join(root, old.lastProcessed.parsedTextPath), "utf8"), oldText);
+    assert.equal(current.versions[current.currentVersion].domains.embedding.status, "pending");
+    const read = await readSourceText(root, source);
+    assert.doesNotMatch(read.text, /alpha original/);
+    assert.match(read.text, /\[1\?\]/);
+    assert.match(read.text, /\[2\] weekly guidance/);
+    assert.equal(read.readingOrderWarnings[0].pageNumber, 1);
+    const stale = await service.semanticSearch("alpha", [source]);
+    assert.ok(stale.results.length);
+    assert.ok(stale.results.every(hit => hit.stale && hit.excerptWithheld && !hit.excerpt));
+    const calls = bridge.calls.length;
+    await service.maintainSourceEmbedding(source);
+    assert.equal(bridge.calls.slice(calls).flatMap(call => call.chunks).length, 1, "only the changed page requires a new vector");
+    const refreshed = await service.semanticSearch("alpha", [source]);
+    assert.ok(refreshed.results.every(hit => !hit.stale && !hit.excerpt.includes("alpha original")));
+    assert.ok(refreshed.results.some(hit => hit.readingOrderWarnings?.[0]?.reason === "overlapping_characters"));
+    const after = await readSourceRegistry(root);
+    assert.deepEqual(after.sources[other], before.sources[other]);
+    assert.equal(after.sources[source]!.versions[current.currentVersion].domains.embedding.status, "finished");
+
+    const docx = await prepareSourceRestart(root, other);
+    await worker.restartSource(other, docx.fingerprint);
+    const updated = await waitForPublication(other);
+    assert.notEqual(updated.lastProcessed.parsedTextPath, before.sources[other]!.lastProcessed.parsedTextPath);
+    assert.equal(updated.lastProcessed.canonicalTextSha256, before.sources[other]!.lastProcessed.canonicalTextSha256);
+    assert.deepEqual((await readSourceRegistry(root)).sources[source], after.sources[source]);
+  } finally {
+    disposeSourceProcessingQueues();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("PDF vector proposals travel with eligible search results and deferred proposals stay unreviewed", async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'editorlm-vector-search-')), source = 'sources/targeted.pdf';
   const exec = promisify(execFile), bridge = new FakeBridge();
@@ -303,6 +410,9 @@ test("PDF vector proposals travel with eligible search results and deferred prop
     await exec('python', ['-B', '-c', "import sys;sys.path.insert(0,'test');from pdf_targeted_review_test import fixture;fixture(sys.argv[1],b'30 40 100 100 re S BT /F1 12 Tf 40 100 Td (alpha evidence without any mention of a graph) Tj ET')", path.join(root, 'sources')]);
     await processBasicTextSource(root, source);
     await exec('python', ['-B', path.join(root, '.editorlm/tools/extract-source.py'), '--project-root', root, '--source', source]);
+    const nativeBefore = (await readSourceRegistry(root)).sources[source]!.lastProcessed;
+    assert.equal((await managed.extractSource(source) as { status: string }).status, "reused");
+    assert.deepEqual((await readSourceRegistry(root)).sources[source]!.lastProcessed, nativeBefore);
     const completeFixtureSource = async () => {
       const record = (await readSourceRegistry(root)).sources[source]!;
       await updateSourceNavigation(root, source, await currentSourceVersion(root, source, record), {

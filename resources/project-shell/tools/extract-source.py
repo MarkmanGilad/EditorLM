@@ -7,6 +7,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import re
 import sys
 import uuid
@@ -413,17 +414,18 @@ def extract_pdf(path, metadata=None, previous_inventory=None):
         metadata["pageCount"] = len(reader.pages)
         metadata["pdfReadDiagnostics"] = read_diagnostics
     lines, entries = [], []
-    for page_number, page in enumerate(reader.pages, start=1):
-        # /Contents is optional on a physical page. Some pypdf layout readers
-        # index it unconditionally; keep the page in inventory without asking
-        # the text reader to parse a nonexistent stream. Annotations/appearance
-        # remain separate review obligations even on such a page.
-        if page.get_contents() is None:
-            continue
-        layout_text = page.extract_text(extraction_mode="layout") or ""
-        plain_text = page.extract_text() or ""
-        text = plain_text if len(clean(plain_text)) > len(clean(layout_text)) else layout_text
-        append_block(lines, entries, f"page[{page_number}]", "pdf-page", clean(text))
+    from pdf_text import PdfTextExtractor
+    with PdfTextExtractor(reader) as extractor:
+        for page_number in range(1, len(reader.pages) + 1):
+            text, method = extractor.page(page_number)
+            if not clean(text):
+                continue
+            append_block(lines, entries, f"page[{page_number}]", "pdf-page", clean(text))
+            # The direct route flattens a page to one line.
+            if method.get('warnings'):
+                method['warnings'] = [{'line': 1, 'reason': reason}
+                                      for reason in sorted({w['reason'] for w in method['warnings']})]
+            entries[-1]['pdfTextExtraction'] = method
     if metadata is not None:
         metadata['pdfInventory'] = bounded_inventory_pdf(path, previous=previous_inventory)
     if not lines:
@@ -508,6 +510,7 @@ def main():
     parser.add_argument("--project-root", default=".", help="EditorLM project root (defaults to current folder).")
     parser.add_argument("--source", required=True, help="Relative source path beneath sources/.")
     parser.add_argument("--notebook-output-limits", help="Optional JSON object of notebook text output limits.")
+    parser.add_argument("--restart-document", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     project_root = local_io_root(Path(args.project_root).resolve())
     relative_path = source_path(project_root, args.source)
@@ -525,6 +528,12 @@ def main():
     if registry['sources'].get(relative_path, {}).get('sourceSha256') != input_sha256:
         raise SystemExit('Source is not registered at this content version; wait for local registration before extraction.')
     original_record = deepcopy(registry['sources'][relative_path])
+    restart = None
+    if args.restart_document:
+        from registry_state import require_document_restart
+        if format_name == 'pdf':
+            raise SystemExit('Use the OCR-aware queue for PDF reprocessing.')
+        restart = require_document_restart(project_root, relative_path, original_record, 'extract')
     try:
         # Native re-extraction must not replace same-version corrected OCR text.
         # A valid OCR publication can be retained; the managed caller may still
@@ -539,10 +548,23 @@ def main():
                 or old_map.get('sourcePath') != relative_path or old_map.get('canonicalTextSha256') != prior['canonicalTextSha256']
                 or not valid_pdf_inventory(old_map.get('pdfInventory'), input_sha256) or file_fingerprint(original) != input_sha256):
                 raise ValueError('Retained OCR publication is unavailable; recover it through OCR without replacing approved transcription with native extraction.')
+            if os.environ.get('EDITORLM_SOURCE_OPERATION'):
+                save_state(project_root, registry, dict(at=now, operation='pdf-reuse', relativePath=relative_path, outcome='reused'))
             print(f'Current OCR transcription and decisions retained for {console_safe(relative_path)}')
             return
+        if (format_name == 'pdf' and prior.get('sourceSha256') == input_sha256
+                and prior.get('kind') == 'pdf-extracted' and prior.get('canonicalTextSha256')
+                and not (original_record.get('relocationRecovery') or {}).get('canonical')):
+            from pdf_text import SavedPdfText
+            saved = SavedPdfText(project_root, relative_path, original_record)
+            if not saved.pages or file_fingerprint(original) != input_sha256:
+                raise ValueError('Saved PDF text changed before reuse.')
+            if os.environ.get('EDITORLM_SOURCE_OPERATION'):
+                save_state(project_root, registry, dict(at=now, operation='pdf-reuse', relativePath=relative_path, outcome='reused'))
+            print(f'Current PDF text retained for {console_safe(relative_path)}')
+            return
         prior_visual_map = None
-        if format_name in ("notebook", "pptx"):
+        if not restart and format_name in ("notebook", "pptx"):
             from visual_source_contract import valid_visual_map
             previous = registry["sources"].get(relative_path, {})
             processed = previous.get("lastProcessed") or {}
@@ -674,6 +696,7 @@ def main():
         save_state(project_root, registry, {
             "at": now,
             "operation": f"{format_name}-extraction",
+            **({"documentRestart": restart} if restart else {}),
             "relativePath": relative_path,
             "outcome": "processed",
             "sourceSizeBytes": stats.st_size,

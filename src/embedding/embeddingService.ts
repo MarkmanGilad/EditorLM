@@ -1,3 +1,4 @@
+import { readingOrderWarnings } from "../shared/pdfReview.js";
 import { snapshotUnits, embeddingAllowance } from "../gateway/accountSnapshot.js";
 import { cloudStorageState, type CloudStorageState } from "../gateway/cloudStorage.js";
 import { assertProjectMigrationReady, assertSourceMigrationReady } from "../project/projectMigrationGate.js";
@@ -484,6 +485,8 @@ export class EditorLmEmbeddingService {
         excludedSources: [...excluded.values()].sort((a, b) => a.sourcePath.localeCompare(b.sourcePath)), searchedSourcePaths: [] });
       if (!eligible.length) return empty();
       const queryFingerprint = sha256(`${embeddingModel}\0${normalizedQuery}`);
+      const currentDocuments = new Map(initial.sources.filter(source => source.format !== "media"
+        && source.canonicalTextPath !== source.relativePath).map(source => [source.relativePath, source]));
       let queryVector = store.cachedQueryVector(queryFingerprint);
       if (!queryVector) {
         const savedRequest = store.queryRequest(queryFingerprint);
@@ -502,8 +505,25 @@ export class EditorLmEmbeddingService {
         if (!queryVector) throw new Error("Gateway returned no query vector.");
         await recordQueryUsage(this.projectRoot, requestId, result.usage);
         store.cacheQueryVector(queryFingerprint, queryVector);
+        // A restart may finish while the provider computes an uncached query.
+        // Recheck ownership without opening every document a second time.
+        if (currentDocuments.size) {
+          const latest = await readSourceRegistry(this.projectRoot);
+          for (const [sourcePath, document] of currentDocuments) {
+            const record = latest.sources[sourcePath], revision = document.sourceRevision;
+            if (!revision || !record || latest.unresolvedIdentities[sourcePath]
+              || record.sourceId !== revision.sourceId || record.currentVersion !== revision.versionId
+              || record.versions[record.currentVersion]?.sourceSha256 !== revision.sourceSha256
+              || (record.observedSourceSha256 && record.observedSourceSha256 !== revision.sourceSha256)) {
+              excluded.set(sourcePath, { sourcePath, reason: "not_ready" });
+            } else if (record.versions[record.currentVersion].canonicalRevision !== revision.canonicalRevision) {
+              current.delete(sourcePath);
+            }
+          }
+        }
       }
-      const survivors = eligible;
+      const survivors = eligible.filter(item => !excluded.has(item.sourcePath));
+      if (!survivors.length) return empty();
       const ranked = rankByCosine(queryVector, survivors.map((item) => ({ item, vector: item.vector })), 50);
       const suggestions = new Map(initial.sources.map(source => [source.relativePath, source.reviewSuggestions ?? []]));
       const reviewStates = new Map(initial.sources.map(source => [source.relativePath, source.reviewState]));
@@ -511,6 +531,19 @@ export class EditorLmEmbeddingService {
       // the current text of the same time ranges replaces the stale excerpt, or the excerpt is withheld.
       const currentMedia = new Map(initial.sources.filter(source => source.format === "media").map(source => [source.relativePath, source]));
       const currentExcerpt = (item: { sourcePath: string; lineStart: number; lineEnd: number; sourceLocations: string[]; text: string }, stale: boolean) => {
+        const document = currentDocuments.get(item.sourcePath);
+        if (document) {
+          // A reprocessed document can reuse the same path and line numbers
+          // for different text. Never return the old wording as a quotation.
+          if (stale) return { excerpt: "", excerptWithheld: true as const,
+            sourceLocations: [], pageStart: undefined, pageEnd: undefined, pages: undefined, pageSpans: undefined };
+          if (document.format === "pdf") {
+            const warnings = document.locations.flatMap(readingOrderWarnings)
+              .filter(w => w.lineEnd >= item.lineStart && w.lineStart <= item.lineEnd);
+            if (warnings.length) return { excerpt: item.text, readingOrderWarnings: warnings,
+              readingOrderNote: "Verify the marked lines against the original PDF before quoting." };
+          }
+        }
         const media = stale ? currentMedia.get(item.sourcePath) : undefined;
         if (!media) return { excerpt: item.text };
         const locations = [...new Set(media.locations.filter(entry => entry.parsedTextLineEnd >= item.lineStart && entry.parsedTextLineStart <= item.lineEnd)
@@ -532,8 +565,8 @@ export class EditorLmEmbeddingService {
         ...currentExcerpt(item, current.get(item.sourcePath) !== item.sourceFingerprint),
         score,
         ...(current.get(item.sourcePath) !== item.sourceFingerprint ? { stale: true as const } : {}),
-        reviewState: reviewStates.get(item.sourcePath),
-        ...(suggestions.get(item.sourcePath)?.length ? { reviewSuggestions: suggestions.get(item.sourcePath)!
+        reviewState: current.has(item.sourcePath) ? reviewStates.get(item.sourcePath) : undefined,
+        ...(current.get(item.sourcePath) === item.sourceFingerprint && suggestions.get(item.sourcePath)?.length ? { reviewSuggestions: suggestions.get(item.sourcePath)!
           .filter(proposal => item.pages?.includes(proposal.pageNumber)
             || item.sourceLocations.includes(proposal.sourceLocation)) } : {}),
       }));

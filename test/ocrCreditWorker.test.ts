@@ -10,6 +10,8 @@ import { initializeTestProject } from "./projectFixture.js";
 import { ManagedToolService, disposeSourceProcessingQueues } from "../src/tools/managedToolService.js";
 import { processBasicTextSource, processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
 import { readSourceRegistry } from "../src/sources/sourceRegistry.js";
+import { prepareSourceRestart } from "../src/sources/sourceReprocessing.js";
+import { readSourceText } from "../src/sources/sourceText.js";
 import { configureAzureOcr } from "../src/sources/azureOcrWork.js";
 import { waitForSourceProcessing } from "./sourceProcessingFixtures.js";
 
@@ -26,7 +28,7 @@ test("actual source worker prepares cloud payload, persists result before acknow
     words: [{ content: "Synthetic", confidence: 0.99, polygon: [80,100,250,100,250,160,80,160] }],
   }] } });
   const hash = createHash("sha256").update(raw).digest("hex");
-  let sends = 0, acknowledgements = 0;
+  let sends = 0, acknowledgements = 0, failRestart = false;
   const nativeFs = require("node:fs/promises") as typeof fs;
   const rename = nativeFs.rename;
   const transient = new Set(["batch-0000.job.json", "batch-0000.result.json"]);
@@ -37,6 +39,7 @@ test("actual source worker prepares cloud payload, persists result before acknow
   configureAzureOcr({
     async submit(id, data, sha, pages, media) {
       sends++;
+      if (failRestart) throw new Error("Synthetic recognition failed");
       assert.equal(pages, 1); assert.equal(media, "image/tiff");
       assert.equal(createHash("sha256").update(data).digest("hex"), sha);
       return { status: "succeeded", resultJson: raw, resultSha256: hash };
@@ -66,6 +69,28 @@ test("actual source worker prepares cloud payload, persists result before acknow
     await service.resumeSourceProcessing();
     assert.deepEqual([sends, acknowledgements], [1,1]);
     assert.equal((await readSourceRegistry(root)).sources[source]!.sourceId, finished.sourceId);
+    const { fingerprint } = await prepareSourceRestart(root, source);
+    await service.restartSource(source, fingerprint);
+    const fresh = await waitForSourceProcessing(root, source);
+    assert.equal(fresh.versions[fresh.currentVersion].domains.extraction.status, "finished", JSON.stringify(fresh.lastAttempt));
+    assert.equal(fresh.sourceId, finished.sourceId);
+    assert.equal(fresh.versions[fresh.currentVersion].canonicalRevision, finished.versions[finished.currentVersion].canonicalRevision + 1);
+    assert.notEqual(fresh.lastProcessed.ocrManifestPath, finished.lastProcessed.ocrManifestPath);
+    assert.deepEqual(await fs.readFile(path.join(root, source)), original);
+    assert.deepEqual([sends, acknowledgements], [2,2], "only the confirmed restart initiates another OCR job");
+    await service.startSourceOcr(source, "ocr");
+    await waitForSourceProcessing(root, source);
+    assert.deepEqual([sends, acknowledgements], [2,2], "an ordinary retry must reuse the fresh result");
+    const previous = (await readSourceRegistry(root)).sources[source]!;
+    failRestart = true;
+    await service.restartSource(source, (await prepareSourceRestart(root, source)).fingerprint);
+    const failed = await waitForSourceProcessing(root, source);
+    assert.equal(failed.versions[failed.currentVersion].domains.extraction.status, "failed");
+    assert.deepEqual(failed.lastProcessed, previous.lastProcessed);
+    assert.deepEqual(failed.ocrPending, previous.ocrPending);
+    assert.equal(failed.versions[failed.currentVersion].canonicalRevision, previous.versions[previous.currentVersion].canonicalRevision);
+    assert.match((await readSourceText(root, source)).text, /Synthetic cloud OCR 123456/);
+    assert.deepEqual(await fs.readFile(path.join(root, source)), original);
   } finally {
     disposeSourceProcessingQueues(); configureAzureOcr(undefined);
     await fs.rm(root, { recursive: true, force: true });

@@ -1,3 +1,4 @@
+import { readingOrderWarnings, type ReadingOrderWarning } from "../shared/pdfReview.js";
 import { ensureProjectIdentity } from "../usage/projectIdentity.js";
 import { currentDocxPageView, wordPageLimitation } from "./docxPageView.js";
 import { assertCanonicalWriterAvailable } from "./sourceRegistry.js";
@@ -72,14 +73,17 @@ function rangesFromLines(lines: Iterable<number>): Array<{ start: number; end: n
 
 function mappingLocation(projectId: string | undefined, source: string, version: SourceVersion, entry: MappingEntry, requestedLines: Iterable<number>, slideCount?: number, detail: SourceLineMetadataDetail = "full") {
   const requestedRanges = rangesFromLines(requestedLines);
+  const warnings = readingOrderWarnings(entry).filter(issue => requestedRanges.some(r => r.start <= issue.lineEnd && r.end >= issue.lineStart));
   const location = {
     requestedRanges, sourceLocation: entry.sourceLocation,
+    ...(warnings.length ? { readingOrderWarnings: warnings } : {}),
     link: linkFor(projectId, source, version, entry, requestedRanges[0]!.start, slideCount),
   };
   if (detail === "links") return location;
   return {
     ...location,
     parsedTextLineStart: entry.parsedTextLineStart, parsedTextLineEnd: entry.parsedTextLineEnd,
+    ...(entry.pdfTextExtraction ? { pdfTextExtraction: { version: entry.pdfTextExtraction.version, method: entry.pdfTextExtraction.method } } : {}),
     ...(entry.kind ? { kind: entry.kind } : {}), ...(entry.textOrigin ? { textOrigin: entry.textOrigin } : {}),
     ...(entry.verification ? { verification: entry.verification } : {}), ...(entry.reviewStatus ? { reviewStatus: entry.reviewStatus } : {}),
     ...(entry.visualReviewStatus ? { visualReviewStatus: entry.visualReviewStatus } : {}),
@@ -106,7 +110,7 @@ function lineNeedsQualification(entry: MappingEntry | undefined): boolean {
   if (entry.visualReviewStatus && !["reviewed", "not_material", "complete"].includes(entry.visualReviewStatus)) return true;
   if (["ocr-high-confidence", "ocr-reviewed-confirmed", "ocr-reviewed-corrected", "agent-vision-transcribed"].includes(entry.kind)) return false;
   if (entry.kind && /(ocr|vision)/i.test(entry.kind)) return !["agent_reviewed", "original_verified", "verified"].includes(entry.verification);
-  if (["pdf-selectable", "metadata-recorded", "text-validated", "direct-text-corrected", "cell", "text", "document", "paragraph", "inline", "xobject", "heading", "list", "blockquote", "code", "pre"].includes(entry.kind)) return false;
+  if (["pdf-selectable", "pdf-page", "metadata-recorded", "text-validated", "direct-text-corrected", "cell", "text", "document", "paragraph", "inline", "xobject", "heading", "list", "blockquote", "code", "pre"].includes(entry.kind)) return false;
   if (/^(?:pdf|docx|pptx|xlsx|csv|markdown|rtf|html|notebook)-extracted$/.test(entry.kind) || /^h[1-6]$/.test(entry.kind)) return false;
   return true;
 }
@@ -179,6 +183,7 @@ export async function readSourceText(root: string, source: string, request: Sour
   const returnedSegments = new Map<number, { column: number; length: number }>();
   let next: { line_start: number; start_column: number } | null = null;
   const qualification = sourceWideQualification(record);
+  const warnings = new Map<string, ReadingOrderWarning>();
   const resultFor = (text: string, truncated: boolean, continuation: unknown) => ({
     source, version, totalLines: lines.length, range: { start, end }, rangeClipped: request.line_end !== undefined && requestedEnd > end,
     ...(Object.keys(appliedLimits).length ? { appliedLimits } : {}),
@@ -187,6 +192,8 @@ export async function readSourceText(root: string, source: string, request: Sour
     textOrigin: record.lastProcessed?.textOrigin ?? (entries.length ? "mapped_per_location" : "original"),
     ...(record.supersededCorrection ? { supersededCorrection: record.supersededCorrection } : {}),
     ...(qualification ? { qualification: { scope: "all", message: qualification } } : {}),
+    ...(warnings.size ? { readingOrderWarnings: [...warnings.values()],
+      readingOrderNote: "Check the marked lines against the original page before quoting." } : {}),
     legend: "[line] marks canonical text; ? marks a passage requiring qualification.",
     limitation: entries.length ? "Use editorlm_get_source_line_metadata with this version and the cited line range for exact source locations." : "No conversion map; line numbers refer only to canonical text.",
     truncated, continuation,
@@ -197,12 +204,22 @@ export async function readSourceText(root: string, source: string, request: Sour
     if (returned.length >= maxLines || body.join("\n").length >= maxChars) { next = { line_start: n, start_column: offset + 1 }; break; }
     const raw = lines[n - 1]!.slice(offset);
     const entry = entries.find(e => e.parsedTextLineStart <= n && e.parsedTextLineEnd >= n);
-    const prefix = prefixFor(n, offset + 1, !qualification && lineNeedsQualification(entry));
+    const issues = entry ? readingOrderWarnings(entry).filter(w => w.lineStart <= n && n <= w.lineEnd) : [];
+    const addedWarnings: string[] = [];
+    for (const issue of issues) {
+      const key = JSON.stringify(issue);
+      if (!warnings.has(key)) { warnings.set(key, issue); addedWarnings.push(key); }
+    }
+    const prefix = prefixFor(n, offset + 1, !qualification && (issues.length > 0 || lineNeedsQualification(entry)));
     const availableChars = Math.max(0, maxChars - body.join("\n").length - (body.length ? 1 : 0) - prefix.length);
     let length = Math.min(raw.length, availableChars);
     const fits = (size: number) => responseFitsBudget(resultFor([...body, prefix + raw.slice(0, size)].join("\n"), size < raw.length, { ...request, cursor_line: n, start_column: offset + size + 1, version }));
     while (length > 0 && !fits(length)) length = Math.floor(length / 2);
-    if (raw.length && !length) { next = { line_start: n, start_column: offset + 1 }; break; }
+    if (raw.length && !length) {
+      for (const key of addedWarnings) warnings.delete(key);
+      next = { line_start: n, start_column: offset + 1 };
+      break;
+    }
     body.push(prefix + raw.slice(0, length));
     returned.push(n);
     returnedSegments.set(n, { column: offset + 1, length });

@@ -84,7 +84,7 @@ def reviewed_ocr_fixture(status='corrected', rotation=0, publish_review=True, lo
             return image
         mocks.enter_context(patch.object(ocr, 'verify_runtime', side_effect=AssertionError('Local OCR must not run')))
         renderer = mocks.enter_context(patch.object(ocr, 'save_pdf_page', side_effect=render))
-        def prepare(_root, _original, _binding, pages, _frames, _languages):
+        def prepare(_root, _original, _binding, pages, _frames, _languages, *, restart=None):
             # Cropped PDFs prepare a snapshot before Azure. Keep snapshot
             # recovery coverage separate from direct-PDF deferred tests.
             results = {}

@@ -408,6 +408,35 @@ def processor_operation(record, incoming):
     assert_source_operation(record, domain, expected)
     return domain
 
+def require_document_restart(root, source, record, processor):
+    """Only an explicitly confirmed, still-current one-document queue item."""
+    from pathlib import PurePosixPath
+    request = record.get('extractionRequest') or {}
+    current = source_revision(record)
+    previous = record.get('lastProcessed') or {}
+    if (processor_operation(record, record) != 'extraction'
+            or request.get('processor') != processor or request.get('mode') != 'ocr'
+            or not request.get('id') or request.get('id') != os.environ.get('EDITORLM_OCR_REQUEST_ID')
+            or request.get('operationId') != record['activeOperations']['extraction']['operationId']
+            or any(request.get(k) != current[k] for k in ('sourceId', 'versionId', 'sourceSha256'))
+            or not previous.get('canonicalTextSha256') or not previous.get('locationMapSha256')
+            or previous.get('sourceSha256') != current['sourceSha256']
+            or record.get('migrationHold') or record.get('relocationRecovery')):
+        raise ValueError('Reprocessing requires confirmation for this document and publication.')
+    pending = record.get('ocrPending') or {}
+    log = pending.get('correctionsPath')
+    if not log and previous.get('ocrManifestPath'):
+        log = str(PurePosixPath(previous['ocrManifestPath']).with_name('corrections.jsonl'))
+    decisions = file_fingerprint(existing_project_path(root, log)) if log else None
+    values = [source, current['sourceId'], current['versionId'], current['sourceSha256'],
+              current['canonicalRevision'], previous['canonicalTextSha256'], previous['locationMapSha256'],
+              pending.get('reviewQueuePath'), log, decisions]
+    fingerprint = hashlib.sha256(json.dumps(values, ensure_ascii=False, separators=(',', ':')).encode('utf-8')).hexdigest()
+    if request.get('restart') != fingerprint:
+        raise ValueError('The document or its review changed after confirmation. Keep the current publication.')
+    return fingerprint
+
+
 def save_registry_state(root, supplied, entry):
     root = Path(root)
     state = root / ".editorlm/state"
@@ -432,9 +461,24 @@ def save_registry_state(root, supplied, entry):
         publishes_canonical = entry.get("outcome") == "processed" or entry.get("operation") in ("ocr-canonical-publication", "pdf-inventory-publication")
         if publishes_canonical and 'expectedMapSha256' in entry and (current_record.get('lastProcessed') or {}).get('locationMapSha256') != entry['expectedMapSha256']:
             raise ValueError('Canonical map changed during processing; preserve the latest decisions and retry.')
+        restart = entry.get('documentRestart')
+        if restart:
+            processor = 'ocr' if entry.get('operation') == 'ocr-canonical-publication' else 'extract'
+            if (not publishes_canonical or operation_domain != 'extraction'
+                    or require_document_restart(root, source, current_record, processor) != restart):
+                raise ValueError('The confirmed document is no longer current.')
+            candidate = incoming.get('lastProcessed') or {}
+            if (not candidate.get('parsedTextPath') or not candidate.get('locationMapPath')
+                    or not existing_project_path(root, candidate['parsedTextPath']).read_text(encoding='utf-8').strip()):
+                raise ValueError('Reprocessing returned no usable text. The saved publication was retained.')
         # Processor-owned fields only. Identity, history, approvals, navigation
         # and other owners' data come from the current locked record.
         record = deepcopy(current_record)
+        if restart:
+            # Previous immutable files stay intact for recovery, but none of
+            # their decisions can silently approve a newly extracted page.
+            for key in ('navigation', 'coverageSubmissions', 'ocrPending'):
+                record.pop(key, None)
         for key in ('format', 'lastProcessed', 'lastAttempt', 'ocrPending'):
             if key in incoming:
                 record[key] = deepcopy(incoming[key])
@@ -508,7 +552,7 @@ def save_registry_state(root, supplied, entry):
             processed["coverage"] = extraction_coverage(existing_project_path(root, source), record, location_map if processed.get("locationMapPath") else {})
 
             if record.get('format') == 'pdf':
-                prior = current_record.get('lastProcessed') or {}
+                prior = {} if restart else current_record.get('lastProcessed') or {}
                 if entry.get('operation') == 'pdf-inventory-publication' and prior.get('canonicalTextSha256') != processed['canonicalTextSha256']:
                     raise ValueError('Canonical text changed during inventory publication')
                 if prior.get('sourceSha256') == record['sourceSha256']:
@@ -537,7 +581,7 @@ def save_registry_state(root, supplied, entry):
         # A language correction is a new canonical publication even when OCR
         # returns identical bytes. Compare locked committed evidence, so repeat
         # status writes and the final OCR commit cannot increment it twice.
-        renew_revision = bool(publishes_canonical
+        renew_revision = bool(restart) or bool(publishes_canonical
             and previous_publication.get('sourceSha256') == actual_source
             and previous_publication.get('canonicalTextSha256')
             and previous_publication.get('ocrLanguages') and next_publication.get('ocrLanguages')

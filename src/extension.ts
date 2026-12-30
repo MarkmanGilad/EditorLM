@@ -55,6 +55,7 @@ import { getEditorLmOpenFolderCommand } from "./core/editorLmProfile.js";
 import { getInterfaceLocale, setInterfaceLocale, onInterfaceLocaleChanged, interfaceLocaleKey } from "./ui/interfaceLocale.js";
 import { prepareSetupFolder, hasDesktopProjectShell, cloudDocumentsRoot, cloudProjectRoot, type SetupFolderChoice } from "./project/setupFolder.js";
 import { getPrimaryInitializationAction } from "./core/projectWorkflow.js";
+import { registerDocumentRestart } from "./ui/reprocessDocument.js";
 import { isReservedSourceMaterialPath, readProjectLayoutVersion } from "./core/projectLayout.js";
 import { acceptHostConsent, acceptUsageConsent, editorLmApplicationDataRoot, hasUsageConsent } from "./core/usageConsent.js";
 import { codexExtensionId, ensureCodexSidebar } from "./integrations/codexSidebar.js";
@@ -624,6 +625,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       provider.refresh();
     }
   }));
+  registerDocumentRestart(context, {
+    trustedRoot: getUsageWorkspaceRoot,
+    isReady: async root => await hasUsageConsent() && Boolean(await readProjectCapabilitiesOptional(root)),
+    hebrew: () => getInterfaceLocale() === "he",
+    submit: async (root, source, fingerprint) => {
+      const result = await new ManagedToolService(root, openManagedSourcePage).restartSource(source, fingerprint);
+      provider.refresh();
+      return result;
+    },
+  });
   context.subscriptions.push(vscode.commands.registerCommand("editorlm.reprocessHeldSource", async () => {
     const root = getWorkspaceRoot(); if (!root) return;
     try {

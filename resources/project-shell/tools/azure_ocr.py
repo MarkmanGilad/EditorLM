@@ -118,7 +118,26 @@ def job_root(project):
     return existing_project_path(project, relative)
 
 
-def prepare(project, original, binding, pages, frames=None, languages='eng+heb'):
+def acknowledged_batches(project, folder, previous):
+    """A user restart may supersede completed OCR, never an uncertain charge."""
+    batches = previous.get('batches')
+    if not isinstance(batches, list) or not batches:
+        return False
+    for index in range(len(batches)):
+        try:
+            name = f'batch-{index:04d}.job.json'
+            journal = existing_project_path(project, (folder/name).relative_to(project).as_posix())
+            if journal.stat().st_size > 1024 * 1024:
+                return False
+            job = json.loads(journal.read_text(encoding='utf-8'))
+            if not isinstance(job, dict) or job.get('phase') != 'acknowledged' or not job.get('resultSha256'):
+                return False
+        except (FileNotFoundError, ValueError, UnicodeError):
+            return False
+    return True
+
+
+def prepare(project, original, binding, pages, frames=None, languages='eng+heb', *, restart=None):
     """Return all validated page results, or leave an immutable request and yield."""
     root = job_root(project)
     contract = dict(binding=binding, pages=sorted(pages), signature=SIGNATURE, languageSelection=language_selection(languages))
@@ -133,6 +152,11 @@ def prepare(project, original, binding, pages, frames=None, languages='eng+heb')
             try: prior=json.loads(candidate.read_text(encoding='utf-8'))
             except (ValueError,UnicodeError): continue
             if any(prior.get(k)!=v for k,v in contract.items()): continue
+            # One new OCR generation per confirmed publication. A retry of
+            # that same generation still reuses provider IDs and receipts.
+            if (restart and prior.get('documentRestart') != restart
+                    and acknowledged_batches(project, candidate.parent, prior)):
+                break
             for index,batch in enumerate(prior.get('batches',[])):
                 stem=f'batch-{index:04d}'
                 if batch.get('index')!=index or batch.get('payload')!=stem+'.payload' or batch.get('result')!=stem+'.result.json':
@@ -155,6 +179,8 @@ def prepare(project, original, binding, pages, frames=None, languages='eng+heb')
             raise ValueError('azure_ocr_request_mismatch')
     else:
         request = dict(contract, batches=[])
+        if restart:
+            request['documentRestart'] = restart
         reader = None
         if original.suffix.lower() == '.pdf':
             from pdf_reader import read_pdf

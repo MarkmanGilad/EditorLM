@@ -503,6 +503,39 @@ class AzureOcrTests(unittest.TestCase):
             self.assertEqual(payload.read_bytes(),saved)
             with self.assertRaisesRegex(ValueError,'mismatch'): azure_ocr.prepare(root,original,binding,{1})
 
+    def test_explicit_restart_supersedes_completed_batches_once_and_recovers_unacknowledged_work(self):
+        from PIL import Image
+        for phase in ('acknowledged', 'saved', 'running', 'submitting'):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as d, patch.dict(os.environ, EDITORLM_OCR_REQUEST_ID=uid()):
+                root = Path(d)
+                source = root / 'sample.png'
+                with Image.new('RGB', (100, 100), 'white') as frame:
+                    frame.save(source)
+                    binding = dict(sourceId=uid(), versionId='v1', sourceSha256=azure_ocr.digest(source))
+                    def submit(restart=None):
+                        with self.assertRaises(azure_ocr.AzureOcrPending):
+                            azure_ocr.prepare(root, source, binding, {1}, [frame], restart=restart)
+                        return azure_ocr.job_root(root)
+                    first = submit()
+                    azure_ocr.write_json(first / 'batch-0000.result.json', result())
+                    prior = acknowledge_fixture(first)
+                    azure_ocr.write_json(first / 'batch-0000.job.json', dict(prior, phase=phase))
+                    os.environ['EDITORLM_OCR_REQUEST_ID'] = uid()
+                    second = submit('c' * 64)
+                    if phase != 'acknowledged':
+                        self.assertEqual(json.loads((second / 'batch-0000.job.json').read_bytes())['id'], prior['id'])
+                        continue
+                    self.assertFalse((second / 'batch-0000.job.json').exists())
+                    self.assertFalse((second / 'batch-0000.result.json').exists())
+                    self.assertEqual(json.loads((second / 'request.json').read_bytes())['documentRestart'], 'c' * 64)
+                    azure_ocr.write_json(second / 'batch-0000.result.json', result())
+                    current = acknowledge_fixture(second)
+                    os.utime(first / 'request.json', (1000000000, 1000000000))
+                    os.environ['EDITORLM_OCR_REQUEST_ID'] = uid()
+                    retry = submit('c' * 64)
+                    self.assertEqual(json.loads((retry / 'batch-0000.job.json').read_bytes())['id'], current['id'])
+                    self.assertEqual(json.loads((first / 'batch-0000.job.json').read_bytes())['id'], prior['id'])
+
     def test_retry_requires_a_matching_ack_before_reading_copied_or_changed_text(self):
         from PIL import Image
         with tempfile.TemporaryDirectory() as d, patch.dict(os.environ,EDITORLM_OCR_REQUEST_ID=uid()):

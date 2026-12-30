@@ -1,3 +1,4 @@
+import { restartFingerprint, restartProcessor } from "./sourceReprocessing.js";
 import { notebookOutputLimits, type NotebookOutputLimits } from "../shared/visualSourceContract.js";
 import { randomUUID } from "node:crypto";
 import { validateOcrLanguages } from "../core/languages.js";
@@ -15,12 +16,15 @@ export interface SourceProcessingRequest {
   languages: string[];
   pages?: string;
   notebookLimits?: NotebookOutputLimits;
+  restart?: string;
   operationId?: string;
 }
-export type SourceProcessingRequestInput = Pick<SourceProcessingRequest, "processor" | "mode" | "languages" | "pages" | "notebookLimits">;
-const fields = new Set(["processor", "id", "sourceId", "versionId", "sourceSha256", "requestedAt", "mode", "languages", "pages", "operationId", "notebookLimits"]);
+export type SourceProcessingRequestInput = Pick<SourceProcessingRequest, "processor" | "mode" | "languages" | "pages" | "notebookLimits" | "restart">;
+const fields = new Set(["processor", "id", "sourceId", "versionId", "sourceSha256", "requestedAt", "mode", "languages", "pages", "operationId", "notebookLimits", "restart"]);
 
 function normalize(input: SourceProcessingRequestInput): SourceProcessingRequestInput {
+  if (input.restart !== undefined && (typeof input.restart !== "string" || !/^[a-f0-9]{64}$/.test(input.restart)
+    || input.mode !== "ocr" || !["ocr", "extract"].includes(input.processor ?? ""))) throw new Error("Invalid document restart.");
   if (input.processor !== undefined && !["ocr", "extract", "pdf_inventory", "convert_doc", "convert_msg"].includes(input.processor)) throw new Error("Invalid local processor.");
   if (["extract", "pdf_inventory", "convert_doc", "convert_msg"].includes(input.processor ?? "") && (input.mode !== "ocr" || input.pages !== undefined)) throw new Error("Extraction does not accept vision selections.");
   if (input.notebookLimits !== undefined && input.processor !== "extract") throw new Error("Notebook limits require extraction.");
@@ -33,6 +37,7 @@ function normalize(input: SourceProcessingRequestInput): SourceProcessingRequest
     }
   } else if (input.pages !== undefined) throw new Error("A page selection requires agent_vision_pages mode.");
   return { processor: input.processor ?? "ocr", mode: input.mode, languages: ["extract", "pdf_inventory", "convert_doc", "convert_msg"].includes(input.processor ?? "") && Array.isArray(input.languages) && input.languages.length === 0 ? [] : validateOcrLanguages(input.languages).sort(), ...(input.pages === undefined ? {} : { pages: input.pages }),
+    ...(input.restart === undefined ? {} : { restart: input.restart }),
     ...(input.notebookLimits === undefined ? {} : { notebookLimits: notebookOutputLimits(input.notebookLimits) }) };
 }
 
@@ -53,7 +58,7 @@ export type OcrRetryRoute = Pick<SourceProcessingRequest, "mode" | "pages" | "la
 
 /** The failed attempt is history, not queued work. Keep its original page routing and language choice. */
 export function rememberFailedOcr(record: RegistryRecord, request: SourceProcessingRequest): void {
-  if ((request.processor ?? "ocr") !== "ocr" || record.lastAttempt?.outcome !== "failed"
+  if (request.restart || (request.processor ?? "ocr") !== "ocr" || record.lastAttempt?.outcome !== "failed"
     || request.sourceId !== record.sourceId || request.versionId !== record.currentVersion
     || request.sourceSha256 !== record.versions?.[record.currentVersion]?.sourceSha256) return;
   const { sourceId, versionId, sourceSha256, mode, languages, pages } = request;
@@ -104,6 +109,11 @@ export async function enqueueSourceProcessingRequest(root: string, source: strin
     const revision = sourceRevision(record);
     if (await fileSha256(await safeProjectFile(root, source)) !== revision.sourceSha256) throw Object.assign(new Error("Source changed; wait for current registration before extraction."), { code: "source_registration_pending" });
     const previous = registeredProcessingRequest(record);
+    if (normalized.restart && (previous || record.activeOperations?.extraction || record.activeOperations?.completion
+      || restartProcessor(source) !== normalized.processor || await restartFingerprint(root, source, record) !== normalized.restart))
+      throw new Error("The document or its review changed. Check it and confirm reprocessing again.");
+    if (previous?.restart && normalized.processor !== "pdf_inventory")
+      throw new Error("The document is already queued for reprocessing.");
     if (normalized.processor === "extract" && (failedOcrRoute(record) || failedOcrJournalRename(record))) {
       throw Object.assign(new Error("The failed operation was OCR preparation. Check editorlm_get_source_processing_status and use its OCR or page-review action; basic extraction can omit scanned pages."),
         { code: "source_ocr_retry_required", publicMessage: true });

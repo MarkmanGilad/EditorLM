@@ -54,6 +54,7 @@ const managedPythonAssets = [
   "email_source.py",
   "pdf_source.py",
   "pdf_reader.py",
+  "pdf_text.py",
   "pdf_inventory.py",
   "pdf_inventory_contract.py",
   "pdf-inventory-job.py",
@@ -1235,12 +1236,25 @@ test("Stage 6.4 handles Hebrew PDF names in a legacy Windows console", async () 
   }
 });
 
-test("the PDF extractor prefers the richer plain-text result when layout extraction is sparse", async () => {
-  const script = await readFile(join("resources", "project-shell", "tools", "extract-source.py"), "utf8");
-
-  assert.match(script, /layout_text = page\.extract_text\(extraction_mode="layout"\) or ""/);
-  assert.match(script, /plain_text = page\.extract_text\(\) or ""/);
-  assert.match(script, /text = plain_text if len\(clean\(plain_text\)\) > len\(clean\(layout_text\)\) else layout_text/);
+test("the shared PDF extractor retains richer Latin text and flags uncertain Hebrew without coordinates", async () => {
+  const tools = join("resources", "project-shell", "tools");
+  const { stdout } = await execFileAsync("python", ["-B", "-c", `import sys, json
+from types import SimpleNamespace
+sys.path.insert(0, sys.argv[1])
+from pdf_text import PdfTextExtractor
+class Page(dict):
+    def extract_text(self, extraction_mode='plain'):
+        return self[extraction_mode]
+reader = SimpleNamespace(pages=[
+    Page({'/Contents': True}, plain='The complete sentence', layout='sentence'),
+    Page({'/Contents': True}, plain='ליווי שבועי', layout='יעובש יוויל     extra')
+])
+with PdfTextExtractor(reader) as extractor:
+    print(json.dumps([extractor.page(1), extractor.page(2)]))`, tools]);
+  const [english, hebrew] = JSON.parse(stdout);
+  assert.equal(english[0], "The complete sentence");
+  assert.equal(hebrew[0], "ליווי שבועי");
+  assert.equal(hebrew[1].warnings[0].reason, "positions_unavailable");
 });
 
 test("Stage 6.4 reports a PDF without selectable text and does not attempt OCR", async () => {
@@ -2832,13 +2846,21 @@ test("an existing project refreshes the EditorLM-managed source extractor", asyn
     await initializeProject(root, { conversation: "English", artifact: "English" });
     const extractorPath = join(root, ".editorlm", "tools", "extract-source.py");
     await writeFile(extractorPath, "# old generated extractor\n", "utf8");
+    const sharedPath = join(root, ".editorlm", "tools", "pdf_text.py");
+    await rm(sharedPath);
+    const registryPath = join(root, ".editorlm", "state", "source-registry.json");
+    await writeFile(join(root, "sources", "existing.txt"), "Existing canonical source");
+    await processBasicTextSource(root, "sources/existing.txt");
+    const previous = await readFile(registryPath, "utf8");
     const lockHelperPath = join(root, ".editorlm", "tools", "registry_state.py");
     await writeFile(lockHelperPath, "# old lock helper\n", "utf8");
 
     await refreshManagedProjectShell(root);
 
     const extractor = await readFile(extractorPath, "utf8");
-    assert.match(extractor, /plain_text = page\.extract_text\(\) or ""/);
+    assert.match(extractor, /from pdf_text import PdfTextExtractor/);
+    assert.equal(await readFile(sharedPath, "utf8"), await readFile(join("resources", "project-shell", "tools", "pdf_text.py"), "utf8"));
+    assert.equal(await readFile(registryPath, "utf8"), previous);
     assert.doesNotMatch(extractor, /old generated extractor/);
     assert.equal(await readFile(lockHelperPath, "utf8"), await readFile(join("resources", "project-shell", "tools", "registry_state.py"), "utf8"));
   } finally {

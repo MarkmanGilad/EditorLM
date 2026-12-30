@@ -111,6 +111,10 @@ export interface SemanticSearchResult {
   pages?: number[];
   pageSpans?: PageSpan[];
   excerpt: string;
+  excerptWithheld?: true;
+  excerptFromCurrentText?: true;
+  readingOrderWarnings?: import("../shared/pdfReview.js").ReadingOrderWarning[];
+  readingOrderNote?: string;
   score: number;
   stale?: true;
 }

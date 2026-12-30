@@ -1,6 +1,26 @@
 import { createHash } from "node:crypto";
 import { validCoverage } from "./sourceCoverage.js";
 
+export interface ReadingOrderWarning {
+  pageNumber: number;
+  lineStart: number;
+  lineEnd: number;
+  reason: string;
+}
+
+/** Relative line numbers survive a change to the length of earlier pages. */
+export function readingOrderWarnings(entry: Record<string, any>): ReadingOrderWarning[] {
+  const issues = entry.pdfTextExtraction?.warnings;
+  if (!Array.isArray(issues) || !Number.isSafeInteger(entry.pageNumber)) return [];
+  return issues.flatMap(issue => {
+    if (!issue || typeof issue.reason !== "string") return [];
+    const line = Number.isSafeInteger(issue.line) && issue.line > 0
+      ? entry.parsedTextLineStart + issue.line - 1 : undefined;
+    return [{ pageNumber: entry.pageNumber, lineStart: line ?? entry.parsedTextLineStart,
+      lineEnd: line ?? entry.parsedTextLineEnd, reason: issue.reason }];
+  });
+}
+
 /** Page text includes accepted, bound transcription alternatives. Appearance descriptions have a separate role. */
 export function canonicalPdfTextPages(entries: ReadonlyArray<Record<string, any>>, processed: Record<string, any>,
   version: { sourceSha256: string; canonicalTextSha256: string | null }): Set<number> {
