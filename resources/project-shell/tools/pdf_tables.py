@@ -25,9 +25,16 @@ _MAX_SEGMENTS = 32000
 _MAX_CROSSINGS = 250000
 _RTL = re.compile(r'[\u0590-\u08ff\ufb1d-\ufeff]')
 _NUMBER = re.compile(r'^[\s(]*[+\-−]?\s*[$€₪£]?\s*\d')
+_SCALE = r'(?:אלף|אלפים|אלפי|מיליון|מיליונים|מיליוני|מיליארד|מיליארדים|מיליארדי|thousands?|millions?|billions?)'
+_CURRENCY = r'(?:ש(?:["״]|\x27\x27)ח|שקלים|USD|EUR|NIS|ILS|[₪$€£])'
+# A scale is part of a currency unit. Preserve the exact printed words and
+# the currency together, including a Hebrew ב prefix outside the unit.
 _UNIT = re.compile(
-    r'[%‰₪$€£]|(?<![^\W\d_])(?:ש(?:["״]|\x27\x27)ח|ק["״]ג|ק["״]מ|ס["״]מ|מ["״]ר|מ["״]מ|מ["״]ג|'
-    r'אחוזים|אלף|אלפים|מיליון|מיליונים|שקלים|שעות|ימים|kg|mg|mm|km|cm|ml|kWh|USD|EUR|NIS|ILS|°[CF])(?!\w)', re.I)
+    r'[%‰₪$€£]|(?:(?<![^\W\d_])|(?<=\bב))(?:' + _SCALE + r'(?:\s+' + _CURRENCY + r')?|'
+    + _CURRENCY + r'|ק["״]ג|ק["״]מ|ס["״]מ|מ["״]ר|מ["״]מ|מ["״]ג|'
+    r'אחוזים|שעות|ימים|kg|mg|mm|km|cm|ml|kWh|°[CF])(?!\w)', re.I)
+_SCALE_PREFIX = re.compile(_SCALE + r'(?=\s|$)', re.I)
+_MULTIPLE_NUMBERS = re.compile(r'(?:[+\-−]?\d[\d,.]*%?\s+){2,}[+\-−]?\d[\d,.]*%?')
 
 
 # A single cell may print both an absolute amount and a percentage on
@@ -209,20 +216,50 @@ def _inside(glyph):
     return glyph.center, -glyph.baseline - .25 * glyph.height
 
 
-def _unit(cells):
-    """Preserve the printed form, equating only known aliases. A number
-    without an explicit unit must not acquire one from a different column."""
+def _heading_text(text):
+    """Keep a complete unit label with the Hebrew heading it qualifies.
+
+    Office can put a Latin parenthesis or currency symbol at the right
+    edge of an RTL cell. Correct only a standalone unit token before an
+    all-Hebrew label. A plain currency also needs a trailing scale.
+    """
+    prefix, space, label = text.partition(' ')
+    if not space or not label or not all(ch == ' ' or '\u05b0' <= ch <= '\u05f4' for ch in label):
+        return text
+    if prefix in {'₪', '$', '€', '£'}:
+        if not re.fullmatch('ב?' + _SCALE, label.rsplit(' ', 1)[-1]):
+            return text
+    elif not (prefix.startswith('(') and prefix.endswith(')') and _UNIT.fullmatch(prefix[1:-1])):
+        return text
+    return label + ' ' + prefix
+
+
+def _unit(cells, *, heading=False, row_label=False):
+    """Return printed units, keeping qualifiers separate from observations."""
     aliases = {'אחוזים': '%', 'שקלים': '₪', 'ש"ח': '₪', 'ש״ח': '₪', "ש''ח": '₪', 'ils': '₪',
                'nis': '₪', 'eur': '€', 'ק"ג': 'kg', 'ק״ג': 'kg'}
     units = {}
     for cell in cells:
         for match in _UNIT.finditer(cell.text):
             literal = match.group()
-            # Amounts can be repeated in words in parentheses. Only a
-            # scale immediately after a number qualifies that number.
-            if (literal in {'אלף', 'אלפים', 'מיליון', 'מיליונים'} and _NUMBER.match(cell.text)
-                    and not cell.text[:match.start()].rstrip()[-1:].isdigit()):
-                continue
+            before = cell.text[:match.start()].rstrip()
+            if heading or row_label:
+                after = cell.text[match.end():].lstrip()
+                # A threshold in a heading ("over 5%", "up to 8 kg") has
+                # its own number. It does not describe numbers in the body.
+                if before[-1:].isdigit() or after[:1].isdigit():
+                    continue
+                # A row label can include explanatory prose. Accept only
+                # explicit unit annotations there, e.g. "Distance (km)".
+                if row_label and (before[-1:], after) not in {('(', ')'), ('[', ']')}:
+                    continue
+            # A check amount can repeat the number in words in parentheses.
+            # Only a scale immediately following a digit scales that amount.
+            scale = _SCALE_PREFIX.match(literal)
+            if scale and _NUMBER.match(cell.text) and not before[-1:].isdigit():
+                literal = literal[scale.end():].lstrip()
+                if not literal:
+                    continue
             key = literal.casefold()
             units.setdefault(aliases.get(key, key), literal)
     return units
@@ -267,6 +304,13 @@ def _headers(cells):
             following = by_row.get(depth, [])
             if following and all(_UNIT.fullmatch(c.text.strip('()[] ')) for c in following):
                 depth += 1
+            elif (len(following) > 1 and len({c.text for c in following}) == 1
+                  and any(ch.isalpha() for ch in following[0].text)
+                  and any(_MULTIPLE_NUMBERS.search(c.text) for c in by_row.get(depth+1, []))):
+                # A repeated subheading above a stack of unseparated numbers
+                # cannot be reported as a separate observation in each column.
+                for cell in following:
+                    cell.reason = cell.reason or 'table_row_uncertain'
             break
     return depth
 
@@ -274,20 +318,28 @@ def _headers(cells):
 _UNIT_COLUMN = {'unit', 'units', 'unit of measure', 'יחידה', 'יחידות', 'יחידת מידה', 'יחידות מידה'}
 
 
-def _labels(cells, width, depth, unit_cols):
-    """A stub is a populated outer text column beside measured values."""
-    data = [cell for cell in cells if cell.row >= depth and cell.text]
-    if not any(_NUMBER.match(cell.text) for cell in data):
+def _labels(cells, width, depth, unit_cols, rtl):
+    """Use only the leading field of a labelled, measured row as its stub.
+
+    A trailing explanation can be the only text column in a table of codes.
+    It must not reverse the table or lend its percentages to those codes.
+    """
+    leading = width-1 if rtl else 0
+    if not depth or leading in unit_cols:
         return None
-    candidates = []
-    for c in (0, width-1):
-        if c in unit_cols:
-            continue
-        stripe = [cell for cell in data if cell.col == c and cell.right == c+1]
-        if stripe and all(not _NUMBER.match(cell.text) and any(ch.isalpha() for ch in cell.text)
-                          and not _UNIT.fullmatch(cell.text) for cell in stripe):
-            candidates.append(c)
-    return candidates[0] if len(candidates) == 1 else None
+    data = [c for c in cells if c.row >= depth and c.text]
+    if not any(_NUMBER.match(c.text) for c in data if c.col != leading and c.col not in unit_cols):
+        return None
+    stripe = [c for c in data if c.col == leading and c.right == leading+1]
+    if not stripe:
+        return None
+    for cell in stripe:
+        # A numbered criterion can start with "1. " followed by words.
+        if _NUMBER.match(cell.text) and not re.match(r'^\d+[.)]\s+[^\W\d_]', cell.text):
+            return None
+        if not any(ch.isalpha() for ch in cell.text) or _UNIT.fullmatch(cell.text):
+            return None
+    return leading
 
 
 def _changed_header(cells, depth, stub, units):
@@ -343,7 +395,7 @@ def _associations(cells, slots, width, depth, stub, unit_cols):
         path = headings[cell.col]
         row_label = slots[cell.row, stub] if stub is not None else None
         if not cell.reason:
-            if re.search(r'(?:[+\-−]?\d[\d,.]*%?\s+){2,}[+\-−]?\d[\d,.]*%?', cell.text):
+            if _MULTIPLE_NUMBERS.search(cell.text):
                 cell.reason = 'table_row_uncertain'
             elif (not path or cell.right != cell.col+1 or any(not p.text or p.reason for p in path)
                     or path[-1].right != path[-1].col+1 or frequency[labels[cell.col]] != 1
@@ -352,11 +404,9 @@ def _associations(cells, slots, width, depth, stub, unit_cols):
             elif cell.bottom > cell.row+1 or (row_label and (
                     not row_label.text or row_label.reason or row_label.row < depth or row_label.right-row_label.col != 1)):
                 cell.reason = 'table_row_uncertain'
-        sources = [cell, *reversed(path)]
-        if row_label:
-            sources.append(row_label)
         measurement = None
-        if unit_cols and _NUMBER.match(cell.text) and not cell.reason:
+        numeric = _NUMBER.match(cell.text)
+        if unit_cols and numeric and not cell.reason:
             if len(unit_cols) != 1:
                 cell.reason = 'table_unit_uncertain'
             else:
@@ -367,12 +417,18 @@ def _associations(cells, slots, width, depth, stub, unit_cols):
                         or any(c.reason for c in headings[unit_col])
                         or not _UNIT.fullmatch(measurement.text.strip('()[] '))):
                     cell.reason = 'table_unit_uncertain'
-                else:
-                    sources.append(measurement)
-        units = _unit(sources) if _NUMBER.match(cell.text) else {}
+        attributes = {}
+        units = {}
+        if numeric and not cell.reason:
+            attributes = _unit(reversed(path), heading=True)
+            if row_label:
+                attributes.update(_unit([row_label], row_label=True))
+            if measurement:
+                attributes.update(_unit([measurement]))
+            units = {**attributes, **_unit([cell])}
         parts = None
-        if len(units) > 1 and not cell.reason:
-            if not measurement and not _unit(sources[1:]):
+        if len(units) > 1:
+            if not attributes:
                 parts = _parts(cell.text, units)
             if not parts:
                 cell.reason = 'table_unit_uncertain'
@@ -432,11 +488,14 @@ def _read_grid(xs, ys, slots, glyphs, decode, bands, turn):
             only.reason = only.reason or 'table_row_uncertain'
     unit_cols = {c.col for c in cells if c.row < depth and c.right == c.col+1
                  and c.text.strip().casefold() in _UNIT_COLUMN}
-    stub = _labels(cells, width, depth, unit_cols)
-    # Physical column indexes stay stable even if a numeric row contains no
-    # Hebrew. Use the stub when present and otherwise use the heading script.
-    rtl = (stub == width-1 if stub is not None else
-           any(_RTL.search(c.text) for c in cells if c.row < (depth or 1)))
+    # Determine direction from the header band independently of which cells
+    # contain prose. A page of codes can have all numbers on its leading edge.
+    rtl = any(_RTL.search(c.text) for c in cells if c.row < (depth or 1))
+    stub = _labels(cells, width, depth, unit_cols, rtl)
+    if rtl:
+        for cell in cells:
+            if not cell.reason and (cell.row < depth or cell.col == stub):
+                cell.text = _heading_text(cell.text)
     cells.sort(key=lambda c: (c.row, -c.col if rtl else c.col))
     entries = []
     for cell, info in zip(cells, _associations(cells, slots, width, depth, stub, unit_cols)):

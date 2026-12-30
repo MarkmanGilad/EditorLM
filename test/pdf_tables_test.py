@@ -195,6 +195,86 @@ class PdfTableTest(unittest.TestCase):
                 self.assertIn('20', text)
                 self.assertIn('table_header_changed', {w['reason'] for w in method['warnings']})
 
+    def _grid(self, rows):
+        """Physical left-to-right cells, including a second page with separate glyphs."""
+        def paint(commands, draw, separate):
+            width = len(rows[0])
+            for c in range(width + 1):
+                x = 40 + 170*c
+                commands.append(f'{x} {710-45*len(rows)} m {x} 710 l S')
+            for r in range(len(rows)+1):
+                y = 710-45*r
+                commands.append(f'40 {y} m {40+170*width} {y} l S')
+            for r, row in enumerate(rows):
+                for c, word in enumerate(row):
+                    draw(word, 57+170*c, 685-45*r)
+        digital_pdf(self.path, paint=paint)
+        with PdfTextExtractor(read_pdf(self.path)[0]) as reader:
+            for n in (1, 2):
+                text, meta = reader.page(n)
+                yield meta, values(text.splitlines(), meta)
+
+    def test_trailing_notes_cannot_turn_identifier_codes_into_percentages(self):
+        # A Hebrew code is on the right, its explanation on the left. An
+        # English table with the same two columns has the opposite order.
+        for rows, direction, header in (
+                ([('הסבר'[::-1], 'תאור'[::-1], 'קוד'[::-1]),
+                  ('5% ' + 'הנחה'[::-1], 'דוח'[::-1], '216'),
+                  ('10% ' + 'הנחה'[::-1], 'מס'[::-1], '217')], 'rtl', 'קוד'),
+                ([('code', 'notes'), ('216', 'discount 5%'), ('217', 'limit 8 kg')], 'ltr', 'code')):
+            for meta, found in self._grid(rows):
+                self.assertEqual(meta['tables'][0]['direction'], direction)
+                codes = [v for v in found if v[1] == [header]]
+                self.assertEqual(codes, [('216', [header], None, None), ('217', [header], None, None)])
+
+    def test_thresholds_in_label_or_heading_are_not_units_of_the_result(self):
+        rows = [('group', 'count at 5%', 'mass (kg)'),
+                ('over 80%', '41', '26'), ('up to 20 kg', '52', '32')]
+        for _, found in self._grid(rows):
+            self.assertEqual(found, [('41', ['count at 5%'], 'over 80%', None),
+                                     ('26', ['mass (kg)'], 'over 80%', 'kg'),
+                                     ('52', ['count at 5%'], 'up to 20 kg', None),
+                                     ('32', ['mass (kg)'], 'up to 20 kg', 'kg')])
+
+    def test_explicit_row_unit_and_scaled_currencies_keep_the_printed_scale(self):
+        rows = [('metric', 'north', 'south'),
+                ('weight (kg)', '12', '13'), ('cost (million usd)', '21', '22')]
+        for _, found in self._grid(rows):
+            self.assertEqual([v[3] for v in found], ['kg', 'kg', 'million usd', 'million usd'])
+        for label, unit in [('מחזור במיליוני ₪', 'מיליוני ₪'), ('רווח (אלפי ש"ח)', 'אלפי ש"ח'),
+                            ('הכנסות במיליארדי שקלים', 'מיליארדי שקלים'), ('באלפים', 'אלפים')]:
+            cell = pdf_tables._Cell(0, 0, 1, 1)
+            cell.text = label
+            self.assertEqual(list(pdf_tables._unit([cell], heading=True).values()), [unit])
+
+    def test_rtl_heading_with_detached_measurement_keeps_the_original_tokens(self):
+        for source, expected in [('₪ יתרה באלפי', 'יתרה באלפי ₪'),
+                                 ('₪ מחיר במיליוני', 'מחיר במיליוני ₪'),
+                                 ('(kg) משקל', 'משקל (kg)'),
+                                 ('₪ מחיר', '₪ מחיר'), ('(5%) סף', '(5%) סף'),
+                                 ('(kg) מדד 8', '(kg) מדד 8'), ('(abc) סף', '(abc) סף')]:
+            self.assertEqual(pdf_tables._heading_text(source), expected)
+            self.assertEqual(pdf_tables._heading_text(expected), expected)
+        rows = [('משקל'[::-1] + ' (kg)', 'קבוצה'[::-1]), ('32', 'קטנה'[::-1]), ('23', 'גדולה'[::-1])]
+        for _, found in self._grid(rows):
+            self.assertEqual([v[1] for v in found if v[0].isdigit()], [['משקל (kg)'], ['משקל (kg)']])
+
+    def test_numbered_rtl_labels_take_precedence_over_trailing_comment_fields(self):
+        rows = [('הערות'[::-1], 'משקל'[::-1], 'מדד'[::-1]),
+                ('הסבר'[::-1], '5%', 'מבוא'[::-1] + ' .1'),
+                ('הרחבה'[::-1], '15%', 'סיכום'[::-1] + ' .2')]
+        for meta, found in self._grid(rows):
+            self.assertEqual(meta['tables'][0]['direction'], 'rtl')
+            weights = [v for v in found if v[1] == ['משקל']]
+            self.assertEqual([(v[0], v[2], v[3]) for v in weights],
+                             [('5%', '1. מבוא', '%'), ('15%', '2. סיכום', '%')])
+
+    def test_repeated_subheadings_above_unsplit_number_columns_are_not_data(self):
+        rows = [('june', 'july'), ('total', 'total'), ('3.1 16.8 5.0', '2.7 9.9 5.2')]
+        for meta, found in self._grid(rows):
+            self.assertEqual(found, [])
+            self.assertIn('table_row_uncertain', {w['reason'] for w in meta['warnings']})
+
     def test_spelled_out_check_amount_preserves_one_currency(self):
         cell = pdf_tables._Cell(0, 0, 1, 1)
         cell.text = "3,500,000 (שלושה מיליון חמש מאות אלף ש''ח) ₪"
