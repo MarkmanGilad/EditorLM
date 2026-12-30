@@ -7,6 +7,7 @@ export interface ViewerSnapshot {
   uri: vscode.Uri;
   root: string;
   source: string;
+  annotationToken: string;
   canonical: Awaited<ReturnType<typeof inspectCanonicalTextReadiness>>;
   // Colors are #rrggbb. Only concise tag labels are exposed, never private notes.
   highlights: { id: string; start: number; end: number; quote: string; color: string; label?: string }[];
@@ -38,6 +39,6 @@ export interface ViewerHooks {
 
 export interface TagViewers extends vscode.Disposable {
   refresh(uri?: vscode.Uri): void;
-  reveal(uri: vscode.Uri, id: string): Promise<boolean>;
+  reveal(uri: vscode.Uri, id: string, accepts: (snapshot: ViewerSnapshot) => boolean): Promise<boolean>;
   tagActive(): Promise<boolean>;
 }

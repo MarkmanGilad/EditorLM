@@ -1,7 +1,9 @@
 import * as vscode from "vscode";
 import { visibleTranscriptPath } from "../transcription/visibleTranscript.js";
 import { TagFiles, type TagDocument } from "./files.js";
-import { checkedTarget, documentFor, markdown, TagError, type Anchor } from "./model.js";
+import { sameContent } from "./anchors.js";
+import { tagToken } from "./store.js";
+import { checkedTarget, documentFor, markdown, pathKey, TagError, type Anchor } from "./model.js";
 import { slideNumber, tr } from "./presentation.js";
 import { verifyTags, type VerifiedTags } from "./review.js";
 import type { TagEditorState } from "./editorState.js";
@@ -41,7 +43,7 @@ export class TagNavigation {
     const saved = documentFor(data, doc.identity);
     const view = await verifyTags(this.root, { files, data, editor: true, ids: new Set(saved ? [saved.id] : []), dirty });
     this.guard();
-    return { root: this.root, source, uri, canonical: doc.canonical,
+    return { root: this.root, source, uri, annotationToken: view.data.token, canonical: doc.canonical,
       highlights: this.text.highlights ? viewerHighlights(doc, view) : [] };
   }
 
@@ -94,17 +96,31 @@ export class TagNavigation {
     const a = view.active.get(id), doc = passage && view.loaded.get(passage.documentId);
     if (!passage || !a || !doc || dirty(doc.physical)) throw new TagError("changed");
     this.guard();
+    let shown = false, requested: vscode.Uri | undefined;
     if (original) {
       try {
         if (await this.displayOriginal(doc, a)) { this.last = id; return; }
       } catch { /* safe text fallback */ }
     } else if (!forceText && this.text.highlights && /\.(?:pdf|docx)$/i.test(doc.identity.path)) {
+      // Existing panels can predate the click, including a reassignment under
+      // the same passage ID. The viewer must be showing the verified revision.
+      requested = vscode.Uri.file(doc.physical);
       try {
-        if (await this.viewers().reveal(vscode.Uri.file(doc.physical), id)) { this.last = id; return; }
+        shown = await this.viewers().reveal(requested, id, snapshot =>
+          snapshot.annotationToken === view.data.token && pathKey(snapshot.source) === pathKey(doc.identity.path)
+          && sameContent(a, { version: snapshot.canonical.version, mapHash: snapshot.canonical.record.lastProcessed?.locationMapSha256 }));
       } catch { /* safe text fallback */ }
     }
-    await view.files.validate();
     this.guard();
+    try {
+      await view.files.validate();
+      this.guard();
+      if (dirty(doc.physical) || tagToken(this.root) !== view.data.token) throw new TagError("changed");
+    } catch (error) {
+      if (requested) this.viewers().refresh(requested);
+      throw error;
+    }
+    if (shown) { this.last = id; return; }
     if (original || !forceText && /\.(pdf|docx)$/i.test(doc.identity.path)) {
       void vscode.window.showInformationMessage(tr("לא ניתן לזהות בבטחה את המילים במציג. הקטע מסומן בטקסט המעובד.",
         "An exact viewer match is unavailable. The passage is shown in the processed text."));

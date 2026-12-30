@@ -15,7 +15,7 @@ function setup() {
   const uri = { path: "/sources/מסמך.pdf", scheme: "file" } as ReadingPort["uri"];
   const sha = "f".repeat(64);
   let snapshot = {
-    uri, root: "private", source: "sources/מסמך.pdf",
+    uri, root: "private", source: "sources/מסמך.pdf", annotationToken: "before",
     canonical: { text: "one test\ntwo test\n", lines: ["one test", "two test"], version: {
       sourceId: "source-a", versionId: "v4", canonicalRevision: 3, canonicalTextSha256: "e".repeat(64), sourceSha256: sha },
       record: { lastProcessed: { locationMapSha256: "a".repeat(64) } },
@@ -33,7 +33,7 @@ function setup() {
   const called = { closed: 0, error: 0, snapshots: 0, opened: [] as number[], tags: [] as ViewerSelection[], details: [] as string[], disposed: 0 };
   const disposable = () => ({ dispose() { called.disposed++; } });
   const port = {
-    uri, visible: true, active: true, reveal() { port.visible = true; visible(); },
+    uri, visible: true, active: true, hide() { port.visible = false; visible(); }, reveal() { port.visible = true; visible(); },
     send(m: object) { sent.push(m); return Promise.resolve(true); },
     onMessage(fn: typeof listener) { listener = fn; return disposable(); },
     onVisible(fn: () => void) { visible = fn; return disposable(); },
@@ -61,8 +61,8 @@ function setup() {
     await post("bound", { sha256: sha });
     await page(1);
   }
-  const nav = (finish: (ok: boolean) => void) => {
-    destination = { id: "same", serial: 41, finish };
+  const nav = (finish: (ok: boolean) => void, accepts?: Destination["accepts"]) => {
+    destination = { id: "same", serial: 41, finish, accepts };
     session.navigate();
   };
   return { sent, session, hooks, post, page, port, tag, open, called, trust, snapshot, nav, sha, close,
@@ -189,6 +189,66 @@ test("an open picker belongs only to its original source generation and page ren
     done.resolve();
     await setImmediate();
     assert.equal(v.called.error, 0);
+  }
+});
+
+test("hiding a viewer during lookup or binding never strands its next visible frame", async t => {
+  const v = setup(), pending = deferred<ViewerSnapshot>();
+  t.after(() => v.session.dispose());
+  let loads = 0;
+  v.hooks.snapshot = async () => ++loads === 1 ? pending.promise : v.snapshot;
+  await v.post("ready", { gen: 23 });
+  v.port.hide();
+  pending.resolve(v.snapshot);
+  await setImmediate();
+  assert.equal(v.sent.some(m => m.action === "begin"), false);
+  v.port.reveal();
+  await setImmediate();
+  const first = v.sent.at(-1);
+  assert.equal(first.action, "begin");
+  assert.ok(first.gen > 23);
+  v.port.hide();
+  await v.post("bound", { sha256: v.sha, gen: first.gen });
+  v.port.reveal();
+  await setImmediate();
+  assert.equal(v.sent.at(-1).action, "begin");
+  assert.ok(v.sent.at(-1).gen > first.gen);
+  await v.post("bound", { sha256: v.sha });
+  await v.page(1);
+  await v.tag();
+  assert.equal(loads, 3);
+  assert.equal(v.called.tags.length, 1);
+  v.session.dispose();
+  assert.equal(v.sent.at(-1).action, "clear");
+});
+
+test("a late ready from a replaced iframe cannot revive its selection", async t => {
+  const v = setup();
+  t.after(() => v.session.dispose());
+  await v.open();
+  v.newFrame();
+  await v.open();
+  const count = v.sent.length;
+  await v.post("ready", { instance: "instance-one" });
+  assert.equal(v.sent.length, count);
+  await v.tag();
+  assert.equal(v.called.tags.length, 1);
+});
+
+test("a reused passage ID cannot navigate to an earlier revision, and a stale retry fails closed", async t => {
+  for (const updated of [true, false]) {
+    const v = setup(), answers: boolean[] = [];
+    t.after(() => v.session.dispose());
+    await v.open();
+    if (updated) v.replace({ ...v.snapshot, annotationToken: "current", highlights: [v.snapshot.highlights[0]!] });
+    v.nav(ok => answers.push(ok), s => s.annotationToken === "current");
+    assert.equal(v.sent.some(p => p.action === "go"), false);
+    await setImmediate();
+    await v.post("bound", { sha256: v.sha });
+    await setImmediate();
+    assert.equal(v.called.snapshots, 2);
+    assert.deepEqual(v.sent.filter(p => p.action === "go").map(p => p.page), updated ? [2] : []);
+    assert.deepEqual(answers, updated ? [] : [false]);
   }
 });
 

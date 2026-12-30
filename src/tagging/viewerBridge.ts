@@ -68,7 +68,7 @@ export function registerTagViewers(context: vscode.ExtensionContext, hooks: View
       const reader = [...readers].find(r => r.port.active);
       return reader ? reader.tagActive() : false;
     },
-    async reveal(uri, id) {
+    async reveal(uri, id, accepts) {
       target?.finish(false);
       const pdf = /\.pdf$/i.test(uri.path);
       if (!trusted() || !id || !["vscode-remote", "file"].includes(uri.scheme)
@@ -82,7 +82,7 @@ export function registerTagViewers(context: vscode.ExtensionContext, hooks: View
       const reader = matches.find(s => s.port.active) ?? matches.find(s => s.port.visible) ?? matches[0];
       return new Promise<boolean>(resolve => {
         let timer: NodeJS.Timeout;
-        const request = target = { id, key: file, serial: requestId, session: reader,
+        const request = target = { id, key: file, serial: requestId, session: reader, accepts,
           finish(ok: boolean) {
             if (target !== request) return;
             target = undefined;
