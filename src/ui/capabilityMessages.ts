@@ -1,4 +1,4 @@
-import { agentHosts, agentHostIds, isAgentHost } from "../core/agentHosts.js";
+import { agentHosts, agentHostIds, copilotAgentHost, isAgentHost } from "../core/agentHosts.js";
 import type { AgentHost } from "../capabilities/projectState.js";
 import type { CapabilitySetupSelection } from "../capabilities/manager.js";
 import { capabilityLabel, type CapabilityRelease } from "../capabilities/contracts.js";
@@ -121,6 +121,19 @@ export function hostConsentText(hosts: AgentHost[], locale: string): string {
   return hosts.map(host => consent[agentHosts[host].account]).join("\n\n");
 }
 
+export function assistantProgressText(step: string, percent: number | undefined, he: boolean): string {
+  if (step === "audio") return he ? "התקנת רכיב הקול" : "Preparing audio support";
+  if (step === "waiting") return he ? "ממתינים" : "Waiting";
+  if (step === "connecting") return he ? "מתחברים" : "Connecting";
+  if (step === "retrying") return he ? "מנסים שוב" : "Retrying";
+  if (step === "verifying") return he ? "בודקים" : "Verifying";
+  const text = step === "downloading" ? (he ? "מורידים" : "Downloading") :
+    step === "retry-download" ? (he ? "מורידים שוב" : "Retrying download") :
+    step === "extracting" ? (he ? "מחלצים" : "Extracting") : undefined;
+  if (!text) return he ? "מתקינים" : "Installing";
+  return percent !== undefined && Number.isInteger(percent) && percent >= 0 && percent <= 100 ? `${text} ${percent}%` : text;
+}
+
 /** Keep consent visible; exact versions and byte counts are optional detail. */
 export function setupConfirmationText(plan: { releases: CapabilityRelease[]; totalBytes: number }, project: string, hosts: AgentHost[], locale: string, setup?: CapabilitySetupSelection, catalog: CapabilityRelease[] = []): { summary: string; details: string } {
   const he = locale === "he";
@@ -140,8 +153,15 @@ export function setupConfirmationText(plan: { releases: CapabilityRelease[]; tot
   const changes = setup?.replace ? `\n\n${he ? "יופסק השימוש בפרויקט:" : "Turn off in this project:"}\n${removedTitles.length ? removedTitles.map(title => `• ${title}`).join("\n") : he ? "אין רכיבים לביטול" : "None"}\n\n${he ? "שפת השיחה" : "Chat language"}: ${languageName(setup.settings.conversation)}\n${he ? "שפת המסמכים" : "Document language"}: ${languageName(setup.settings.artifact)}\n${he ? "שפות זיהוי מסמכים סרוקים" : "Scan recognition languages"}: ${ocrNames.join(", ")}\n${he ? "המסמכים והסוכנים המותקנים במחשב לא יימחקו. קבצי רכיבים שהושבתו נשמרים לשימוש חוזר." : "Documents and installed assistant extensions will not be deleted. Disabled component files are kept for reuse."}` : "";
   const size = plan.totalBytes === 0 ? (he ? "אין הורדה של קבצי חבילות" : "No package files to download")
     : `${(plan.totalBytes / 1_000_000).toLocaleString(he ? "he-IL" : "en-US", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB`;
+  const selected = process.env.EDITORLM_DESKTOP_SELECTED_AGENTS;
+  const addingAssistant = process.env.EDITORLM_DESKTOP_SESSION_FILE && selected &&
+    (setup?.hosts ?? hosts).some(host => host !== copilotAgentHost && !selected.split(",").includes(agentHosts[host].extensionId.toLowerCase()));
+  const download = addingAssistant && plan.totalBytes === 0
+    ? (he ? "ייתכן שתידרש הורדה של מאות מגה־בייט לתוספי הסוכנים שבחרת." : "The selected assistants may need a download of several hundred MB.")
+    : `${he ? "קבצי החבילות" : "Package download"}: ${size}\n${he ? "הורדת סוכן, אם נדרשת, עשויה להיות גדולה יותר." : "An assistant download, if needed, may use additional data."}`;
   return {
-    summary: `${setup?.partialSettingsSha256 ? (he ? "השלמת ההגדרה החלקית בתיקייה הקיימת. ההגדרות הקודמות נשמרות ברישום הפעולה והקבצים הקיימים נשמרים.\n\n" : "Complete partial setup in the existing folder. Previous settings are retained in the operation record and existing files are preserved.\n\n") : ""}${settingsSummary}${titles.map(title => `• ${title}`).join("\n")}${changes}\n\n${he ? "תיקיית הפרויקט" : "Project folder"}: \u2066${project}\u2069\n${he ? "קבצי החבילות" : "Package download"}: ${size}\n${he ? "הורדת סוכן, אם נדרשת, עשויה להיות גדולה יותר." : "An assistant download, if needed, may use additional data."}${hosts.length ? `\n\n${hostConsentText(hosts, locale)}` : ""}`,
-    details: plan.releases.map(release => `${release.id} · ${release.version}`).join("\n") + `\n${plan.totalBytes.toLocaleString(he ? "he-IL" : "en-US")} ${he ? "בתים" : "bytes"}`,
+    summary: `${setup?.partialSettingsSha256 ? (he ? "השלמת ההגדרה החלקית בתיקייה הקיימת. ההגדרות הקודמות נשמרות ברישום הפעולה והקבצים הקיימים נשמרים.\n\n" : "Complete partial setup in the existing folder. Previous settings are retained in the operation record and existing files are preserved.\n\n") : ""}${settingsSummary}${titles.map(title => `• ${title}`).join("\n")}${changes}\n\n${he ? "תיקיית הפרויקט" : "Project folder"}: \u2066${project}\u2069\n${download}${hosts.length ? `\n\n${hostConsentText(hosts, locale)}` : ""}`,
+    details: plan.releases.map(release => `${release.id} · ${release.version}`).join("\n") +
+      `\n${addingAssistant ? (he ? "קבצי החבילות בלבד · " : "Package files only · ") : ""}${plan.totalBytes.toLocaleString(he ? "he-IL" : "en-US")} ${he ? "בתים" : "bytes"}`,
   };
 }

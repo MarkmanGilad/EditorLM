@@ -61,8 +61,16 @@ function sameFiles(a,b) {
 const coreAdaptations = {
   'desktop-ocr.json':['schemaVersion','deploymentId'],
   'desktop-service.json':['accountDeployment'],
-  'out/src/extension.js':['editorlm.openSlideAt','editorlm.openSlideEvidenceLink','editorlm.openPdfAtPage','editorlm.openPdfEvidenceLink','componentRestart','show-desktop-update'],
-  'out/src/gateway/desktopSession.js':['componentReady','componentRestart'],
+  // The active bundle and the individual modules can be stale independently.
+  'out/src/extension.js':['editorlm.openSlideAt','editorlm.openSlideEvidenceLink','editorlm.openPdfAtPage','editorlm.openPdfEvidenceLink',
+    'componentRestart','show-desktop-update','_editorlm.waitForAssistantView','workspace-chat',
+    'EDITORLM_DESKTOP_SELECTED_AGENTS','desktop_agent_selection_unavailable','agentProgress','agentInstallPercent','assistantProgressText'],
+  'out/src/core/agentHosts.js':['desktopStarterHosts','EDITORLM_DESKTOP_SELECTED_AGENTS','invalid_desktop_assistant_selection'],
+  'out/src/gateway/desktopSession.js':['componentReady','componentRestart','addDesktopAgent','desktop_agent_selection_unavailable',
+    'Codex Audio','agentInstallPercent','retry-download'],
+  'out/src/integrations/desktopStartup.js':['EDITORLM_DESKTOP_WAIT_CHAT','_editorlm.waitForAssistantView','workspace-chat'],
+  'out/src/integrations/capabilityIntegration.js':['addSelectedDesktopAgent','desktopAgentVerified','agentProgress','assistantProgressText'],
+  'out/src/ui/capabilityMessages.js':['assistantProgressText','retry-download','"audio"'],
   'out/src/ui/panel.js':['show-desktop-update','componentRestart'],
   'out/src/integrations/desktopMcpStartup.js':['prepareDesktopMcp'],
   'out/src/integrations/claudeMcpRegistration.js':['persistClaudeMcpRegistration'],
@@ -77,7 +85,7 @@ const coreAdaptations = {
   'out/src/sources/azureOcrWork.js':['recoverAzureOcr','hasRecoverableAzureOcr'],
   'out/src/sources/sourceRegistry.js':['RegistryBusyError','withRegistryLock'],
   'out/src/gateway/ocrGatewayClient.js':['OcrGatewayClient'],
-  'out/src/ui/desktopAgents.js':['prepareDesktopAgents'],
+  'out/src/ui/desktopAgents.js':['prepareDesktopAgents','onDesktopAgentAdded','desktopAgentVerified','trustGranted'],
   'out/src/mcp/issueApproval.js':['IssueApproval'],
   'out/src/shared/issueReport.js':['buildIssueReport','redactIssueText'],
   'resources/pdf-viewer/assets/main.mjs':['initialPage','goToPage']

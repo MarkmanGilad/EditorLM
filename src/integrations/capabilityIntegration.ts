@@ -40,7 +40,7 @@ import { readUserSetup, saveUserSetup, approveUserSetup, canReuseUserSetupApprov
 import { matchesDisplayedReleases } from "../capabilities/directSetupApproval.js";
 import { createHash, randomUUID } from "node:crypto";
 import { CapabilityContractError, compareVersions, type CapabilityRelease } from "../capabilities/contracts.js";
-import { capabilityMessage, capabilityEffectMessage, hostConsentText, setupConfirmationText } from "../ui/capabilityMessages.js";
+import { capabilityMessage, capabilityEffectMessage, hostConsentText, setupConfirmationText, assistantProgressText } from "../ui/capabilityMessages.js";
 import { verifyOcrLanguage } from "./ocrReadiness.js";
 import { hostMcpConfigPath, trackRegistration, removeTrackedRegistration } from "./registrationInventory.js";
 import { verifyInstalledHostSetup } from "./mcpSetupCheck.js";
@@ -381,11 +381,7 @@ async function addSelectedDesktopAgent(host: AgentHost, show?: (message?: string
   try {
     await vscode.window.withProgress({location:vscode.ProgressLocation.Window, title}, async progress => {
       await addDesktopAgent(host, (step, percent) => {
-        const text = step === "downloading" ? (he ? "מורידים" : "Downloading") :
-          step === "extracting" ? (he ? "מחלצים" : "Extracting") :
-          step === "verifying" ? (he ? "בודקים" : "Verifying") :
-          step === "waiting" ? (he ? "ממתינים" : "Waiting") : (he ? "מתקינים" : "Installing");
-        const message = percent === undefined ? text : `${text} ${percent}%`;
+        const message = assistantProgressText(step, percent, he);
         progress.report({message});
         show?.(`${title} · ${message}`);
       });

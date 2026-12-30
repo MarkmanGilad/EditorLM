@@ -9,7 +9,7 @@ import { writeProjectCapabilities } from "../src/capabilities/projectState.js";
 import type { CapabilityRelease } from "../src/capabilities/contracts.js";
 import { readSetupProgress } from "../src/capabilities/setupProgress.js";
 import { capabilitySetupHtml } from "../src/ui/capabilitySetup.js";
-import { capabilityMessage, capabilityEffectMessage, hostConsentText, setupConfirmationText } from "../src/ui/capabilityMessages.js";
+import { capabilityMessage, capabilityEffectMessage, hostConsentText, setupConfirmationText, assistantProgressText } from "../src/ui/capabilityMessages.js";
 import { buildProjectSettingsMarkdown } from "../src/core/projectSettings.js";
 import { getWelcomeHtml } from "../src/ui/welcome.js";
 import { refreshManagedProjectShell } from "../src/project/projectInitializer.js";
@@ -672,7 +672,43 @@ test("selected desktop agents show installation progress in the existing setting
       assert.doesNotMatch(page.html, /(?:Version|גרסה) 1\.4\.0/);
       assert.doesNotMatch(page.html, /data-focus-host="codex"/);
       assert.match(page.html, /data-focus-host="claude-code"/);
-      const line = locale === "en" ? "Setting up Codex · Extracting 47%" : "מכינים את Codex · מחלצים 47%";
+      const he = locale === "he";
+      const confirm = (hosts: Parameters<typeof setupConfirmationText>[2], totalBytes = 0) =>
+        setupConfirmationText({releases:providers,totalBytes}, "project", hosts, locale).summary;
+      const sizeHint = he ? /מאות מגה־בייט/ : /several hundred MB/;
+      assert.match(confirm(["codex"]), sizeHint);
+      const approved = setupConfirmationText({releases:providers,totalBytes:0}, "project", [], locale, {
+        hosts:["codex"], settings:{conversation:"English",artifact:"English",ocrLanguages:["eng"]}
+      });
+      assert.match(approved.summary, sizeHint);
+      assert.doesNotMatch(approved.summary, /ChatGPT/);
+      assert.match(approved.details, he ? /קבצי החבילות בלבד · 0 בתים/ : /Package files only · 0 bytes/);
+      assert.doesNotMatch(confirm(["codex"]), /No package files|אין הורדה/);
+      assert.match(confirm(["codex"]), /ChatGPT/);
+      assert.match(confirm(["codex"], 2350000), /2.4 MB/);
+      assert.doesNotMatch(confirm(["claude-code"]), sizeHint);
+      assert.doesNotMatch(confirm(["github-copilot"]), sizeHint);
+      process.env.EDITORLM_DESKTOP_SELECTED_AGENTS = "";
+      assert.doesNotMatch(confirm(["codex"]), sizeHint);
+      process.env.EDITORLM_DESKTOP_SELECTED_AGENTS = "anthropic.claude-code";
+      const title = he ? "מכינים את Codex" : "Setting up Codex";
+      const audio = title + " · " + assistantProgressText("audio", 99, he);
+      page.receive({state:"applying",agentProgress:audio});
+      assert.equal(page.elements.get("status")!.textContent, he ? "מכינים את Codex · התקנת רכיב הקול" : "Setting up Codex · Preparing audio support");
+      for (const [step, percent, expected] of [
+        ["downloading", 43, he ? "מורידים 43%" : "Downloading 43%"],
+        ["retrying", 99, he ? "מנסים שוב" : "Retrying"],
+        ["retry-download", 3, he ? "מורידים שוב 3%" : "Retrying download 3%"],
+        ["connecting", undefined, he ? "מתחברים" : "Connecting"],
+        ["downloading", undefined, he ? "מורידים" : "Downloading"],
+        ["extracting", NaN, he ? "מחלצים" : "Extracting"],
+        ["unknown 99%", 99, he ? "מתקינים" : "Installing"],
+      ] as const) {
+        page.receive({state:"applying",agentProgress:title + " · " + assistantProgressText(step, percent, he)});
+        assert.equal(page.elements.get("status")!.textContent, title + " · " + expected);
+      }
+      const line = title + " · " + assistantProgressText("extracting", 47, he);
+      assert.equal(line, he ? "מכינים את Codex · מחלצים 47%" : "Setting up Codex · Extracting 47%");
       page.receive({state:"applying",agentProgress:line});
       assert.equal(page.elements.get("status")!.textContent,line);
       page.receive({state:"completed",hosts:[]});

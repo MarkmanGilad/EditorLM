@@ -4,6 +4,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import * as registry from "../src/core/agentHosts.js";
+import { assistantProgressText } from "../src/ui/capabilityMessages.js";
 
 function findExpression(source: string, name: string): string {
   const file = ts.createSourceFile("fixture.js", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
@@ -55,11 +56,13 @@ test("desktop settings remember a newly selected provider only after success and
   let fail = true;
   const add = desktopHelper<void>("addSelectedDesktopAgent", source, {
     process:{env}, agentHosts_js_2:registry,
+    capabilityMessages_js_1:{assistantProgressText},
     interfaceLocale_js_1:{getInterfaceLocale:()=>"en"},
     vscode:{ProgressLocation:{Window:1}, window:{withProgress:async (_:unknown, run:(output:unknown)=>Promise<void>) =>
       run({report:({message}:{message:string})=>progress.push(message)})}},
     desktopSession_js_1:{addDesktopAgent:async(host:string,report:(step:string,pct:number)=>void)=>{
       calls.push(host);
+      if (!fail) report("audio",99);
       report("downloading",25);
       if (fail) throw Error("offline");
     }}
@@ -75,8 +78,11 @@ test("desktop settings remember a newly selected provider only after success and
   await add("codex");
   assert.equal(env.EDITORLM_DESKTOP_SELECTED_AGENTS,"anthropic.claude-code,openai.chatgpt");
   assert.deepEqual(calls,["codex","codex"]);
-  assert.deepEqual(progress,["Downloading 25%","Downloading 25%"]);
-  assert.deepEqual(messages,["Setting up Codex · Downloading 25%", undefined, "Setting up Codex · Downloading 25%", undefined]);
+  assert.deepEqual(progress,["Downloading 25%","Preparing audio support","Downloading 25%"]);
+  assert.deepEqual(messages,[
+    "Setting up Codex · Downloading 25%", undefined,
+    "Setting up Codex · Preparing audio support", "Setting up Codex · Downloading 25%", undefined
+  ]);
 });
 
 test("installation and disable dispatch invoke only the selected native adapter", async () => {

@@ -390,6 +390,22 @@ test('packaging rejects unadapted viewers and missing navigation, direction, ref
   assert.throws(()=>checkStagedExtensions(all,markdown),/Missing staged/);
   for (const name of Object.keys(markdown))
     assert.throws(()=>checkStagedExtensions(full,{...markdown,[name]:''}),/Markdown adaptation/);
+  // Losing only the active bundle hook must fail even with intact standalone modules, and vice versa.
+  for (const [module, marker] of [
+    ['extension','_editorlm.waitForAssistantView'], ['extension','EDITORLM_DESKTOP_SELECTED_AGENTS'],
+    ['extension','agentProgress'], ['extension','agentInstallPercent'], ['extension','assistantProgressText'],
+    ['core/agentHosts','invalid_desktop_assistant_selection'], ['gateway/desktopSession','addDesktopAgent'],
+    ['gateway/desktopSession','Codex Audio'], ['gateway/desktopSession','retry-download'],
+    ['integrations/desktopStartup','workspace-chat'], ['integrations/capabilityIntegration','addSelectedDesktopAgent'],
+    ['integrations/capabilityIntegration','assistantProgressText'], ['ui/capabilityMessages','"audio"'],
+    ['ui/desktopAgents','onDesktopAgentAdded']
+  ]) {
+    const target = 'editorlm.editorlm/out/src/' + module + '.js';
+    const broken = core.map(row => row.path !== target ? row : {...row,
+      data:Buffer.from(Buffer.from(row.data,'base64').toString().replace(marker,'missing')).toString('base64')});
+    assert.throws(()=>check(broken),/adaptation/,target);
+    assert.throws(()=>checkStagedExtensions([...broken,...all],markdown),/adaptation/,target);
+  }
   for (const marker of ['recoverAzureOcr','checkSchoolAccess','openSystemPdf','editorlm.openSlideAt',
     'registerClaudeGuidance','prepareDesktopMcp','codexQueuePatchVersionFamily','RegistryBusyError','initialPage']) {
     const broken = core.map(row => ({...row,

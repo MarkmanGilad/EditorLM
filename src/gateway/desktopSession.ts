@@ -1,4 +1,4 @@
-import { isAgentHost, type AgentHost } from "../core/agentHosts.js";
+import { agentHosts, codexAgentHost, isAgentHost, type AgentHost } from "../core/agentHosts.js";
 import { readFile } from "node:fs/promises";
 import * as path from "node:path";
 
@@ -77,23 +77,47 @@ export interface DesktopAgentStatus {
   reason?: string;
 }
 
+// Extraction reports file count and percent. Download reports bytes and length.
+function agentInstallPercent(step: "extracting" | "downloading", received?: number, total?: number): number | undefined {
+  if (total === undefined || !Number.isSafeInteger(total) || total < 0) return;
+  if (step === "extracting") return total <= 100 ? total : undefined;
+  if (!total || total > 2**30 || received === undefined || !Number.isSafeInteger(received) || received < 0 || received > total) return;
+  return Math.floor(100 * received / total);
+}
+
 // The launcher owns verification and the single writer for extensions.json.
 // Never repeat an add request on a polling timeout.
 export async function addDesktopAgent(host: AgentHost, report: (phase: string, progress?: number) => void): Promise<void> {
   if (!isAgentHost(host) || !desktopSessionFile() || !process.env.EDITORLM_DESKTOP_SELECTED_AGENTS)
     throw Error("desktop_agent_selection_unavailable");
-  let start = true;
+  let start = true, retrying = false;
+  const previous = {downloading: 0, extracting: 0};
   const deadline = Date.now() + 45 * 60_000;
   while (Date.now() < deadline) {
     const response = await desktopRequest(`agent-${start ? "add" : "check"}/${host}`, 10000);
-    const item = await response?.json() as {stage?: string; step?: string; received?: number; total?: number} | undefined;
+    const item = await response?.json() as {stage?: string; name?: string; step?: string; received?: number; total?: number} | undefined;
     if (item?.stage === "ready") return;
     if (!item || (item.stage !== "waiting" && item.stage !== "installing")) throw Error("desktop_agent_install_failed");
-    const step = item.step && agentSteps.some(s => s === item.step) ? item.step : item.stage;
-    const percent = step === "extracting" ? item.total :
-      step === "downloading" && item.total && typeof item.received === "number" ? 100 * item.received / item.total : undefined;
-    report(step, typeof percent === "number" && Number.isFinite(percent) && percent >= 0 && percent <= 100
-      ? Math.floor(percent) : undefined);
+    // The launcher reports whichever parallel package spoke last. Only the
+    // requested provider owns its counters. Never display a launcher-supplied name.
+    if (item.stage === "waiting") report("waiting");
+    else if (host === codexAgentHost && item.name === "Codex Audio") report("audio");
+    else if (item.name !== agentHosts[host].label) report("installing");
+    else {
+      const step = item.step && agentSteps.some(s => s === item.step) ? item.step : item.stage;
+      if (step === "retrying") retrying = true;
+      if (step === "downloading" || step === "extracting") {
+        let percent = agentInstallPercent(step, item.received, item.total);
+        // A server can restart a download between polls. Show its actual new
+        // percentage as a retry. A single extraction has no restart step.
+        if (percent !== undefined && percent < previous[step]) {
+          if (step === "downloading") retrying = true;
+          else percent = undefined;
+        }
+        if (percent !== undefined) previous[step] = percent;
+        report(step === "downloading" && retrying ? "retry-download" : step, percent);
+      } else report(step);
+    }
     start = false;
     await new Promise(resolve => setTimeout(resolve, 600));
   }

@@ -88,13 +88,11 @@ test('a fresh desktop selects just the chosen providers, validates choices and r
   }
 });
 
-test('settings starts one approved job, polls progress without restarting and handles a failed add',async()=>{
+async function settingsProgress(respond) {
   const filename=require.resolve('../../out/src/gateway/desktopSession.js');
   const local=createRequire(filename), file=path.join(os.tmpdir(),'session-17.json');
   const env={EDITORLM_DESKTOP_SESSION_FILE:file,EDITORLM_DESKTOP_SELECTED_AGENTS:'anthropic.claude-code'};
-  const api={}, calls=[], updates=[], status=[
-    {stage:'waiting'},{stage:'installing',step:'downloading',received:5,total:20},
-    {stage:'installing',step:'extracting',received:44,total:97},{stage:'ready'},{stage:'failed'}];
+  const api={}, calls=[], updates=[];
   const reader={readFile:async name=>{
     assert.equal(name,file);
     return JSON.stringify({port:12345,secret:'0'.repeat(64)});
@@ -104,18 +102,72 @@ test('settings starts one approved job, polls progress without restarting and ha
     fetch:async(link,init)=>{
       assert.equal(init.method,'POST');
       assert.equal(init.redirect,'error');
-      calls.push(new URL(link).pathname);
-      return {ok:true,status:200,json:async()=>status.shift()};
+      const action=new URL(link).pathname;
+      calls.push(action);
+      return {ok:true,status:200,json:async()=>respond(action)};
     }});
   const run=host=>api.addDesktopAgent(host,(step,percent)=>updates.push([step,percent]));
+  return {env,calls,updates,run};
+}
+
+test('settings polls one approved Codex job and never attributes a parallel audio percentage to Codex',async()=>{
+  const {agentAdditions}=require('../access/agent-selection.cjs');
+  let emit, finish;
+  const remembered=[], installed=[];
+  const jobs=agentAdditions(()=>true,async(ids,signal,report)=>{
+    installed.push(ids);
+    emit=report;
+    await new Promise(resolve=>{finish=resolve;});
+  },id=>remembered.push(id),()=>assert.fail('unexpected failure'));
+  const events=[
+    ['Codex','downloading',20,100], ['Codex Audio','downloading',100,100],
+    ['Codex Audio','extracting',23,99], ['Codex','downloading',43,100],
+    ['Codex Audio','retrying',5,100], ['Codex','downloading',100,100],
+    ['Codex','extracting',330,12], ['Codex','extracting',700,97]
+  ];
+  const {run,env,updates,calls}=await settingsProgress(async action=>{
+    if(action==='/agent-check/codex') {
+      if(events.length) emit(...events.shift());
+      else {finish();await new Promise(resolve=>setImmediate(resolve));}
+    }
+    return jobs.request(action);
+  });
   await assert.rejects(run('other'),/selection_unavailable/);
   assert.equal(calls.length,0);
   await run('codex');
-  assert.deepEqual(calls,['/agent-add/codex',...Array(3).fill('/agent-check/codex')]);
-  assert.deepEqual(updates,[['waiting',undefined],['downloading',25],['extracting',97]]);
-  await assert.rejects(run('codex'),/desktop_agent_install_failed/);
-  assert.equal(calls.length,5);
+  assert.deepEqual(calls,['/agent-add/codex',...Array(9).fill('/agent-check/codex')]);
+  assert.deepEqual(installed,[['openai.chatgpt','openai.codex-audio']]);
+  assert.deepEqual(remembered,['openai.chatgpt']);
+  assert.deepEqual(updates,[['waiting',undefined],['downloading',20],['audio',undefined],['audio',undefined],
+    ['downloading',43],['audio',undefined],['downloading',100],['extracting',12],['extracting',97]]);
   delete env.EDITORLM_DESKTOP_SELECTED_AGENTS;
   await assert.rejects(run('codex'),/selection_unavailable/);
-  assert.equal(calls.length,5);
+  assert.equal(calls.length,10);
+});
+
+test('settings labels the actual retry download and starts fresh after a failed add',async()=>{
+  const download=(received,total=100)=>({stage:'installing',name:'Codex',step:'downloading',received,total});
+  const status=[download(72),{...download(72),step:'retrying'},download(3),
+    {...download(95),name:'Codex Audio'},download(75),{stage:'failed'},download(1),download(61),
+    // A retry event can be missed between two polls.
+    download(9),{stage:'ready'}];
+  const {run,updates,calls}=await settingsProgress(()=>status.shift());
+  await assert.rejects(run('codex'),/desktop_agent_install_failed/);
+  await run('codex');
+  assert.deepEqual(calls,['/agent-add/codex',...Array(5).fill('/agent-check/codex'),'/agent-add/codex',...Array(3).fill('/agent-check/codex')]);
+  assert.deepEqual(updates,[['downloading',72],['retrying',undefined],['retry-download',3],['audio',undefined],
+    ['retry-download',75],['downloading',1],['downloading',61],['retry-download',9]]);
+});
+
+test('settings shows percentages only for named providers and valid measurements',async()=>{
+  const item={stage:'installing',name:'Claude Code',step:'downloading',received:1,total:3};
+  const invalid=[{total:undefined},{total:0},{received:undefined},{total:'3'},{received:1.5},
+    {received:-2,total:-4},{received:4},{total:2**30+1}];
+  const status=[{...item,name:undefined},{...item,name:'Unknown 99%'},{...item,name:'Codex Audio'},
+    ...invalid.map(patch=>({...item,...patch})),item,
+    ...[undefined,'9',1.5,-1,101,0,87,17].map(total=>({...item,step:'extracting',total})),{stage:'ready'}];
+  const {run,updates}=await settingsProgress(()=>status.shift());
+  await run('claude-code');
+  assert.deepEqual(updates,[...Array(3).fill(['installing',undefined]), ...invalid.map(()=>['downloading',undefined]),
+    ['downloading',33], ...Array(5).fill(['extracting',undefined]), ['extracting',0], ['extracting',87], ['extracting',undefined]]);
 });
