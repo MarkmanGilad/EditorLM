@@ -1,13 +1,38 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { readTags, tagDatabase, tagToken } from "./store.js";
-import type { TagState } from "./model.js";
+import { identityName, readProjectIdentity } from "../usage/projectIdentity.js";
+import { TagError, type TagState } from "./model.js";
+
+// The project can be restored or replaced without a change to the workspace
+// path. Never create an identity here, including on a read of an empty project.
+function projectOwner(root: string) {
+  const folder = path.join(root, ".editorlm");
+  const info = fs.lstatSync(folder, { bigint: true });
+  if (!info.isDirectory() || info.isSymbolicLink()) throw new TagError("outside_project");
+  const directory = [info.dev, info.ino, info.birthtimeNs].join(":");
+  const marker = fs.lstatSync(path.join(folder, identityName), { throwIfNoEntry: false });
+  if (!marker && fs.lstatSync(path.join(root, tagDatabase), { throwIfNoEntry: false })) throw new TagError("outside_project");
+  return { directory, id: marker ? readProjectIdentity(root).id : undefined };
+}
 
 // A per-window projection of the last committed rows. Never shared with agent queries,
 // imports, undo, backups or other projects. File and source checks still run independently.
 export class TagEditorState {
   private recent?: { data: TagState; fingerprint: string; local?: true };
-  constructor(private readonly root: string) {}
+  private readonly owner: ReturnType<typeof projectOwner>;
+
+  constructor(private readonly root: string) { this.owner = projectOwner(root); }
+
+  sameProject() {
+    try {
+      const current = projectOwner(this.root);
+      if (this.owner.directory !== current.directory || this.owner.id && this.owner.id !== current.id) return false;
+      // The first local save may have established the identity in this same empty project.
+      this.owner.id ??= current.id;
+      return true;
+    } catch { return false; }
+  }
 
   private fingerprint() {
     const file = path.join(this.root, tagDatabase);
@@ -28,6 +53,7 @@ export class TagEditorState {
   }
 
   read() {
+    if (!this.sameProject()) throw new TagError("outside_project");
     const before = this.fingerprint();
     if (before && this.recent?.fingerprint === before && tagToken(this.root) === this.recent.data.token &&
       this.fingerprint() === before) return this.recent.data;
@@ -40,7 +66,7 @@ export class TagEditorState {
   // The write transaction has already validated the changed rows and the previous token.
   // Only reuse the in-memory result when the exact committed token is still current.
   saved(edit: TagState, token: string) {
-    if (!token || edit.token === token) return;
+    if (!token || edit.token === token || !this.sameProject()) return;
     this.recent = undefined;
     try {
       const fingerprint = this.fingerprint();

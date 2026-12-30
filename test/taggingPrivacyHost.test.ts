@@ -20,6 +20,7 @@ function editorHost(root: string, file: string, body: string) {
   const vscode = {
     Uri: { file: uri, joinPath: (base: typeof doc.uri, ...pieces: string[]) => uri(path.join(base.fsPath, ...pieces)) },
     EventEmitter: class { dispose() {} }, Range: class {}, DecorationRangeBehavior: {}, OverviewRulerLane: {},
+    CancellationTokenSource: class { token = {}; cancel() {} dispose() {} },
     TabInputCustom: class {}, TabInputText: class {},
     MarkdownString: class { appendText(value: string) { return value; } },
     workspace: {

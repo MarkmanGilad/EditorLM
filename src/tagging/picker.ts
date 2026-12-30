@@ -14,6 +14,7 @@ interface Item extends vscode.QuickPickItem {
 }
 export interface PickResult { tags: TagChoice[]; memo?: string; highlightOnly?: true }
 export interface PickOptions {
+  cancellation: vscode.CancellationToken;
   title: string;
   preview?: string;
   multi?: boolean;
@@ -37,18 +38,19 @@ export function groupSummary(group: GroupEdit, remove = false) {
       : additions ? additions + tr(" תוספות סוכן", " agent additions") : ""].filter(Boolean).join(" · ");
 }
 
-export function askNote(value = "") {
+export function askNote(cancellation: vscode.CancellationToken, value = "") {
   return vscode.window.showInputBox({
     title: tr("הערה פרטית לקטע", "Private note for this passage"),
     prompt: tr("ההערה תישמר בפרויקט. להסרה רוקנו את השדה.", "Stored in this project. Clear the field to remove the note."),
     value, validateInput: v => v.length > 16_000 || v.includes("\0") ? tr("קצרו את ההערה.", "Please shorten the note.") : undefined,
-  });
+  }, cancellation);
 }
 
 function key(choice: TagChoice) { return "id" in choice ? choice.id : "+" + choice.create; }
 
 /** Native picker with explicit prefix mode. Keep checked choices when filtering by a different letter. */
 export async function pickTags(data: TagState, options: PickOptions): Promise<PickResult | undefined> {
+  if (options.cancellation.isCancellationRequested) return;
   const names = orderedTags(data).filter(t => !options.eligible || options.eligible.has(t.id));
   const selected = new Map<string, TagChoice>();
   const picker = vscode.window.createQuickPick<Item>();
@@ -105,6 +107,7 @@ export async function pickTags(data: TagState, options: PickOptions): Promise<Pi
   const listeners: vscode.Disposable[] = [];
   const picked = await new Promise<"note" | "highlight" | TagChoice[] | undefined>(resolve => {
     listeners.push(
+      options.cancellation.onCancellationRequested(() => { resolve(undefined); picker.hide(); }),
       picker.onDidChangeValue(update),
       picker.onDidTriggerButton(() => { anywhere = !anywhere; update(); }),
       picker.onDidHide(() => resolve(undefined)),
@@ -127,27 +130,27 @@ export async function pickTags(data: TagState, options: PickOptions): Promise<Pi
     update();
     picker.show();
   }).finally(() => { for (const listener of listeners) listener.dispose(); picker.dispose(); });
-  if (!picked) return;
+  if (!picked || options.cancellation.isCancellationRequested) return;
   if (picked === "highlight") return { tags: [], highlightOnly: true };
   if (picked !== "note") return { tags: picked };
-  const memo = await askNote(options.currentMemo);
+  const memo = await askNote(options.cancellation, options.currentMemo);
   return memo === undefined ? undefined : { tags: [...selected.values()], memo };
 }
 
-export async function tagProperties(tag: Tag) {
+export async function tagProperties(tag: Tag, cancellation: vscode.CancellationToken) {
   const action = await vscode.window.showQuickPick([
     { label: tr("שם התגית", "Tag name"), field: "name" as const, description: compact(tag.name) },
     { label: tr("הגדרה", "Definition"), field: "definition" as const, description: compact(tag.definition) },
     { label: tr("צבע ההדגשה", "Highlight color"), field: "color" as const, description: tag.color },
-  ], { title: compact(tag.name) });
-  if (!action) return;
+  ], { title: compact(tag.name) }, cancellation);
+  if (!action || cancellation.isCancellationRequested) return;
   if (action.field === "color") {
     const colors = ["#e8b439", "#28a395", "#5595e5", "#c97ee0", "#d97887", "#86b547"];
     const labels = [tr("ענבר", "Amber"), tr("טורקיז", "Teal"), tr("כחול", "Blue"), tr("סגול", "Purple"), tr("ורוד", "Pink"), tr("ירוק", "Green")];
     const chosen = await vscode.window.showQuickPick(colors.map((color, i) => ({ label: labels[i]!, color,
       description: color === tag.color ? tr("נוכחי", "Current") : undefined,
       iconPath: new vscode.ThemeIcon("circle-filled", new vscode.ThemeColor("editorlm.tagColor" + i)) })),
-      { title: action.label });
+      { title: action.label }, cancellation);
     return chosen ? { ...tag, color: chosen.color } : undefined;
   }
   const value = await vscode.window.showInputBox({ title: action.label, value: tag[action.field],
@@ -158,6 +161,6 @@ export async function tagProperties(tag: Tag) {
         return;
       } catch { return tr("בחרו שם באורך 1 עד 120 תווים.", "Choose a name of 1 to 120 characters."); }
     },
-  });
+  }, cancellation);
   return value === undefined ? undefined : { ...tag, [action.field]: value };
 }

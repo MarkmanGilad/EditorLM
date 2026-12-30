@@ -120,7 +120,7 @@ export class TagTextEditors implements vscode.Disposable, vscode.TextDocumentCon
       const files = new TagFiles(this.root);
       const doc = await files.read(file);
       await files.validate();
-      if (!this.host.available() || this.disposed) return "";
+      if (!this.host.available() || this.disposed || this.virtual.get(uri.toString()) !== file) return "";
       return doc.content?.text ?? "";
     } catch { return ""; }
   }
@@ -140,6 +140,8 @@ export class TagTextEditors implements vscode.Disposable, vscode.TextDocumentCon
       const answer = await vscode.window.showInformationMessage(tr("לפני התיוג צריך לשמור את המסמך.", "Save the document before tagging."),
         { modal: true }, save);
       if (answer !== save) return;
+      // A save prompt can outlive its project, even if the absolute path still exists.
+      if (this.disposed || !this.host.available() || doc.isClosed) throw new TagError("changed");
       if (!await doc.save() || doc.getText(selection) !== original || !selection.isEqual(editor.selection)) throw new TagError("changed");
     }
     const version = doc.version;
@@ -306,7 +308,10 @@ export class TagTextEditors implements vscode.Disposable, vscode.TextDocumentCon
     if (!direct && document.languageId !== textScheme) document = await vscode.languages.setTextDocumentLanguage(document, textScheme);
     const positions = new Positions(document.getText());
     if (!this.host.available() || document.isDirty || positions.text !== (visible ?? content.positions).text) throw new TagError("changed");
+    const version = document.version;
     const editor = await vscode.window.showTextDocument(document, { preview: false });
+    if (this.disposed || !this.host.available() || editor.document !== document ||
+        document.isClosed || document.isDirty || document.version !== version) throw new TagError("changed");
     this.manual = undefined;
     if (anchor) {
       const first = editorRange(document, positions, openedRange(opened, anchor.parts[0]!));
@@ -326,7 +331,13 @@ export class TagTextEditors implements vscode.Disposable, vscode.TextDocumentCon
   }
 
   dispose() {
+    if (this.disposed) return;
     this.disposed = true;
+    this.manual = undefined;
+    // Retire retained virtual tabs while the content provider is still registered.
+    // It now returns empty text, even if the very same path belongs to a new project.
+    for (const editor of vscode.window.visibleTextEditors) if (this.pathOf(editor.document.uri)) this.clear(editor);
+    for (const key of this.virtual.keys()) this.emitter.fire(vscode.Uri.parse(key));
     for (const item of this.listeners) item.dispose();
     for (const item of this.styles.values()) item.dispose();
     this.emitter.dispose();

@@ -31,7 +31,13 @@ export function registerTagging(context: vscode.ExtensionContext, watcher: vscod
     if (authorized && root) {
       if (!current) {
         const host: ProjectTags = new ProjectTags(context, root.fsPath,
-          () => !disposed && singleRoot()?.fsPath === root.fsPath);
+          () => !disposed && singleRoot()?.fsPath === root.fsPath,
+          retired => {
+            if (current !== retired || disposed) return;
+            current = undefined;
+            void enabled(false);
+            schedule();
+          });
         current = host;
       }
     } else release();
@@ -43,7 +49,8 @@ export function registerTagging(context: vscode.ExtensionContext, watcher: vscod
   };
   function change(uri: vscode.Uri) {
     const relative = vscode.workspace.asRelativePath(uri, false).replace(/\\/g, "/");
-    if (/^\.editorlm\/(?:PROJECT_MAP\.md|state\/capabilities\.json)$/i.test(relative)) schedule();
+    if (/^\.editorlm\/(?:PROJECT_MAP\.md|state\/capabilities\.json)$/i.test(relative) ||
+        !current && /^\.editorlm(?:\/project-identity\.json)?$/i.test(relative)) schedule();
     current?.invalidate(uri);
   }
   const subscriptions: vscode.Disposable[] = [
@@ -58,9 +65,10 @@ export function registerTagging(context: vscode.ExtensionContext, watcher: vscod
   for (const name of tagCommands) for (const language of ["", "He"]) {
     subscriptions.push(vscode.commands.registerCommand("editorlm.tags." + name + language,
       async (uri?: vscode.Uri, selected?: readonly vscode.Uri[]) => {
+        const submitted = current;
         await active;
         const host = current;
-        if (!host || disposed) return;
+        if (!host || disposed || submitted && submitted !== host) return;
         try { return await host.command(name, uri, selected); }
         catch (error) { host.warn(error); return false; }
       }));
