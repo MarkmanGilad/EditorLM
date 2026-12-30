@@ -144,7 +144,7 @@ async function fixture(root) {
   return { original, before, doc, labels, links, checked:all };
 }
 
-function stage(base, archive, assets, doc, preparedViewers) {
+function stage(base, archive, assets, doc, preparedViewers, suite) {
   const app = p.join(base,'app');
   python([
     'from pathlib import Path',
@@ -177,14 +177,17 @@ function stage(base, archive, assets, doc, preparedViewers) {
   fs.writeFileSync(p.join(opener,'package.json'),JSON.stringify({
     name:'open-markdown',publisher:'test',version:'0.0.1',main:'./index.js',engines:{vscode:'^1.101.0'},activationEvents:['onStartupFinished'],
   }));
+  const development = suite ? suite.extension(base,repo) : repo;
   fs.writeFileSync(p.join(opener,'index.js'),[
     'const api = require("vscode"), fs = require("node:fs");',
     'const log = row => fs.appendFileSync('+JSON.stringify(p.join(process.env.EDITORLM_TEST_REPORT,'tabs.jsonl'))+',JSON.stringify(row)+"\\n");',
     'exports.activate = async context => { try {',
     ' context.subscriptions.push(api.window.tabGroups.onDidChangeTabs(e=>log({open:e.opened.map(t=>t.label),closed:e.closed.map(t=>t.label)})));',
     ' await api.extensions.getExtension("editorlm.editorlm").activate();',
+    ...(suite ? suite.open(doc) : [
     ' await api.commands.executeCommand("vscode.openWith",api.Uri.file('+JSON.stringify(p.join(p.dirname(doc),nativeFile))+'),"vscode.markdown.preview.editor",{preview:false});',
     ' await api.commands.executeCommand("vscode.openWith",api.Uri.file('+JSON.stringify(doc)+'),"editorlm-rtf-markdown-editor.editor",{preview:false});',
+    ]),
     ' log({ready:true});',
     '}catch(e){log({error:e.stack});throw e;} };',
   ].join('\n'));
@@ -208,7 +211,7 @@ function stage(base, archive, assets, doc, preparedViewers) {
   const child = cp.spawn(p.join(app,'VSCodium.exe'),[
     '--new-window','--no-first-run','--skip-welcome','--skip-release-notes','--disable-gpu',
     '--disable-workspace-trust','--disable-background-networking','--disable-extensions-auto-update',
-    '--user-data-dir='+profile,'--extensions-dir='+extensions,'--extensionDevelopmentPath='+repo,
+    '--user-data-dir='+profile,'--extensions-dir='+extensions,'--extensionDevelopmentPath='+development,
     '--remote-debugging-port=0','--remote-debugging-address=127.0.0.1', p.join(base,'project'),
   ],{cwd:base,env,windowsHide:true,stdio:['ignore','pipe','pipe']});
   return {child,profile};
@@ -386,7 +389,7 @@ async function verify(page,fixture,report) {
   assert.equal(digest(fixture.original),fixture.before);
   save();
 }
-async function run({archive,assets,puppeteer,preparedViewers}) {
+async function run({archive,assets,puppeteer,preparedViewers,suite}) {
   const temp = fs.realpathSync.native(os.tmpdir());
   assert.doesNotMatch(temp,/dropbox/i);
   assert.match(p.basename(temp),/^elm-[A-Za-z0-9]{6}$/);
@@ -395,10 +398,10 @@ async function run({archive,assets,puppeteer,preparedViewers}) {
   const report = process.env.EDITORLM_TEST_REPORT;
   const root = p.join(base,'project');
   fs.mkdirSync(root);
-  const test = await fixture(root);
+  const test = await (suite?.fixture ?? fixture)(root);
   fs.writeFileSync(p.join(report,'references.json'),JSON.stringify(test.checked,null,2));
   console.log('Staging',preparedViewers?'prepared':'pinned','desktop viewers in disposable VSCodium.');
-  const {child,profile} = stage(base,archive,assets,test.doc,preparedViewers);
+  const {child,profile} = stage(base,archive,assets,test.doc,preparedViewers,suite);
   let browser,page,log='',early;
   child.on('error',err=>{early=err;});
   const collect = data=>{ log=(log+data.toString()).slice(-32000); };
@@ -418,7 +421,7 @@ async function run({archive,assets,puppeteer,preparedViewers}) {
     // Select the existing document tab without accepting any terms.
     await until('initial editor tabs',()=>fs.existsSync(p.join(report,'tabs.jsonl')) && fs.readFileSync(p.join(report,'tabs.jsonl'),'utf8').includes('"ready":true'),30000);
     await delay(950);
-    await verify(page,test,report);
+    await (suite?.verify ?? verify)(page,test,report);
     console.log('Live editor clicks and unchanged source verified.');
   } catch (error) {
     if (page) await diagnostics(page,report);
@@ -433,7 +436,7 @@ async function run({archive,assets,puppeteer,preparedViewers}) {
     if (fs.existsSync(p.join(profile,'logs'))) fs.cpSync(p.join(profile,'logs'),p.join(report,'logs'),{recursive:true});
   }
 }
-module.exports = {run};
+module.exports = {run,until,findFrame,tab,python,digest};
 if (require.main===module) {
   assert.doesNotMatch(fs.realpathSync.native(os.tmpdir()),/dropbox/i);
   require('../../scripts/test-report.cjs').superviseEntry('slide-citation-click');
