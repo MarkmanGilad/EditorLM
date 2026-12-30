@@ -11,6 +11,7 @@ import { recordingId, transcriptionDirectory } from "../transcription/transcript
 import { visibleTranscriptPath, sourceOfTranscriptPath, readRecordingMarker, renderVisibleTranscript } from "../transcription/visibleTranscript.js";
 import { anchorFor, Positions, type Content, type Span } from "./anchors.js";
 import { canonicalContent, directContent, type Canonical, type TranscriptParts } from "./content.js";
+import { ProjectBoundary, nestedProjectFolder } from "../shared/projectBoundary.js";
 import { checkedTarget, markdown, pathKey, sha, TagError, type DocumentIdentity } from "./model.js";
 
 const decode = (bytes: Buffer) => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -63,9 +64,11 @@ export class TagFiles {
   private registryRead?: Promise<SourceRegistry>;
   private readonly snapshots = new Map<string, { transcript: Transcript; corrections?: TextCorrections }>();
 
-  constructor(readonly root: string) {}
+  private readonly boundary: ProjectBoundary;
+  constructor(readonly root: string) { this.boundary = new ProjectBoundary(root); }
 
   private async observe(relative: string, optional = false) {
+    if (!relative.startsWith(".editorlm/") && await this.boundary.excludes(relative)) throw new TagError("outside_project");
     let observed;
     try { observed = await track(this.root, relative); }
     catch (error) { if (!optional || !missing(error)) throw error; }
@@ -99,6 +102,10 @@ export class TagFiles {
     return withProjectPathCache(async () => {
       try {
         const entries = [...this.checked];
+        const boundary = new ProjectBoundary(this.root);
+        for (const [file] of entries) {
+          if (!file.startsWith(".editorlm/") && await boundary.excludes(file)) throw new TagError("changed");
+        }
         for (let i = 0; i < entries.length; i += 12)
           await Promise.all(entries.slice(i, i + 12).map(([file, stamp]) => this.observe(file, stamp === undefined)));
         if (this.registryRead) {
@@ -269,7 +276,11 @@ export async function listTargets(root: string, folders: string[], recursive: bo
     const target = checkedTarget(file);
     files.set(pathKey(target), target);
   }
-  for (const file of selected) add(file);
+  const boundary = new ProjectBoundary(root);
+  for (const file of selected) {
+    if (await boundary.excludes(file)) throw new TagError("outside_project");
+    add(file);
+  }
 
   const visited = new Set<string>();
   async function visit(parent: string) {
@@ -278,7 +289,9 @@ export async function listTargets(root: string, folders: string[], recursive: bo
     if (parent.split("/").some(s => /^(?:\.git|\.editorlm|\.codex|\.claude|\.vscode|node_modules)$/i.test(s))) throw new TagError("outside_project");
     const file = parent ? await internal(root, parent) : await fs.realpath(root);
     const names = new Set<string>();
-    for (const item of await fs.readdir(file, { withFileTypes: true })) {
+    const entries = await fs.readdir(file, { withFileTypes: true });
+    if (parent && await nestedProjectFolder(file, entries)) return;
+    for (const item of entries) {
       const name = item.name.normalize("NFC");
       if (/^(?:\.|~\$|node_modules$|desktop\.ini$|thumbs\.db$)/i.test(name) || item.isSymbolicLink()) continue;
       if (names.has(pathKey(name))) throw new TagError("conflict");
@@ -288,6 +301,9 @@ export async function listTargets(root: string, folders: string[], recursive: bo
       if (item.isFile() && exposedPath(child)) add(child);
     }
   }
-  for (const folder of folders) await visit(folder);
+  for (const folder of folders) {
+    if (folder && await boundary.excludes(folder)) throw new TagError("outside_project");
+    await visit(folder);
+  }
   return [...files.values()].sort((a, b) => a.localeCompare(b, "he"));
 }

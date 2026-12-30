@@ -1,3 +1,4 @@
+import { ProjectBoundary } from "../shared/projectBoundary.js";
 import { nativePdfScansWithoutText, validPdfPageInventory } from "../shared/pdfReview.js";
 import { sourceRevision, type SourceLifecycle } from "../shared/sourceState.js";
 import { validateLinkedImageEvidence, validateRetainedVisualEvidence } from "./retainedVisualEvidence.js";
@@ -21,6 +22,7 @@ export async function inspectCanonicalTextReadiness(root: string, source: string
   source = source.normalize("NFC");
   const record = registeredRecord ?? (await readSourceRegistry(root)).sources[source];
   if (!record) throw new SourceTextError("Source is not registered.");
+  if (await new ProjectBoundary(root).excludes(source)) throw new SourceTextError("Source is outside the current project.");
   if (record.relocationRecovery?.canonical) throw new SourceTextError("The source identity is retained, but canonical artifacts need recovery. Re-extract the registered original or resume its OCR; do not repair managed artifacts manually.");
   const processed = record.lastProcessed;
   if (!processed?.canonicalTextSha256) throw new SourceTextError("Canonical text is unavailable; process the approved source first.");

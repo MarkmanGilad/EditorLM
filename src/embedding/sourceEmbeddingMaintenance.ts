@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { projectMigrationReady, recordMigrationHold } from "../project/projectMigrationGate.js";
 import { automaticCloudWork } from "../gateway/automaticCloudWork.js";
 import type { AutomaticWorkAdmission } from "../core/automaticWorkAdmission.js";
+import { ProjectBoundary } from "../shared/projectBoundary.js";
 import { isRegisterableSourcePath } from "../shared/sourceFormats.js";
 import { loadSearchSources } from "./projectCorpus.js";
 import { readSourceRegistry, saveSourceRegistry, withRegistryLock } from "../sources/sourceRegistry.js";
@@ -154,8 +155,9 @@ export class SourceEmbeddingMaintenance {
       for (const id of this.attempted.keys()) if (!alive.has(id)) this.attempted.delete(id);
       for (const id of this.transientRetries.keys()) if (!alive.has(id)) this.transientRetries.delete(id);
       let failure: unknown;
+      const boundary = new ProjectBoundary(this.root);
       for (const [source, record] of Object.entries(registry.sources)) {
-        if (!isRegisterableSourcePath(source)) continue;
+        if (!isRegisterableSourcePath(source) || await boundary.excludes(source)) continue;
         const lifecycle = record as SourceLifecycle, version = lifecycle.versions[lifecycle.currentVersion]!;
         // Registry publication can fail after SQLite committed. Check independently
         // of provider retry eligibility, funding and this session's attempted set.

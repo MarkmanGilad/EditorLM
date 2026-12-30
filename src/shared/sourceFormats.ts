@@ -112,8 +112,13 @@ export function isTemporaryOfficeFile(relativePath: string): boolean {
   return fileName.startsWith("~$") || /^\.~lock\..+#$/i.test(fileName);
 }
 
+export function projectDataPath(relative: string): boolean {
+  return /(?:^|[\\/])\.editorlm[ .]*(?:[\\/]|$)/i.test(relative);
+}
+
 /** Registration accepts opaque files without claiming extraction support. */
 export function isRegisterableSourcePath(relativePath: string): boolean {
+  if (projectDataPath(relativePath)) return false;
   const name = path.win32.basename(relativePath);
   if (isTemporaryOfficeFile(name) || /^(desktop\.ini|thumbs\.db|\.ds_store|\.gitkeep)$/i.test(name)) return false;
   // A browser writing directly to sources can take minutes. The rename to

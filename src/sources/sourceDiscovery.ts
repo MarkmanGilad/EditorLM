@@ -1,6 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { isRegisterableSourcePath, isSupportedSourcePath } from "../shared/sourceFormats.js";
+import { nestedProjectFolder, nestedRootFromMarker, inNestedRoot } from "../shared/projectBoundary.js";
+import { projectDataPath, isRegisterableSourcePath, isSupportedSourcePath } from "../shared/sourceFormats.js";
 import { currentProjectLayoutVersion, isReservedSourceMaterialPath, type ProjectLayoutVersion } from "../core/projectLayout.js";
 
 export { isSupportedSourcePath, isTemporaryOfficeFile } from "../shared/sourceFormats.js";
@@ -35,9 +36,12 @@ export function collectSourceInventory(relativePaths: readonly string[], layoutV
     pathCollisions: [],
   };
 
+  const nested = new Set<string>();
   const identities = new Map<string, Set<string>>();
   for (const inputPath of relativePaths) {
     const logical = normalizeRelativePath(inputPath);
+    const foreign = nestedRootFromMarker(logical);
+    if (foreign) nested.add(foreign);
     const physical = inputPath.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+|\/+$/g, "");
     const spellings = identities.get(logical) ?? new Set<string>();
     spellings.add(physical); identities.set(logical, spellings);
@@ -45,7 +49,7 @@ export function collectSourceInventory(relativePaths: readonly string[], layoutV
   const seen = new Set<string>();
   for (const inputPath of relativePaths) {
     const relativePath = normalizeRelativePath(inputPath);
-    if (!relativePath) {
+    if (!relativePath || projectDataPath(relativePath) || inNestedRoot(relativePath, nested)) {
       continue;
     }
     if (reservedRootFiles.has(relativePath)) {
@@ -132,7 +136,9 @@ export async function readSourcePathCollisions(root: string, layoutVersion: Proj
     let entries;
     try { entries = await fs.readdir(path.join(root, relative), {withFileTypes: true}); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
+    if (await nestedProjectFolder(path.join(root,relative), entries)) return;
     for (const entry of entries) {
+      if (projectDataPath(entry.name)) continue;
       const child = `${relative}/${entry.name}`;
       if (isReservedSourceMaterialPath(child, layoutVersion) || child.toLowerCase().startsWith("sources/excluded/")) continue;
       if (entry.isDirectory()) await visit(child);

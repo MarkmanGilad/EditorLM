@@ -6,6 +6,7 @@ import { existingProjectPath } from "../shared/projectPaths.js";
 import { markdownImageDomains } from "../shared/markdownImages.js";
 import { withRegistryLock, readSourceRegistry, saveSourceRegistry, fileSha256, type RegistryRecord, type SourceRegistry as RegistryContract } from "./sourceRegistry.js";
 import { advanceSourceVersion, createSourceLifecycle, sourceRevision, publishDomainState } from "../shared/sourceState.js";
+import { nestedProjectFolder, ProjectBoundary } from "../shared/projectBoundary.js";
 import { reconcileSourceIdentities, type SourceAbsenceWindow } from "./sourceIdentity.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -17,7 +18,7 @@ import { automaticCloudWork } from "../gateway/automaticCloudWork.js";
 import { failedOcrJournalRename, failedOcrRoute } from "./sourceProcessingRequests.js";
 import type { AutomaticWorkAdmission } from "../core/automaticWorkAdmission.js";
 
-import { getSourceFormat, isDirectTextSourcePath, isRegisterableSourcePath, unreadableOfficePackage, type SourceFormat } from "../shared/sourceFormats.js";
+import { getSourceFormat, isDirectTextSourcePath, isRegisterableSourcePath, projectDataPath, unreadableOfficePackage, type SourceFormat } from "../shared/sourceFormats.js";
 import { canonicalEvidenceSourcePath, isEvidenceSourcePath, readProjectLayoutVersion, type ProjectLayoutVersion } from "../core/projectLayout.js";
 
 export type BasicProcessingOutcome = "processed" | "failed" | "not-applicable" | "identity-unresolved" | "deferred";
@@ -153,7 +154,7 @@ async function processBasicTextSourceAttempt(
   if (recordMigrationHold(snapshot.sources[relativePath])) return { outcome: "not-applicable", relativePath };
   const layoutVersion = await readProjectLayoutVersion(projectRoot);
   const canonicalPath = canonicalEvidenceSourcePath(relativePath, layoutVersion);
-  if (!canonicalPath || !isRegisterableSourcePath(canonicalPath)) {
+  if (!canonicalPath || !isRegisterableSourcePath(canonicalPath) || await new ProjectBoundary(projectRoot).excludes(canonicalPath)) {
     return { outcome: "not-applicable", relativePath };
   }
   relativePath = canonicalPath;
@@ -412,7 +413,7 @@ export async function processBasicSourcePath(
   const normalizedPath = relativePath === "sources"
     ? relativePath
     : canonicalEvidenceSourcePath(relativePath, layoutVersion);
-  if (!normalizedPath) {
+  if (!normalizedPath || await new ProjectBoundary(projectRoot).excludes(normalizedPath)) {
     return [];
   }
 
@@ -581,8 +582,10 @@ async function collectSupportedSourcePaths(directory: string, relativeDirectory:
     throw error;
   }
 
+  if (await nestedProjectFolder(directory, entries)) return [];
   const paths: string[] = [];
   for (const entry of entries) {
+    if (projectDataPath(entry.name)) continue;
     const relativePath = `${relativeDirectory}/${entry.name}`;
     if (!isEvidenceSourcePath(relativePath, layoutVersion)) continue;
     if (entry.isDirectory()) {

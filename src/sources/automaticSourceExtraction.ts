@@ -1,4 +1,5 @@
 import { projectMigrationReady, recordMigrationHold } from "../project/projectMigrationGate.js";
+import { ProjectBoundary } from "../shared/projectBoundary.js";
 import { isEvidenceSourcePath, readProjectLayoutVersion } from "../core/projectLayout.js";
 import { readProjectSettings } from "../core/projectSettings.js";
 import { getSourceFormat, isDirectTextSourcePath, isMediaSourcePath, isSupportedSourcePath } from "../shared/sourceFormats.js";
@@ -50,10 +51,11 @@ export async function enqueueAutomaticSourceExtraction(root: string): Promise<nu
     });
     batch.clear();
   };
+  const boundary = new ProjectBoundary(root);
   for (const [source, record] of Object.entries(registry.sources)) {
     if (!isEvidenceSourcePath(source, layout) || !isSupportedSourcePath(source) || isDirectTextSourcePath(source) || isMediaSourcePath(source)
       || registry.unresolvedIdentities[source]) continue;
-    if (!needsExtraction(record as RegistryRecord & SourceLifecycle)) continue;
+    if (!needsExtraction(record as RegistryRecord & SourceLifecycle) || await boundary.excludes(source)) continue;
     const current = sourceRevision(record as SourceLifecycle);
     try {
       if (await fileSha256(await safeProjectFile(root, source)) === current.sourceSha256) batch.set(source, current);

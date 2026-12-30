@@ -9,6 +9,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { canonicalEvidenceSourcePath, readProjectLayoutVersion, requireCanonicalEvidenceSourcePaths } from "../core/projectLayout.js";
 
+import { ProjectBoundary } from "../shared/projectBoundary.js";
 import { getSourceFormat, isDirectTextSourcePath, isRegisterableSourcePath } from "../shared/sourceFormats.js";
 import { atomicWrite } from "../shared/atomicWrite.js";
 import { normalizeRelativePath, sha256 } from "./fingerprints.js";
@@ -45,7 +46,7 @@ export async function readCorpusProcessingStatus(projectRoot: string): Promise<C
   await assertInitializedProject(root);
   const registry = await readSourceRegistry(root);
   const pathCollisions = await readSourcePathCollisions(root, layoutVersion);
-  const registeredPaths = validatedRegistryPaths(registry, layoutVersion);
+  const registeredPaths = await validatedRegistryPaths(root, registry, layoutVersion);
   // Check installed-copy bytes even before conversion has produced canonical text.
   const inspections = await Promise.all(registeredPaths.map(source => inspectSourceReadiness(
     root, source, registry.sources[source]!, isSystemSource(source, registry.sources[source]!)
@@ -84,7 +85,7 @@ export async function selectEmbeddableSources(projectRoot: string, requestedPath
     const layout = await readProjectLayoutVersion(root);
     if (requestedPaths === undefined) {
       const registry = await readSourceRegistry(root);
-      return loadSearchSources(root, validatedRegistryPaths(registry, layout));
+      return loadSearchSources(root, await validatedRegistryPaths(root, registry, layout));
     }
     const selected = [...new Set(requestedPaths.map(value => validateSourcePath(value, layout)))].sort();
     if (!selected.length) throw new Error("No registered sources were selected.");
@@ -212,8 +213,12 @@ function validateSourcePath(value: string, layoutVersion: 1 | 2): string {
   return normalized;
 }
 
-function validatedRegistryPaths(registry: SourceRegistry, layoutVersion: 1 | 2): string[] {
-  return requireCanonicalEvidenceSourcePaths(Object.keys(registry.sources), layoutVersion).filter(isRegisterableSourcePath);
+async function validatedRegistryPaths(root: string, registry: SourceRegistry, layoutVersion: 1 | 2): Promise<string[]> {
+  const paths = requireCanonicalEvidenceSourcePaths(Object.keys(registry.sources), layoutVersion).filter(isRegisterableSourcePath);
+  const boundary = new ProjectBoundary(root);
+  const selected: string[] = [];
+  for (const source of paths) if (!await boundary.excludes(source)) selected.push(source);
+  return selected;
 }
 
 function resolveInside(root: string, relativePath: string): string {

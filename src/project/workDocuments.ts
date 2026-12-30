@@ -1,5 +1,6 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { nestedProjectFolder } from "../shared/projectBoundary.js";
 import { atomicReplace } from "../shared/atomicReplace.js";
 import type { ProjectLayoutVersion } from "../core/projectLayout.js";
 
@@ -11,7 +12,9 @@ export async function listWorkDocuments(root: string, layout: ProjectLayoutVersi
     const directory = path.join(base, relative);
     try {
       if (await fs.realpath(directory) !== directory) return;
-      for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+      const entries = await fs.readdir(directory, { withFileTypes: true });
+      if (await nestedProjectFolder(directory, entries)) return;
+      for (const entry of entries) {
         const name = entry.name;
         if (name.startsWith("~$") || [".git", ".gitkeep", ".DS_Store", "Thumbs.db"].includes(name)) continue;
         const child = relative + "/" + name;

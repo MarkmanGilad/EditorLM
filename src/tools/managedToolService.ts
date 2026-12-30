@@ -32,6 +32,8 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
 import { readProjectLayoutVersion } from "../core/projectLayout.js";
+import { ProjectBoundary, nestedProjectFolder } from "../shared/projectBoundary.js";
+import { projectDataPath } from "../shared/sourceFormats.js";
 import { collectSourceInventory, readSourcePathCollisions, pathCollisionStatus } from "../sources/sourceDiscovery.js";
 import { getSourceFormat, isDirectTextSourcePath } from "../shared/sourceFormats.js";
 import { sourceOfTranscriptPath, visibleTranscriptPath } from "../transcription/visibleTranscript.js";
@@ -110,6 +112,8 @@ export class ManagedToolService {
     if (!["summary", "record"].includes(detail as string) || typeof refresh !== "boolean") throw new ManagedToolError("invalid_status_options", "Use detail summary or record and a boolean refresh.");
     if (detail === "record" && source === undefined) throw new ManagedToolError("source_required", "Record detail requires one source.");
     const selected = source === undefined ? undefined : this.evidenceSource(source);
+    if (selected && await new ProjectBoundary(this.projectRoot).excludes(selected))
+      throw new ManagedToolError("invalid_project_file", "Choose a source in the current project.");
     const files = selected ? [selected] : await collectFiles(this.projectRoot);
     const layoutVersion = await readProjectLayoutVersion(this.projectRoot);
     const inventory = collectSourceInventory(files, layoutVersion);
@@ -1229,7 +1233,7 @@ export class ManagedToolService {
 
   private canonicalPath(value: string, root: "sources" | "work"): string {
     const relative = this.projectRelative(value);
-    if (!relative.startsWith(`${root}/`)) throw new ManagedToolError("invalid_project_file", `The path must be beneath ${root}/.`);
+    if (projectDataPath(relative) || !relative.startsWith(`${root}/`)) throw new ManagedToolError("invalid_project_file", `The path must be beneath ${root}/.`);
     return relative;
   }
 
@@ -1458,7 +1462,9 @@ async function collectFiles(root: string): Promise<string[]> {
   async function visit(directory: string, relative: string): Promise<void> {
     let entries: import("node:fs").Dirent[];
     try { entries = await fs.readdir(directory, { withFileTypes: true }); } catch { return; }
+    if (relative && await nestedProjectFolder(directory, entries)) return;
     for (const entry of entries) {
+      if (projectDataPath(entry.name)) continue;
       const child = relative ? `${relative}/${entry.name}` : entry.name;
       if (entry.isDirectory()) await visit(path.join(directory, entry.name), child);
       else if (entry.isFile()) output.push(child);
