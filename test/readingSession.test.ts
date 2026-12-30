@@ -17,7 +17,8 @@ function setup() {
   let snapshot = {
     uri, root: "private", source: "sources/מסמך.pdf",
     canonical: { text: "one test\ntwo test\n", lines: ["one test", "two test"], version: {
-      canonicalTextSha256: "e".repeat(64), sourceSha256: sha },
+      sourceId: "source-a", versionId: "v4", canonicalRevision: 3, canonicalTextSha256: "e".repeat(64), sourceSha256: sha },
+      record: { lastProcessed: { locationMapSha256: "a".repeat(64) } },
       entries: [1, 2].map(n => ({ kind: "pdf-page", sourceLocation: "page[" + n + "]",
         parsedTextLineStart: n, parsedTextLineEnd: n })) },
     highlights: [
@@ -78,9 +79,11 @@ test("a webview can select only mapped active ranges; no raw note, arbitrary pat
   assert.equal(packet.groups[0].marks[0].first, true);
   assert.ok(!JSON.stringify(v.sent).includes("private"));
   assert.ok(!JSON.stringify(v.sent).includes("one test"));
-  await v.tag({ uri: "elsewhere", quote: "<html>", start: 11 });
+  await v.tag({ uri: "elsewhere", quote: "<html>", start: 11, sourceId: "source-b", versionId: "v2",
+    canonicalRevision: 5, locationMapSha256: "b".repeat(64) });
   assert.deepEqual(v.called.tags, [{ uri: v.port.uri, quote: "test", start: 4, end: 8,
-    sourceSha256: v.sha, canonicalTextSha256: "e".repeat(64) }]);
+    sourceId: "source-a", versionId: "v4", canonicalRevision: 3, sourceSha256: v.sha,
+    canonicalTextSha256: "e".repeat(64), locationMapSha256: "a".repeat(64) }]);
   await v.post("details", { id: "unrelated", page: 1 });
   await v.post("details", { id: "same", page: 1 });
   assert.deepEqual(v.called.details, ["same"]);
@@ -165,6 +168,28 @@ test("destination acknowledgment requires an actual first range on the current p
   await v.post("arrived", { ...good, request: 3 });
   await v.post("arrived", good);
   assert.deepEqual(answers, [false, false, true]);
+});
+
+test("an open picker belongs only to its original source generation and page rendering", async t => {
+  for (const invalidate of ["refresh", "redraw", "close", "new-frame", "hidden"]) {
+    const v = setup(), done = deferred<void>();
+    t.after(() => v.session.dispose());
+    let isCurrent: (() => boolean) | undefined;
+    v.hooks.tag = async (_selection, valid) => { isCurrent = valid; await done.promise; };
+    await v.open();
+    await v.tag();
+    assert.ok(isCurrent);
+    assert.equal(isCurrent(), true);
+    if (invalidate === "refresh") v.session.refresh();
+    if (invalidate === "redraw") await v.page(1, 2);
+    if (invalidate === "close") v.close();
+    if (invalidate === "new-frame") { v.newFrame(); await v.open(); }
+    if (invalidate === "hidden") v.port.visible = false;
+    assert.equal(isCurrent(), false, invalidate);
+    done.resolve();
+    await setImmediate();
+    assert.equal(v.called.error, 0);
+  }
 });
 
 test("closing while an active selection is being saved never opens a second picker", async () => {

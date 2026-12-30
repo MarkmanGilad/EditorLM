@@ -139,7 +139,10 @@ function validQuad(v: number[]): boolean {
 
 export function matchSelection(snapshot: ViewerSnapshot, parts: Part[], find: (page: number, key: string) => Projection | undefined): ViewerSelection | undefined {
   if (!Array.isArray(parts) || !parts.length || parts.length > 512) return;
-  const { text, version } = snapshot.canonical;
+  const { text, version, record } = snapshot.canonical;
+  const locationMapSha256 = record?.lastProcessed?.locationMapSha256;
+  if (!version.sourceId || !version.versionId || !Number.isSafeInteger(version.canonicalRevision)
+    || typeof locationMapSha256 !== "string" || !/^[0-9a-f]{64}$/.test(locationMapSha256)) return;
   const ranges: Span[] = [], fragments: ViewerFragment[] = [];
   let boxes = 0;
   for (const part of parts) {
@@ -173,7 +176,8 @@ export function matchSelection(snapshot: ViewerSnapshot, parts: Part[], find: (p
   // A partial layout is not a verified representation of the whole selection.
   return { uri: snapshot.uri, start, end, quote: text.slice(start, end),
     ...(fragments.length === ranges.length ? { fragments: fragments.sort((a, b) => a.start - b.start) } : {}),
-    canonicalTextSha256: version.canonicalTextSha256, sourceSha256: version.sourceSha256 };
+    sourceId: version.sourceId, versionId: version.versionId, canonicalRevision: version.canonicalRevision,
+    canonicalTextSha256: version.canonicalTextSha256, sourceSha256: version.sourceSha256, locationMapSha256 };
 }
 
 export function currentMarks(snapshot: ViewerSnapshot): Mark[] {

@@ -4,6 +4,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { tmpdir } from "node:os";
 import { processBasicTextSource } from "../src/sources/basicProcessing.js";
+import { inspectCanonicalTextReadiness } from "../src/sources/canonicalTextReadiness.js";
 import { readSourceRegistry, saveSourceRegistry } from "../src/sources/sourceRegistry.js";
 import { anchorFor } from "../src/tagging/anchors.js";
 import { TagFiles } from "../src/tagging/files.js";
@@ -34,6 +35,11 @@ export async function publishTestMap(root: string, file: string, text: string, e
   Object.assign(record.lastProcessed, { parsedTextPath, locationMapPath, locationMapSha256: sha(map), canonicalTextSha256: sha(text) });
   await saveSourceRegistry(root, data);
   return { parsedTextPath, locationMapPath };
+}
+
+export async function viewerPublication(root: string, source: string) {
+  const canonical = await inspectCanonicalTextReadiness(root, source);
+  return { ...canonical.version, locationMapSha256: canonical.record.lastProcessed.locationMapSha256 as string };
 }
 
 export async function saveExample(root: string, file: string, words: string) {
