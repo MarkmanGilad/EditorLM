@@ -15,6 +15,7 @@ import { writeTags } from "./store.js";
 import { localPath } from "./textEditors.js";
 
 interface AssignmentHost {
+  readonly promptToken: vscode.CancellationToken;
   rows: TagEditorState;
   guard(): void;
   refresh(files?: TagFiles): void;
@@ -87,7 +88,7 @@ export class TagAssignments {
       if (!this.recent || !data.tags.has(this.recent)) throw new TagError("changed");
       tags = [{ id: this.recent }];
     } else {
-      const result = await pickTags(data, { title, allowNote: true, preview: anchor.text,
+      const result = await pickTags(data, { cancellation: this.host.promptToken, title, allowNote: true, preview: anchor.text,
         currentMemo: existing ? data.passages.get(existing)?.note?.text : undefined });
       if (!result) return false;
       ({ tags, memo, highlightOnly } = result);
@@ -117,7 +118,7 @@ export class TagAssignments {
       ? table === "passages" ? tr("קטע אחד", "1 passage") : tr("מסמך אחד", "1 document")
       : ids.length + (table === "passages" ? tr(" קטעים", " passages") : tr(" מסמכים", " documents"));
     const choice = await pickTags(view.data, {
-      title: (remove ? tr("הסרת תגיות", "Remove tags") : tr("הוספת תגיות", "Assign tags")) + " · " + target,
+      cancellation: this.host.promptToken, title: (remove ? tr("הסרת תגיות", "Remove tags") : tr("הוספת תגיות", "Assign tags")) + " · " + target,
       multi: true, remove, eligible, summarize: selected => groupSummary(plan(selected), remove),
     });
     if (!choice) return false;
@@ -140,7 +141,7 @@ export class TagAssignments {
     const single = batch.identities.length === 1;
     this.host.guard();
     const choice = await pickTags(batch.data, {
-      title: single ? tr("תיוג מסמך שלם · ", "Tag whole document · ") + compact(batch.identities[0]!.path)
+      cancellation: this.host.promptToken, title: single ? tr("תיוג מסמך שלם · ", "Tag whole document · ") + compact(batch.identities[0]!.path)
         : batch.identities.length + tr(" מסמכים", " documents"),
       multi: !single,
       summarize: tags => groupSummary(planDocuments(batch, tags)),
@@ -170,12 +171,13 @@ export class TagAssignments {
       const option = await vscode.window.showQuickPick([
         { label: tr("קבצים בתיקייה בלבד", "Direct files only"), recursive: false },
         { label: tr("כולל תיקיות משנה", "Include subfolders"), recursive: true },
-      ], { title: tr("בחירת מסמכים מהתיקייה", "Choose documents from the folder") });
+      ], { title: tr("בחירת מסמכים מהתיקייה", "Choose documents from the folder") }, this.host.promptToken);
       if (!option) return false;
       recursive = option.recursive;
     }
     this.host.guard();
     const targets = await listTargets(this.root, folders.length ? folders : [""], recursive, files);
+    this.host.guard();
     if (!targets.length) {
       void vscode.window.showInformationMessage(tr("אין מסמכים מתאימים בתיקייה.", "No eligible documents in this folder."));
       return false;
@@ -184,7 +186,7 @@ export class TagAssignments {
       picked: files.some(f => pathKey(f) === pathKey(file)) })), {
       canPickMany: true, title: tr("בחירת מסמכים שלמים לתיוג", "Choose whole documents to tag"),
       placeHolder: tr("בחרו קבצים ואשרו כדי לבחור תגיות", "Select files and confirm to choose tags"),
-    });
+    }, this.host.promptToken);
     return picked?.length ? this.documents(picked.map(p => p.file)) : false;
   }
 }

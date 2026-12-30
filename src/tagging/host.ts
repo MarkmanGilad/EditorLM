@@ -21,6 +21,8 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
   readonly rows: TagEditorState;
   private readonly scopeId = randomUUID();
   private readonly editor: TagTextEditors;
+  private readonly prompts = new vscode.CancellationTokenSource();
+  get promptToken() { return this.prompts.token; }
   private readonly view: TagView;
   private readonly viewers: TagViewers;
   private readonly assignments: TagAssignments;
@@ -37,11 +39,12 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
   private global = false;
   private databaseEvent = false;
 
-  constructor(context: vscode.ExtensionContext, readonly root: string, private available: () => boolean) {
+  constructor(context: vscode.ExtensionContext, readonly root: string, private authorized: () => boolean,
+      private readonly replaced?: (host: ProjectTags) => void) {
     this.rows = new TagEditorState(root);
     this.assignments = new TagAssignments(root, this);
     this.editor = new TagTextEditors(root, {
-      available: () => !this.disposed && available(),
+      available: () => this.available(),
       data: () => this.rows.read(),
       selection: () => this.selection(),
       saved: file => this.invalidate(vscode.Uri.file(file)),
@@ -66,6 +69,16 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
     }, getInterfaceLocale);
     this.editor.refresh();
     this.scheduleMaintenance();
+  }
+
+  private available() {
+    if (this.disposed || !this.authorized()) return false;
+    if (this.rows.sameProject()) return true;
+    // Retire every callback, viewer and pending action belonging to the old scope.
+    // Registration will re-check workspace readiness before creating another host.
+    this.dispose();
+    this.replaced?.(this);
+    return false;
   }
 
   guard = () => {
@@ -137,6 +150,7 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
     let file = "";
     if (uri) {
       try { file = localPath(this.root, uri); } catch { return; }
+      if (/^\.editorlm(?:\/project-identity\.json)?$/i.test(file) && !this.available()) return;
       if (/^\.editorlm\//i.test(file) && !/^\.editorlm\/(?:state\/source-registry\.json|processed\/|tagging\.sqlite$)/i.test(file)) return;
       if (/^(?:\.git|\.vscode|node_modules)\//i.test(file)) return;
     }
@@ -281,7 +295,7 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
   async perform(action: PanelAction, token: string): Promise<boolean> {
     this.guard();
     if (action.type === "refresh") { this.refresh(); return true; }
-    const common = await utility(action, this.root, this.guard);
+    const common = await utility(action, this.root, this.guard, this.promptToken);
     if (common !== undefined) {
       if (common && action.type !== "help") this.refresh();
       return common;
@@ -318,16 +332,19 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
     }
     if ("ids" in action) return this.assignments.group(state, action.type.endsWith("Documents") ? "documents" : "passages",
       action.ids, action.type.startsWith("untag"));
-    const saved = await manage(this.root, action, state, this.guard);
+    const saved = await manage(this.root, action, state, this.guard, this.promptToken);
     if (saved) this.refresh();
     return saved;
   }
 
   dispose() {
+    if (this.disposed) return;
     this.disposed = true;
     clearTimeout(this.uiTimer);
     clearTimeout(this.timer);
     clearTimeout(this.maintenance);
+    this.prompts.cancel();
+    this.prompts.dispose();
     this.view.dispose();
     this.viewers.dispose();
     this.editor.dispose();

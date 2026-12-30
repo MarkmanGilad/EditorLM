@@ -13,7 +13,7 @@ export async function confirm(title: string, detail: string, action: string) {
   return action === await vscode.window.showWarningMessage(title, { modal: true, detail }, action);
 }
 
-async function backups(root: string, guard: () => void, restore = false) {
+async function backups(root: string, guard: () => void, cancellation: vscode.CancellationToken, restore = false) {
   const choices = availableBackups(root);
   let token: string | undefined;
   try { token = readTags(root, "editor").token; }
@@ -24,7 +24,7 @@ async function backups(root: string, guard: () => void, restore = false) {
       ...(token ? [{ label: tr("גבה את התיוגים בתיקיית הפרויקט", "Back up tags in this project folder"), action: "tags" }] : []),
       ...(choices.length ? [{ label: tr("שחזור מגיבוי תיוגים…", "Restore a tag backup…"), action: "restore" }] : []),
     ];
-    const answer = await vscode.window.showQuickPick(options, { title: tr("גיבוי ושחזור", "Backup and recovery"), placeHolder: backupNotice() });
+    const answer = await vscode.window.showQuickPick(options, { title: tr("גיבוי ושחזור", "Backup and recovery"), placeHolder: backupNotice() }, cancellation);
     if (!answer) return false;
     guard();
     if (answer.action === "project") {
@@ -43,8 +43,8 @@ async function backups(root: string, guard: () => void, restore = false) {
   }
   const picked = await vscode.window.showQuickPick(choices.map(c => ({
     label: new Date(c.created).toLocaleString(), detail: Math.ceil(c.size / 1024) + " KiB", backup: c,
-  })), { title: tr("בחרו את מועד הגיבוי לשחזור", "Choose a backup to restore") });
-  if (!picked || !await confirm(tr("לשחזר את התיוגים מהגיבוי?", "Restore tags from this backup?"),
+  })), { title: tr("בחרו את מועד הגיבוי לשחזור", "Choose a backup to restore") }, cancellation);
+  if (!picked || cancellation.isCancellationRequested || !await confirm(tr("לשחזר את התיוגים מהגיבוי?", "Restore tags from this backup?"),
     picked.label + "\n" + tr("התוכן הנוכחי יישמר בנפרד. לאחר השחזור היסטוריית הביטול תהיה ריקה.",
       "The current data will be preserved separately. Restored tags will have an empty undo history."), tr("שחזור", "Restore"))) return false;
   guard();
@@ -53,8 +53,8 @@ async function backups(root: string, guard: () => void, restore = false) {
   return true;
 }
 
-export async function utility(action: PanelAction, root: string, guard: () => void) {
-  if (action.type === "restore" || action.type === "backups") return backups(root, guard, action.type === "restore");
+export async function utility(action: PanelAction, root: string, guard: () => void, cancellation: vscode.CancellationToken) {
+  if (action.type === "restore" || action.type === "backups") return backups(root, guard, cancellation, action.type === "restore");
   if (action.type === "help") {
     const save = tr("גיבוי ושחזור", "Backup and recovery");
     const result = await vscode.window.showInformationMessage(tr("תיוג מסמכים וקטעים", "Tag documents and passages"), {
@@ -63,7 +63,7 @@ export async function utility(action: PanelAction, root: string, guard: () => vo
         "In Explorer choose Open for Tagging. Select words, choose Tag Passage and type the beginning of a tag. You can also tag whole files. Select a tag in Tags to revisit passages. Check changed wording before accepting it. Edit on one computer at a time.")
         + "\n\n" + backupNotice(),
     }, save);
-    if (result === save) { guard(); return backups(root, guard); }
+    if (result === save) { guard(); return backups(root, guard, cancellation); }
     return true;
   }
   return undefined;
@@ -93,7 +93,8 @@ async function erase(root: string, state: VerifiedTags, target: PurgeTarget, gua
   return true;
 }
 
-export async function manage(root: string, action: PanelAction, state: VerifiedTags, guard: () => void) {
+export async function manage(root: string, action: PanelAction, state: VerifiedTags, guard: () => void,
+    cancellation: vscode.CancellationToken) {
   const { data } = state;
   if ("id" in action) {
     await state.files.validate();
@@ -125,7 +126,7 @@ export async function manage(root: string, action: PanelAction, state: VerifiedT
   if (action.type === "editTag" || action.type === "deleteTag") {
     if (!tag) throw new TagError("changed");
     if (action.type === "editTag") {
-      const next = await tagProperties(tag);
+      const next = await tagProperties(tag, cancellation);
       if (!next) return false;
       edit.editTag(next.name, next.color, next.definition, tag.id);
     } else {
@@ -151,7 +152,7 @@ export async function manage(root: string, action: PanelAction, state: VerifiedT
       return true;
     }
     if (action.type === "note") {
-      const text = await askNote(item.note?.text);
+      const text = await askNote(cancellation, item.note?.text);
       if (text === undefined) return false;
       edit.memo(item.id, text);
     } else if (action.type === "deletePassage") {
