@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { isMediaSourcePath } from "../shared/sourceFormats.js";
 import { anchorFor } from "./anchors.js";
 import { checkViewerSelection } from "./checkViewerSelection.js";
 import type { ViewerFragment } from "./viewerContract.js";
@@ -72,10 +73,10 @@ export async function saveCapture(root: string, pending: Capture, input: Passage
   const tags = input.tags.length ? edit.link("passages", [item.id], input.tags) : [];
   if (input.memo !== undefined) edit.memo(item.id, input.memo);
   const token = await writeTags(root, pending.data.token, edit.changes(), {
-    validate: async () => { await files.validate(); input.guard?.(); },
+    validate: async () => { await files.validate(); input.guard?.(); }, confirm: files.confirm,
   });
   session?.saved(edit.data, token);
-  return { token, id: item.id, tags, documentId: doc.id, changed: token !== pending.data.token };
+  return { token, id: item.id, tags, documentId: doc.id, changed: token !== pending.data.token, files };
 }
 
 export interface DocumentBatch {
@@ -132,12 +133,13 @@ export async function saveDocuments(root: string, batch: DocumentBatch, group: G
   const files = new TagFiles(root);
   const current = new Map<string, DocumentIdentity>();
   for (const file of batch.files) {
-    const { doc } = await files.opened(file, false);
+    const { doc } = await files.opened(file, isMediaSourcePath(file));
     current.set(doc.identity.path, doc.identity);
   }
   if (!isDeepStrictEqual(batch.identities, [...current.values()])) throw new TagError("changed");
-  return writeTags(root, batch.data.token, group.edit.changes(), { bulk: group.ids.length > 1,
-    validate: async () => { await files.validate(); guard?.(); } });
+  const token = await writeTags(root, batch.data.token, group.edit.changes(), { bulk: group.ids.length > 1,
+    validate: async () => { await files.validate(); guard?.(); }, confirm: files.confirm });
+  return { token, files };
 }
 
 export function checkGroup(verified: VerifiedTags, ids: string[], table: TargetType) {

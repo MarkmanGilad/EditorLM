@@ -4,12 +4,13 @@ import { getInterfaceLocale } from "../ui/interfaceLocale.js";
 import { manage, utility } from "./admin.js";
 import { TagAssignments } from "./assignments.js";
 import { TagEditorState } from "./editorState.js";
+import type { TagFiles } from "./files.js";
 import { pathKey, TagError } from "./model.js";
 import { TagNavigation } from "./navigation.js";
 import type { PanelAction, PanelFocus, PanelHost, PanelState, TagView } from "./panelContract.js";
 import { explanation, panel, tr } from "./presentation.js";
 import { moveTags, verifyTags } from "./review.js";
-import { maintainTags, tagToken } from "./store.js";
+import { maintainTags, tagDatabase, tagToken } from "./store.js";
 import { createTagView } from "./tagView.js";
 import { activeUri, dirty, localPath, TagTextEditors } from "./textEditors.js";
 import { registerTagViewers } from "./viewerBridge.js";
@@ -25,12 +26,14 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
   private readonly navigation: TagNavigation;
   private disposed = false;
   private selected = "";
+  private painting?: TagFiles;
   private timer?: NodeJS.Timeout;
   private uiTimer?: NodeJS.Timeout;
   private maintenance?: NodeJS.Timeout;
   private maintenanceAt = 0;
   private changed = new Set<string>();
   private global = false;
+  private databaseEvent = false;
 
   constructor(context: vscode.ExtensionContext, readonly root: string, private available: () => boolean) {
     this.rows = new TagEditorState(root);
@@ -99,10 +102,14 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
     this.uiTimer = setTimeout(() => { if (!this.disposed) this.view.refresh(); }, 180);
   }
 
-  refresh() {
+  refresh(files?: TagFiles) {
     if (this.disposed) return;
-    this.view.refresh();
-    this.editor.refresh();
+    // Share only the verification performed by this save, during this synchronous render dispatch.
+    // Every later command, panel request or file event starts a new source check.
+    clearTimeout(this.uiTimer);
+    this.painting = files;
+    try { this.view.refresh(); } finally { this.painting = undefined; }
+    this.editor.refresh(undefined, false, files);
     this.viewers.refresh();
     this.scheduleMaintenance();
   }
@@ -115,11 +122,17 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
       if (/^\.editorlm\//i.test(file) && !/^\.editorlm\/(?:state\/source-registry\.json|processed\/|tagging\.sqlite$)/i.test(file)) return;
       if (/^(?:\.git|\.vscode|node_modules)\//i.test(file)) return;
     }
-    if (!file || /^\.editorlm\//i.test(file)) this.global = true;
+    if (pathKey(file) === pathKey(tagDatabase)) this.databaseEvent = true;
+    else if (!file || /^\.editorlm\//i.test(file)) this.global = true;
     else this.changed.add(file);
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       if (this.disposed || !this.available()) return;
+      if (this.databaseEvent) {
+        this.databaseEvent = false;
+        if (!this.rows.currentLocalWrite()) this.global = true;
+      }
+      if (!this.global && !this.changed.size) return;
       const single = !this.global && this.changed.size === 1 ? [...this.changed][0] : undefined;
       this.global = false;
       this.changed.clear();
@@ -146,7 +159,8 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
 
   async checked(token?: string) {
     this.guard();
-    const view = await verifyTags(this.root, { data: this.rows.read(), editor: true, dirty, trails: this.editor.trails() });
+    const view = await verifyTags(this.root, { data: this.rows.read(), editor: true, dirty,
+      files: token === undefined ? this.painting : undefined, trails: this.editor.trails() });
     this.guard();
     if (token !== undefined && view.fingerprint !== token) throw new TagError("changed");
     return view;

@@ -150,6 +150,6 @@ export async function manage(root: string, action: PanelAction, state: VerifiedT
     } else throw new TagError("invalid");
   }
   guard();
-  const token = await writeTags(root, data.token, edit.changes(), { bulk, validate: async () => { await state.files.validate(); guard(); } });
+  const token = await writeTags(root, data.token, edit.changes(), { bulk, validate: async () => { await state.files.validate(); guard(); }, confirm: state.files.confirm });
   return token !== data.token;
 }

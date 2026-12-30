@@ -112,7 +112,7 @@ export async function verifyTags(root: string, options: Check = {}): Promise<Ver
   });
   const changes = edit.changes();
   if (options.editor && changes.length) {
-    const token = await writeTags(root, data.token, changes, { automatic: true, validate: () => files.validate() });
+    const token = await writeTags(root, data.token, changes, { automatic: true, validate: () => files.validate(), confirm: files.confirm });
     result.data = readTags(root, "editor");
     if (result.data.token !== token) throw new TagError("changed");
   } else {
@@ -146,5 +146,5 @@ export async function moveTags(root: string, moves: { from: string; to: string }
       edit.data.documents.set(old.id, { ...old, path: doc.identity.path });
     }
   }
-  return writeTags(root, state.token, edit.changes(), { automatic: true, validate: () => files.validate() });
+  return writeTags(root, state.token, edit.changes(), { automatic: true, validate: () => files.validate(), confirm: files.confirm });
 }

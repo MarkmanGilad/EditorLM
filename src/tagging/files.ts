@@ -1,4 +1,5 @@
 import * as fs from "node:fs/promises";
+import { lstatSync, realpathSync, type BigIntStats } from "node:fs";
 import * as path from "node:path";
 import { TextDecoder } from "node:util";
 import { existingProjectPath, withProjectPathCache } from "../shared/projectPaths.js";
@@ -44,16 +45,20 @@ async function internal(root: string, relative: string) {
   return actual;
 }
 
+function stamp(st: BigIntStats) {
+  if (!st.isFile() || st.nlink !== 1n) throw new TagError("outside_project");
+  return [st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs, st.birthtimeNs].join("/");
+}
+
 async function track(root: string, relative: string) {
   const physical = await internal(root, relative);
   const st = await fs.lstat(physical, { bigint: true });
-  if (!st.isFile() || st.nlink !== 1n) throw new TagError("outside_project");
-  return { physical, stamp: [st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs].join("/") };
+  return { physical, stamp: stamp(st) };
 }
 
 /** One operation, never a cache across UI choices, saves, pagination or MCP calls. */
 export class TagFiles {
-  private readonly checked = new Map<string, string | undefined>();
+  private readonly checked = new Map<string, Awaited<ReturnType<typeof track>> | undefined>();
   private readonly loaded = new Map<string, Promise<TagDocument>>();
   private registryRead?: Promise<SourceRegistry>;
   private readonly snapshots = new Map<string, { transcript: Transcript; corrections?: TextCorrections }>();
@@ -64,10 +69,23 @@ export class TagFiles {
     let observed;
     try { observed = await track(this.root, relative); }
     catch (error) { if (!optional || !missing(error)) throw error; }
-    if (this.checked.has(relative) && this.checked.get(relative) !== observed?.stamp) throw new TagError("changed");
-    this.checked.set(relative, observed?.stamp);
+    if (this.checked.has(relative) && this.checked.get(relative)?.stamp !== observed?.stamp) throw new TagError("changed");
+    this.checked.set(relative, observed);
     return observed?.physical;
   }
+
+  // Recheck the same file identities after waiting for the writer and immediately before commit.
+  // The content, registry and mappings were already verified asynchronously in this operation.
+  confirm = () => {
+    try {
+      for (const [relative, expected] of this.checked) {
+        const file = expected?.physical ?? path.join(this.root, relative);
+        const current = lstatSync(file, { bigint: true, throwIfNoEntry: false });
+        if (expected?.stamp !== (current && stamp(current)) ||
+          current && pathKey(realpathSync.native(file)) !== pathKey(file)) throw new TagError("changed");
+      }
+    } catch { throw new TagError("changed"); }
+  };
 
   private async readRegistry() {
     await this.observe(registryRelative, true);

@@ -2,7 +2,9 @@ import * as fs from "node:fs/promises";
 import * as vscode from "vscode";
 import { capture, checkGroup, planDocuments, planGroup, prepareDocuments, saveCapture, saveDocuments, type Selection } from "./actions.js";
 import { backupNotice, confirm } from "./admin.js";
-import { listTargets } from "./files.js";
+import { listTargets, type TagFiles } from "./files.js";
+import { isMediaSourcePath } from "../shared/sourceFormats.js";
+import { sourceOfTranscriptPath } from "../transcription/visibleTranscript.js";
 import type { TagEditorState } from "./editorState.js";
 import { documentFor, pathKey, TagEdit, TagError, type TagChoice, type TargetType } from "./model.js";
 import type { PanelFocus } from "./panelContract.js";
@@ -15,7 +17,7 @@ import { localPath } from "./textEditors.js";
 interface AssignmentHost {
   rows: TagEditorState;
   guard(): void;
-  refresh(): void;
+  refresh(files?: TagFiles): void;
   show(focus?: PanelFocus): Promise<void>;
   checked(token: string): Promise<VerifiedTags>;
   warn(error: unknown): void;
@@ -27,13 +29,20 @@ export class TagAssignments {
 
   constructor(private root: string, private host: AssignmentHost) {}
 
-  private saved(before: string, token: string, focus: PanelFocus, message = tr("התיוג נשמר.", "Tag saved.")) {
+  private async verifying<T>(paths: string | string[], check: () => Promise<T>) {
+    const sources = Array.isArray(paths) ? paths : [paths];
+    if (!sources.some(source => isMediaSourcePath(sourceOfTranscriptPath(source) ?? source))) return check();
+    const status = vscode.window.setStatusBarMessage("$(sync~spin) " + tr("מאמת מקור…", "Verifying source…"));
+    try { return await check(); } finally { status.dispose(); }
+  }
+
+  private saved(before: string, token: string, focus: PanelFocus, message = tr("התיוג נשמר.", "Tag saved."), files?: TagFiles) {
     this.host.guard();
     if (before === token) {
       void vscode.window.showInformationMessage(tr("הבחירה כבר נשמרה. לא נוצרו כפילויות.", "Already saved. No duplicate links were added."));
       return false;
     }
-    this.host.refresh();
+    this.host.refresh(files);
     const show = tr("הצג", "Show"), undo = tr("ביטול תיוג", "Undo");
     void Promise.resolve(vscode.window.showInformationMessage(message + (before ? "" : " " + backupNotice()), show, undo))
       .then(async action => {
@@ -50,7 +59,7 @@ export class TagAssignments {
   async passage(selection: Selection, guard: () => void, quick = false) {
     this.host.guard();
     guard();
-    const pending = await capture(this.root, selection, this.host.rows);
+    const pending = await this.verifying(selection.source, () => capture(this.root, selection, this.host.rows));
     const { data, anchor, existing } = pending;
     const location = locationOf(anchor);
     const detail = [location, caveat(anchor, pending.identity.path)].filter(Boolean).join(" · ");
@@ -81,11 +90,12 @@ export class TagAssignments {
         location, tr("שמירה", "Save"))) return false;
     const ensure = () => { this.host.guard(); guard(); };
     ensure();
-    const result = await saveCapture(this.root, pending, { tags, memo, highlightOnly, reselect: replace?.passage, guard: ensure }, this.host.rows);
+    const result = await this.verifying(selection.source, () => saveCapture(this.root, pending,
+      { tags, memo, highlightOnly, reselect: replace?.passage, guard: ensure }, this.host.rows));
     this.recent = result.tags.length === 1 ? result.tags[0] : undefined;
     return this.saved(data.token, result.token, { passageId: result.id },
       highlightOnly ? tr("ההדגשה נשמרה.", "Highlight saved.") :
-      memo !== undefined ? tr("הקטע וההערה עודכנו.", "Passage and note updated.") : undefined);
+      memo !== undefined ? tr("הקטע וההערה עודכנו.", "Passage and note updated.") : undefined, result.files);
   }
 
   async group(view: VerifiedTags, table: TargetType, ids: string[], remove: boolean) {
@@ -105,19 +115,20 @@ export class TagAssignments {
     });
     if (!choice) return false;
     this.host.guard();
-    const fresh = await this.host.checked(view.fingerprint);
+    const paths = [...view.loaded.values()].map(doc => doc.identity.path);
+    const fresh = await this.verifying(paths, () => this.host.checked(view.fingerprint));
     checkGroup(fresh, ids, table);
     const batch = plan(choice.tags);
     const token = await writeTags(this.root, view.data.token, batch.edit.changes(), {
-      bulk: ids.length > 1, validate: async () => { await fresh.files.validate(); this.host.guard(); },
+      bulk: ids.length > 1, validate: async () => { await fresh.files.validate(); this.host.guard(); }, confirm: fresh.files.confirm,
     });
     this.host.rows.saved(batch.edit.data, token);
-    return this.saved(view.data.token, token, table === "documents" ? { documentIds: ids } : { passageIds: ids }, groupSummary(batch, remove));
+    return this.saved(view.data.token, token, table === "documents" ? { documentIds: ids } : { passageIds: ids }, groupSummary(batch, remove), fresh.files);
   }
 
   async documents(selected: string[]) {
     this.host.guard();
-    const batch = await prepareDocuments(this.root, selected);
+    const batch = await this.verifying(selected, () => prepareDocuments(this.root, selected));
     const single = batch.identities.length === 1;
     this.host.guard();
     const choice = await pickTags(batch.data, {
@@ -129,9 +140,9 @@ export class TagAssignments {
     if (!choice) return false;
     this.host.guard();
     const group = planDocuments(batch, choice.tags);
-    const token = await saveDocuments(this.root, batch, group, () => this.host.guard());
+    const { token, files } = await this.verifying(selected, () => saveDocuments(this.root, batch, group, () => this.host.guard()));
     this.host.rows.saved(group.edit.data, token);
-    return this.saved(batch.data.token, token, { documentIds: group.ids }, groupSummary(group));
+    return this.saved(batch.data.token, token, { documentIds: group.ids }, groupSummary(group), files);
   }
 
   async explorer(uri?: vscode.Uri, selected?: readonly vscode.Uri[]) {
