@@ -142,6 +142,29 @@ function comparable(row?: Entity) {
   return row && "links" in row ? { ...row, links: [...row.links].sort(byTag) } : row;
 }
 
+/** A verified relocation is not a user edit. Undo a link or note on the current anchor. */
+function projected(current?: Entity, expected?: Entity, value?: Entity) {
+  if (isDeepStrictEqual(comparable(current), comparable(expected))) return value;
+  if (current && expected && "links" in current && "links" in expected && current.id === expected.id) {
+    if (!("anchor" in current) && !("anchor" in expected) && isDeepStrictEqual([...current.links].sort(byTag), [...expected.links].sort(byTag))) {
+      if (!value) return;
+      if ("links" in value && !("anchor" in value)) return { ...current, links: value.links };
+    }
+    if ("anchor" in current && "anchor" in expected) {
+      const authored = ({ anchor, review, ...user }: Passage) => ({ ...user, links: [...user.links].sort(byTag) });
+      if (isDeepStrictEqual(authored(current), authored(expected))) {
+        if (!value) return;
+        if ("anchor" in value) {
+          if (value.review !== expected.review || !isDeepStrictEqual(value.anchor, expected.anchor)) return value;
+          const { review, ...other } = value;
+          return { ...other, anchor: current.anchor, ...(current.review ? { review: true as const } : {}) };
+        }
+      }
+    }
+  }
+  throw new TagError("conflict");
+}
+
 function reverse(db: DatabaseSync, project: string, redo: boolean) {
   const row = db.prepare("SELECT id,changes FROM history WHERE applied=? ORDER BY id " + (redo ? "ASC" : "DESC") + " LIMIT 1").get(redo ? 0 : 1);
   if (!row) throw new TagError("changed");
@@ -149,8 +172,8 @@ function reverse(db: DatabaseSync, project: string, redo: boolean) {
   const edits = historyChanges(String(row.changes));
   const result = edits.map(({ id, table, before, after }) => {
     const expected = redo ? before : after, value = redo ? after : before;
-    if (!isDeepStrictEqual(comparable(data[table].get(id)), comparable(expected))) throw new TagError("conflict");
-    return { table, id, before: expected, after: value };
+    const current = data[table].get(id);
+    return { table, id, before: current, after: projected(current, expected, value) };
   });
   writeRows(db, result);
   db.prepare("UPDATE history SET applied=? WHERE id=?").run(redo ? 1 : 0, row.id!);
