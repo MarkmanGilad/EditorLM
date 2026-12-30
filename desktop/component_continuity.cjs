@@ -65,7 +65,8 @@ const coreAdaptations = {
   'out/src/extension.js':['editorlm.openSlideAt','editorlm.openSlideEvidenceLink','editorlm.openPdfAtPage','editorlm.openPdfEvidenceLink',
     'componentRestart','show-desktop-update','_editorlm.waitForAssistantView','workspace-chat',
     'EDITORLM_DESKTOP_SELECTED_AGENTS','desktop_agent_selection_unavailable','agentProgress','agentInstallPercent','assistantProgressText',
-    'registerTagging','editorlm.tagsReady','registerTagViewers','trackPdfView','readTagQuery','find_tagged'],
+    'registerTagging','editorlm.tagsReady','registerTagViewers','trackPdfView','readTagQuery','find_tagged',
+    'nestedProjectFolder','locationMapSha256'],
   'out/src/core/agentHosts.js':['desktopStarterHosts','EDITORLM_DESKTOP_SELECTED_AGENTS','invalid_desktop_assistant_selection'],
   'out/src/gateway/desktopSession.js':['componentReady','componentRestart','addDesktopAgent','desktop_agent_selection_unavailable',
     'Codex Audio','agentInstallPercent','retry-download'],
@@ -88,6 +89,7 @@ const coreAdaptations = {
   'out/src/gateway/ocrGatewayClient.js':['OcrGatewayClient'],
   'out/src/ui/desktopAgents.js':['prepareDesktopAgents','onDesktopAgentAdded','desktopAgentVerified','trustGranted'],
   'out/src/mcp/issueApproval.js':['IssueApproval'],
+  'out/src/shared/projectBoundary.js':['ProjectBoundary','nestedProjectFolder','projectDataPath'],
   'out/src/shared/issueReport.js':['buildIssueReport','redactIssueText'],
   'out/src/integrations/editorLmBridge.js':['readTagQuery','find_tagged'],
   'out/src/integrations/pdfViewer.js':['trackPdfView'],
@@ -102,7 +104,7 @@ const coreAdaptations = {
   'out/src/tagging/viewerPorts.js':['editorlm-reading-tags/v1','trackPdfView'],
   'out/src/tagging/viewerBridge.js':['registerTagViewers','ooxmlViewer.docxEditor','editorlm.pdfView'],
   'out/src/tagging/readingSession.js':['ReadingSession','matchSelection','retainedWords'],
-  'out/src/tagging/viewerMapping.js':['matchSelection','physicalPage','wordLocations','pdf-user-space'],
+  'out/src/tagging/viewerMapping.js':['matchSelection','physicalPage','wordLocations','pdf-user-space','locationMapSha256'],
   'out/src/tagging/viewerScan.js':['retainedWords','projectWords'],
   'resources/tagging/panel.css':['--vscode-sideBar-background'],
   'resources/tagging/panel.js':['acquireVsCodeApi','postMessage','perform'],
@@ -111,7 +113,7 @@ const coreAdaptations = {
   'resources/tagging/rows.js':['function isolated','Tag passage'],
   'resources/pdf-viewer/assets/main.mjs':['initialPage','goToPage','attachPdfTags'],
   'resources/pdf-viewer/assets/pdfReadingTags.mjs':['attachPdfTags','installReadingTags','convertToPdfPoint','pdfQuad'],
-  'resources/pdf-viewer/assets/readingTags.mjs':['installReadingTags','editorlm-reading-tags/v1','elm-reading-chip','@media print']
+  'resources/pdf-viewer/assets/readingTags.mjs':['installReadingTags','editorlm-reading-tags/v1','elm-reading-chip','@media print','sameText','currentText']
 };
 
 // Check executable paths and their calling sites, not only the vendor version.

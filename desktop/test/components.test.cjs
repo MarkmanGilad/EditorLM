@@ -402,6 +402,8 @@ test('packaging rejects unadapted viewers and missing navigation, direction, ref
     ['ui/desktopAgents','onDesktopAgentAdded'],
     ['extension','registerTagging'], ['extension','registerTagViewers'], ['extension','readTagQuery'],
     ['tagging/registration','editorlm.tagsReady'], ['tagging/viewerMapping','wordLocations'],
+    ['extension','nestedProjectFolder'], ['shared/projectBoundary','ProjectBoundary'],
+    ['extension','locationMapSha256'], ['tagging/viewerMapping','locationMapSha256'],
     ['tagging/readingSession','retainedWords'], ['integrations/pdfViewer','trackPdfView'],
     ['mcp/server','editorlm_find_tagged'], ['integrations/codexMcpConfig','editorlm_list_tags']
   ]) {
@@ -413,7 +415,7 @@ test('packaging rejects unadapted viewers and missing navigation, direction, ref
   }
   for (const marker of ['recoverAzureOcr','checkSchoolAccess','openSystemPdf','editorlm.openSlideAt',
     'registerClaudeGuidance','prepareDesktopMcp','codexQueuePatchVersionFamily','RegistryBusyError','initialPage',
-    'attachPdfTags','pdfQuad','editorlm-reading-tags/v1','TagResults','registerWebviewViewProvider']) {
+    'attachPdfTags','pdfQuad','currentText','sameText','editorlm-reading-tags/v1','TagResults','registerWebviewViewProvider']) {
     const broken = core.map(row => ({...row,
       data:Buffer.from(Buffer.from(row.data,'base64').toString().replace(marker,'missing')).toString('base64')}));
     assert.throws(()=>check(broken),/adaptation/,marker);
