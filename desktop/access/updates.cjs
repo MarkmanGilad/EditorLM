@@ -210,7 +210,9 @@ function validComponentPath(name) {
 function validateAgents(rows) {
   const ids = ['openai.chatgpt','anthropic.claude-code'];
   if (!Array.isArray(rows) || rows.length !== ids.length || !ids.every(id =>
-    rows.some(row => row?.id === id && versionPattern.test(row.version) && hex.test(row.windows) && hex.test(row.macos))))
+    rows.some(row => row?.id === id && versionPattern.test(row.version) && hex.test(row.windows) && hex.test(row.macos) &&
+      (row.windowsEngineSha256 === undefined ||
+        (id === 'openai.chatgpt' && typeof row.windowsEngineSha256 === 'string' && hex.test(row.windowsEngineSha256))))))
     throw Error('Invalid approved agent versions');
 }
 

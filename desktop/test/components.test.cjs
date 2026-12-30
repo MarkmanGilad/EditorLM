@@ -336,6 +336,11 @@ test('every follow-up snapshot carries prior overrides, retains approvals, and r
     ['package.json',...Object.keys(coreAdaptations)].map(name=>'editorlm.editorlm/'+name).sort());
   const invalid=agents.map((agent,i)=>i ? agent : {...agent,windows:'f'.repeat(64)});
   await assert.rejects(build({...replaced,agents:invalid}),/checksums changed/);
+  for (const [index,pin,pattern] of [[0,'wrong',/Invalid approved/],[1,'f'.repeat(64),/Invalid approved/],
+      [0,undefined,/Missing approved/],[0,'e'.repeat(64),/checksums changed/]]) {
+    const changed=agents.map((agent,i)=>i===index ? {...agent,windowsEngineSha256:pin} : agent);
+    await assert.rejects(build({...replaced,agents:changed}),pattern);
+  }
   await fs.unlink(path.join(core,'desktop-ocr.json'));
   await assert.rejects(build(replaced),/adaptation.*desktop-ocr/);
   await fs.unlink(path.join(core,'out/src/extension.js'));

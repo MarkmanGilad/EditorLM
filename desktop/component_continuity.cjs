@@ -160,7 +160,9 @@ function completeSnapshot(options, files) {
   for (const prior of parent.agents ?? []) {
     const next = agents.find(a=>a.id === prior.id);
     // The installed updater treats the same id/version as already installed.
-    if (next.version === prior.version && (next.windows !== prior.windows || next.macos !== prior.macos))
+    if (prior.windowsEngineSha256 && !next.windowsEngineSha256) throw Error('Missing approved Windows engine checksum');
+    if (next.version === prior.version && (next.windows !== prior.windows || next.macos !== prior.macos ||
+        (prior.windowsEngineSha256 && prior.windowsEngineSha256 !== next.windowsEngineSha256)))
       throw Error('Agent checksums changed without a new version: '+next.id);
   }
   return {format:1,files:result,agents};

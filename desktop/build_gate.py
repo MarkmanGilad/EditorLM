@@ -271,10 +271,9 @@ def verify_editor_adaptations(payload, target):
         checksum = base64.b64encode(hashlib.sha256(file.read_bytes()).digest()).decode("ascii").rstrip("=")
         if product["checksums"].get(relative) != checksum:
             raise ValueError("Review staged editor checksum " + relative)
-    audio = "codex-audio.json"
-    if (json.loads((app / "out/editorlm-access" / audio).read_bytes()) !=
-            json.loads((HERE / "access" / audio).read_bytes())):
-        raise ValueError("Review the staged voice package pin")
+    for asset in ("agents.json", "codex-audio.json", "codex-engine.cjs", "prepare-agents.cjs"):
+        if (app / "out/editorlm-access" / asset).read_bytes() != (HERE / "access" / asset).read_bytes():
+            raise ValueError("Review the staged provider files: " + asset)
     verify_copilot(app / "extensions/copilot", target)
     configure_copilot_apis(app, product, verify=True)
     cli = (app / "out" / CLI_MAIN).read_bytes()

@@ -6,6 +6,7 @@ const fs = require('node:fs/promises');
 const {setTimeout:delay} = require('node:timers/promises');
 const path = require('node:path');
 const audio = require('./codex-audio.json');
+const {isolatedEnvironment} = require('./codex-engine.cjs');
 const {createReadStream} = require('node:fs');
 const primaryIds = ['openai.chatgpt','anthropic.claude-code'];
 const bundledId = 'github.copilot-chat';
@@ -47,8 +48,34 @@ async function registered(extensions, records, id, version) {
     const manifest = JSON.parse(await fs.readFile(path.join(extensions, row.relativeLocation, 'package.json'), 'utf8'));
     if ((manifest.publisher + '.' + manifest.name).toLowerCase() !== id || manifest.version !== row.version) return false;
     if (manifest.main) await fs.access(path.join(extensions, row.relativeLocation, manifest.main));
-    return true;
+    return row.relativeLocation;
   } catch { return false; }
+}
+
+function checksEngine(agent, platform) {
+  return platform === 'windows' && agent.id === 'openai.chatgpt' && !!agent.windowsEngineSha256;
+}
+
+// A process exit after the CLI registered the extension must not bypass the
+// one-time check. Reuse the installed bytes and the original extraction ticket.
+async function pendingEngine(agent, platform, userData) {
+  if (!checksEngine(agent, platform)) return false;
+  try {
+    const folder = await cacheFolder(userData,agent.id,false);
+    const entries = await fs.readdir(folder, {withFileTypes:true});
+    return entries.some(item => item.isFile() && /^stage-[a-f0-9]{24}\.pending$/.test(item.name));
+  } catch (error) { if (error.code !== 'ENOENT') throw error; return false; }
+}
+
+async function checkEngine({agent, location, executable, extensions, report, signal}) {
+  report(providers[agent.id], 'verifying');
+  const temp = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'elm-engine-'));
+  try {
+    const env = isolatedEnvironment(temp,process.env.SystemRoot || 'C:\\Windows');
+    await execute(executable, [path.join(__dirname, 'codex-engine.cjs'),extensions,location,agent.version,agent.windowsEngineSha256],
+      {cwd:temp, windowsHide:true, env:{...env,ELECTRON_RUN_AS_NODE:'1'}, timeout:75000, signal, maxBuffer:16384});
+  } catch { throw Error('agent_registration'); }
+  finally { await fs.rm(temp,{recursive:true,force:true,maxRetries:3}).catch(()=>{}); }
 }
 
 // Provider VSIXs are hundreds of MB. Resume a known-length interrupted file
@@ -154,16 +181,21 @@ async function recoverExtractions(folder, extensions) {
   }
 }
 
-// Single application instance. Each verified file survives a failed extraction
-// or a closed window. Never infer integrity from the name or the file length.
-async function verifiedPackage({userData, id, agent, platform, report, signal, ...options}) {
+async function cacheFolder(userData, id, create) {
   let folder = userData;
   for (const segment of ['agent-cache', id]) {
     folder = path.join(folder, segment);
-    await fs.mkdir(folder, {recursive:true, mode:0o700});
+    if (create) await fs.mkdir(folder, {recursive:true, mode:0o700});
     const stat = await fs.lstat(folder);
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw Object.assign(Error('cache'),{code:'EACCES'});
   }
+  return folder;
+}
+
+// Single application instance. Each verified file survives a failed extraction
+// or a closed window. Never infer integrity from the name or the file length.
+async function verifiedPackage({userData, id, agent, platform, report, signal, ...options}) {
+  const folder = await cacheFolder(userData,id,true);
   const file = path.join(folder, id + '.vsix');
   const partial = file + '.download';
   await fs.rm(partial, {force:true});
@@ -205,7 +237,9 @@ async function readCatalog(catalog, platform) {
   if (!['windows','macos'].includes(platform) || !Array.isArray(rows) || rows.length !== primaryIds.length) throw Error('agent_catalog');
   for (const id of primaryIds) {
     const agent = rows.find(row => row.id === id);
-    if (!agent || !/^\d+\.\d+\.\d+$/.test(agent.version) || !/^[0-9a-f]{64}$/.test(agent[platform])) throw Error('agent_catalog');
+    if (!agent || !/^\d+\.\d+\.\d+$/.test(agent.version) || !/^[0-9a-f]{64}$/.test(agent[platform]) ||
+        (agent.windowsEngineSha256 !== undefined && (id !== 'openai.chatgpt' || typeof agent.windowsEngineSha256 !== 'string' ||
+            !/^[0-9a-f]{64}$/.test(agent.windowsEngineSha256)))) throw Error('agent_catalog');
   }
   if (audio.id !== 'openai.codex-audio' || !/^\d+\.\d+\.\d+$/.test(audio.version) || !/^[0-9a-f]{64}$/.test(audio.sha256)) throw Error('agent_catalog');
   return [...rows, {...audio, [platform]:audio.sha256}];
@@ -221,9 +255,20 @@ async function prepareAgents({appRoot, executable, extensions, userData, catalog
     const agent = rows.find(row => row.id === id);
     if (!agent) throw Error('agent_catalog');
     const complete = records => registered(extensions, records, id, id === audio.id ? undefined : agent.version);
-    if (await complete(initial)) { report(providers[id], 'ready'); return; }
+    const installed = await complete(initial);
     let stage = 'download', started = Date.now();
     try {
+      if (installed) {
+        if (await pendingEngine(agent, platform, userData)) {
+          stage = 'registration';
+          await checkEngine({agent,location:installed,executable,extensions,report,signal});
+          const folder = await cacheFolder(userData,id,false);
+          await recoverExtractions(folder,extensions);
+          await fs.unlink(path.join(folder,id+'.vsix')).catch(()=>{});
+        }
+        report(providers[id], 'ready');
+        return;
+      }
       const file = await verifiedPackage({userData,id,agent,target,platform,report,signal});
       const install = installing.then(async () => {
         signal?.throwIfAborted();
@@ -249,7 +294,9 @@ async function prepareAgents({appRoot, executable, extensions, userData, catalog
           throw error;
         }
         stage = 'registration';
-        if (!await complete(await readExtensions(extensions))) throw Error('agent_registration');
+        const location = await complete(await readExtensions(extensions));
+        if (!location) throw Error('agent_registration');
+        if (checksEngine(agent, platform)) await checkEngine({agent,location,executable,extensions,report,signal});
         await fs.unlink(receipt).catch(()=>{});
         await fs.unlink(file).catch(()=>{});
         report(providers[id], 'ready');
@@ -291,8 +338,9 @@ async function planAgents(options, selection) {
   if (!first) return undefined;
   const foreground = [], deferred = [];
   for (const id of [...primaryIds, audio.id]) {
-    const version = rows.find(row => row.id === id).version;
-    if (await registered(extensions, records, id, id === audio.id ? undefined : version)) {
+    const agent = rows.find(row => row.id === id);
+    if (await registered(extensions, records, id, id === audio.id ? undefined : agent.version) &&
+        !await pendingEngine(agent, platform, options.userData)) {
       options.report(providers[id], 'ready');
     } else if (id === first || existing.includes(id)) foreground.push(id);
     else deferred.push(id);

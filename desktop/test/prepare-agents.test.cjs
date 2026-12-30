@@ -129,6 +129,66 @@ async function stagedFixture(t) {
   return {opts, requests, events, fail, audio:audio.id, ids, installs:async()=> (await fs.readFile(path.join(root,'installs'),'utf8')).trim().split('\n')};
 }
 
+test('only the pinned Windows engine can run the isolated version probe',async t=>{
+  const {verifiedEngine,isolatedEnvironment}=require('../access/codex-engine.cjs');
+  const {opts}=await stagedFixture(t);
+  const env=isolatedEnvironment(opts.appRoot,'C:\\Windows');
+  assert.deepEqual(Object.keys(env).sort(),['APPDATA','CODEX_HOME','HOME','LOCALAPPDATA','PATH','SystemRoot','TEMP','TMP','USERPROFILE','WINDIR']);
+  for(const field of ['USERPROFILE','APPDATA','LOCALAPPDATA','CODEX_HOME','HOME','TEMP','TMP']) assert.equal(env[field],opts.appRoot);
+  const folder='openai.chatgpt-1.2.3-win32-x64', base=path.join(opts.extensions,folder);
+  const bin=path.join(base,'bin','windows-x86_64'), file=path.join(bin,'codex.exe');
+  const bytes=Buffer.from('regular file only, never execute in this test');
+  const hash=createHash('sha256').update(bytes).digest('hex');
+  await fs.mkdir(bin,{recursive:true}); await fs.writeFile(file,bytes);
+  const verify=(dir=folder,pin=hash)=>verifiedEngine(opts.extensions,dir,'1.2.3',pin);
+  assert.equal(await verify(),file);
+  for(const unsafe of ['..','../'+folder,folder+'/..',base,'openai.chatgpt-1.2.4',folder+'-other'])
+    await assert.rejects(verify(unsafe),/agent_registration/);
+  await assert.rejects(verify(folder,'0'.repeat(64)),/agent_registration/);
+  await fs.appendFile(file,'modified');
+  await assert.rejects(verify(),/agent_registration/);
+  const other=path.join(opts.appRoot,'other');
+  await fs.rename(bin,other);
+  await fs.symlink(other,bin,process.platform==='win32'?'junction':'dir');
+  await assert.rejects(verify(),/agent_registration/);
+});
+
+test('an interrupted version check is retried without accepting the registration or downloading and extracting again',async t=>{
+  const {opts,requests,events,ids,installs}=await stagedFixture(t);
+  const rows=JSON.parse(await fs.readFile(opts.catalog,'utf8'));
+  rows[0].windowsEngineSha256='invalid';
+  await fs.writeFile(opts.catalog,JSON.stringify(rows));
+  await assert.rejects(planAgents(opts,ids[0]),/agent_catalog/);
+  rows[0].windowsEngineSha256='a'.repeat(64);
+  await fs.writeFile(opts.catalog,JSON.stringify(rows));
+  const cached=path.join(opts.userData,'agent-cache',ids[0]);
+  for(let i=1;i<=2;i++){
+    await assert.rejects(prepareAgents({...opts,ids:[ids[0]]}),e=>e.preparation?.stage==='registration'&&e.message==='agent_registration');
+    assert.deepEqual((await planAgents(opts,ids[0])).foreground,[ids[0]]);
+    assert.equal(requests.length,1);
+    assert.deepEqual(await installs(),[ids[0]]);
+    assert.equal(events.filter(([name,step])=>name==='Codex'&&step==='verifying').length,i);
+    assert.equal(events.some(([name,step])=>name==='Codex'&&step==='ready'),false);
+    const files=await fs.readdir(cached);
+    assert.ok(files.includes(ids[0]+'.vsix'));
+    assert.equal(files.filter(file=>/^stage-[a-f0-9]{24}\.pending$/.test(file)).length,1);
+  }
+});
+
+test('an existing install without a pending receipt takes the fast path and never starts the helper',async t=>{
+  const {opts,requests,events,ids,installs}=await stagedFixture(t);
+  await prepareAgents({...opts,ids:[ids[0]]});
+  const rows=JSON.parse(await fs.readFile(opts.catalog,'utf8'));
+  rows[0].windowsEngineSha256='a'.repeat(64);
+  await fs.writeFile(opts.catalog,JSON.stringify(rows));
+  const original=events.length;
+  assert.deepEqual((await planAgents(opts,ids[0])).foreground,[]);
+  await prepareAgents({...opts,ids:[ids[0]]});
+  assert.equal(requests.length,1);
+  assert.deepEqual(await installs(),[ids[0]]);
+  assert.deepEqual(events.slice(original),[['Codex','ready'],['Codex','ready']]);
+});
+
 test('a chosen assistant opens alone, then one writer registers other packages without a second API request',async t=>{
   const {opts,requests,audio,ids,installs}=await stagedFixture(t);
   for(const first of [...ids,'github.copilot-chat']) {

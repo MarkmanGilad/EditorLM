@@ -51,7 +51,7 @@ export function mountAgentInstallation(he: boolean, initial: AgentInstallation[]
       const stage = {
         queued: text("Waiting", "ממתין"), connecting: text("Connecting to the extension store…", "מתחבר לחנות ההרחבות…"),
         downloading: text("Downloading", "בהורדה"), installing: text("Installing and checking…", "מתקין ובודק…"),
-        verifying: text("Checking saved download", "בודק את ההורדה השמורה"),
+        verifying: text("Checking installation files", "בודק את קובצי ההתקנה"),
         extracting: text("Files extracted", "קבצים שחולצו") + " " + (row.files || 0).toLocaleString(he ? "he-IL" : "en-US"),
         ready: text("Installed", "הותקן"), failed: ({
           store: text("Extension store unavailable", "חנות ההרחבות אינה זמינה"),

@@ -27,7 +27,7 @@ function preparationStep(product, step, bytes, total) {
     return `מוריד את ${name}` + (bytes ? ` · ${mb(bytes)} MB` : '');
   }
   if (step === 'retrying') return `הורדת ${name} נקטעה. מנסים שוב אוטומטית.`;
-  if (step === 'verifying') return `בודקים את חבילת ההתקנה השמורה של ${name}`;
+  if (step === 'verifying') return `בודקים את קובצי ההתקנה של ${name}`;
   if (step === 'extracting') return `חילוץ ${name} · ${bytes.toLocaleString('he-IL')} קבצים`;
   if (step === 'installing') return `מתקין את ${name}`;
   if (step === 'connecting') return `מתחבר לחנות ההרחבות כדי להוריד את ${name}`;
