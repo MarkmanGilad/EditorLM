@@ -12,7 +12,8 @@ import { readProjectLayoutVersion } from "../../core/projectLayout.js";
 import { registryRelative, safeProjectFile, type RegistryRecord } from "../../sources/sourceRegistry.js";
 import { inspectProjectMigration } from "../projectMigrationInspection.js";
 import { ZipFormatError, ZipReader, ZipWriter, checkEntryName, type ZipEntry } from "./zip.js";
-import { readProjectIdentity } from "../../usage/projectIdentity.js";
+import { identityName, readProjectIdentity } from "../../usage/projectIdentity.js";
+import { hasExistingEditorLmProject } from "../setupFolder.js";
 import { TagError } from "../../tagging/model.js";
 import { tagLock, tagStoragePath } from "../../tagging/storagePath.js";
 import { portableTags, settleStagedTags, tagBackups, tagDatabase, tagToken } from "../../tagging/store.js";
@@ -43,6 +44,41 @@ export function isExcludedPath(relative: string): boolean {
   return privateTagPath(relative) || excludedPaths.some(excluded => relative === excluded || relative.startsWith(excluded + "/"));
 }
 
+// Treat EditorLM's private directory as one project boundary, including an
+// otherwise incomplete nested copy containing only a database or old backups.
+function checkProjectEntry(relative: string) {
+  if (/\/\.editorlm[ .]*(?:\/|$)/i.test(relative))
+    throw new TransferPackageError("transfer_nested_project", "The project contains another project's data.");
+}
+
+// A saved ZIP in project B would silently travel with B's next transfer. Check
+// the selected path and any directory alias, both before staging and at publish.
+async function destinationFolder(selected: string, source?: string): Promise<string> {
+  const folder = await fs.realpath(selected);
+  if (source && (within(await fs.realpath(source), folder) || within(path.resolve(source), path.resolve(selected))))
+    throw new TransferPackageError("transfer_target_invalid", "Choose a location outside the project.");
+  const checked = new Set<string>();
+  const rejected = () => new TransferPackageError("transfer_project_destination", "Choose a folder outside all EditorLM projects.");
+  for (const start of [folder, path.resolve(selected)]) {
+    for (let dir = start; !checked.has(dir); dir = path.dirname(dir)) {
+      checked.add(dir);
+      if (path.basename(dir).toLowerCase() === ".editorlm") throw rejected();
+      const metadata = path.join(dir, ".editorlm");
+      try {
+        const info = await fs.lstat(metadata);
+        if (info.isSymbolicLink()) throw rejected();
+        if (!info.isDirectory()) continue;
+        const names = await fs.readdir(metadata);
+        if (names.some(name => name.toLowerCase() === identityName || tagStoragePath(".editorlm/" + name)) ||
+            await hasExistingEditorLmProject(dir)) throw rejected();
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw rejected();
+      }
+    }
+  }
+  return folder;
+}
+
 function archiveContent(name: string, plain: boolean): boolean {
   const relative = name.replace(/\/$/, "");
   // Reserve a single canonical name for the active database. In particular,
@@ -56,7 +92,9 @@ function archiveContent(name: string, plain: boolean): boolean {
   if (privateTagPath(relative) && !plain) throw new TransferPackageError("transfer_content_mismatch", "Unexpected private tagging data.");
   if (/^\.editorlm\/tagging[ .(_-]/i.test(name) && relative !== tagDatabase && !privateTagPath(relative))
     throw new TransferPackageError("transfer_tagging_invalid", "The archive contains an ambiguous tagging file.");
-  return !isExcludedPath(relative);
+  if (isExcludedPath(relative)) return false;
+  checkProjectEntry(relative);
+  return true;
 }
 
 export interface TransferManifest {
@@ -104,6 +142,7 @@ async function walkProject(root: string, trackWal = false): Promise<WalkEntry[]>
       const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
       if (relative === manifestEntryName) throw new TransferPackageError("transfer_manifest_name_reserved", `The project contains a reserved file name: ${manifestEntryName}`);
       if (isExcludedPath(relative) && !(trackWal && relative === ".editorlm/index.sqlite-wal")) continue;
+      checkProjectEntry(relative);
       const absolute = path.join(directory, entry.name);
       if (entry.isSymbolicLink()) throw new TransferPackageError("transfer_symlink_unsupported", `Symbolic links cannot be transferred: ${relative}`);
       checkEntryName(relative);
@@ -225,9 +264,7 @@ async function readLayoutVersion(root: string): Promise<number | undefined> {
 }
 
 export async function packProject(root: string, destination: string, options: PackOptions): Promise<TransferManifest> {
-  const folder = await fs.realpath(path.dirname(destination));
-  if (within(await fs.realpath(root), folder) || within(path.resolve(root), path.resolve(destination)))
-    throw new TransferPackageError("transfer_target_invalid", "Choose a location outside the project.");
+  const folder = await destinationFolder(path.dirname(destination),root);
   const output = path.join(folder, path.basename(destination));
   const existing = await outputIdentity(output);
   const blockers = await projectTransferBlockers(root);
@@ -296,7 +333,7 @@ export async function packProject(root: string, destination: string, options: Pa
     const after = await walkProject(root, true);
     if (after.length !== inventory.length || after.some((entry, i) =>
       entry.relative !== inventory[i]!.relative || entry.identity !== inventory[i]!.identity)) throw changed();
-    if (existing !== await outputIdentity(output) || await fs.realpath(path.dirname(destination)) !== folder)
+    if (existing !== await outputIdentity(output) || await destinationFolder(path.dirname(destination)) !== folder)
       throw new TransferPackageError("transfer_target_invalid", "The destination changed during packaging.");
     let current: string;
     try { current = tagToken(root); } catch (error) { snapshotError(error); }
@@ -376,8 +413,15 @@ async function projectArchiveFromReader(reader: ZipReader, file: string): Promis
   if (reader.entries.some(entry => !entry.name.startsWith(rootPrefix)
     && !(entry.directory && rootPrefix.startsWith(entry.name))))
     throw new TransferPackageError("transfer_format_unknown", "The ZIP contains material outside the selected project.");
-  const entries = reader.entries.filter(entry => entry.name.startsWith(rootPrefix) && entry.name !== rootPrefix)
-    .filter(entry => archiveContent(entry.name.slice(rootPrefix.length), true));
+  const material = reader.entries.filter(entry => entry.name.startsWith(rootPrefix) && entry.name !== rootPrefix);
+  // Inspect this before dropping local backups. A missing live DB is normal for
+  // an untagged project, but not when archived snapshots show earlier work.
+  if (!material.some(entry => !entry.directory && entry.name === rootPrefix + tagDatabase)
+      && material.some(entry => !entry.directory && entry.name.slice(rootPrefix.length).toLowerCase().startsWith(tagBackups + "/") &&
+        /\.sqlite(?:$|[.-])/i.test(path.posix.basename(entry.name)))) {
+    throw new TransferPackageError("transfer_tagging_missing", "The archive contains tag backups but no active tagging database.");
+  }
+  const entries = material.filter(entry => archiveContent(entry.name.slice(rootPrefix.length), true));
   const bytes = entries.reduce((sum, entry) => sum + entry.uncompressed, 0);
   if (entries.length > maximumTransferFiles || bytes > maximumExpandedBytes)
     throw new TransferPackageError("transfer_expansion_limit", "The package exceeds the safe expansion limits.");
@@ -486,7 +530,7 @@ async function keepRecovery(reader: ZipReader, archive: string, staging: string,
     const base = path.resolve(recovery.directory);
     if (within(staging, base) || within(target, base)) throw Error();
     await fs.mkdir(base, { recursive: true, mode: 0o700 });
-    const parent = await fs.realpath(base);
+    const parent = await destinationFolder(base);
     if (!(await fs.lstat(base)).isDirectory() || within(await fs.realpath(staging), parent)
         || within(path.join(await fs.realpath(path.dirname(target)), path.basename(target)), parent)) throw Error();
     folder = await fs.mkdtemp(path.join(parent, "tagging-"));
@@ -554,7 +598,8 @@ async function unpackArchive(file: string, target: string, options: UnpackOption
   if (!(await fs.stat(parent)).isDirectory()) throw new TransferPackageError("transfer_target_invalid", "The destination parent folder does not exist.");
   const exists = await fs.lstat(target).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return false; throw error; });
   if (exists) throw new TransferPackageError("transfer_target_exists", "A folder or file with this name already exists.");
-  const staging = path.join(parent, `.${path.basename(target)}.importing-${randomBytes(4).toString("hex")}`);
+  const folder = await destinationFolder(parent);
+  const staging = path.join(folder, `.${path.basename(target)}.importing-${randomBytes(4).toString("hex")}`);
   const reader = await ZipReader.open(file);
   try {
     const manifest = allowFolderZip ? await projectArchiveFromReader(reader, file) : await manifestFromReader(reader);
@@ -598,7 +643,9 @@ async function unpackArchive(file: string, target: string, options: UnpackOption
         await settleImportedTags(reader, file, staging, target, originals, options.tagRecovery);
       }
       if (options.logEntry) await appendWorkLog(staging, options.logEntry, (options.now ?? (() => new Date()))());
-      await fs.rename(staging, target);
+      if (await destinationFolder(parent) !== folder)
+        throw new TransferPackageError("transfer_target_invalid", "The destination changed during import.");
+      await fs.rename(staging, path.join(folder, path.basename(target)));
     } catch (error) {
       await fs.rm(staging, { recursive: true, force: true });
       throw error;
