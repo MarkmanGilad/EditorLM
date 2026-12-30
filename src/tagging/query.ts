@@ -1,3 +1,4 @@
+import { added, searchable } from "./content.js";
 import { validateToolArguments } from "../mcp/argumentValidation.js";
 import { responseFitsBudget } from "../shared/responseBudget.js";
 import { tagListProperties, taggedProperties, type TagOperation, type TagQuery } from "../shared/taggingQuery.js";
@@ -48,10 +49,6 @@ function matches(links: Link[], ids: string[] | undefined, mode = "any") {
   return mode === "any" ? ids.some(id => direct.has(id)) : ids.every(id => direct.has(id));
 }
 
-export function added(a: Anchor) { return a.kind === "description" || a.kind === "alternative"; }
-export function searchable(a: Anchor): string[] {
-  return a.kind === "uncertain" ? [] : a.parts.flatMap(p => p.searchUnits ?? [p.text]);
-}
 
 /** Whitelist public fields. No surrounding text, storage data or reviewer notes by default. */
 function evidence(project: string | undefined, doc: TagDocument, p: Passage, a: Anchor, includeNote?: boolean) {

@@ -2,7 +2,7 @@ import { readingOrderWarnings } from "../shared/pdfReview.js";
 import type { SourceVersion } from "../sources/sourceRegistry.js";
 import type { inspectCanonicalTextReadiness } from "../sources/canonicalTextReadiness.js";
 import { Content, Positions, portion, type Span, type Unit } from "./anchors.js";
-import { sha, TagError, validHash, type Segment } from "./model.js";
+import { sha, TagError, validHash, type Segment, type Anchor } from "./model.js";
 import type { ContentKind } from "./panelContract.js";
 
 export type Canonical = Awaited<ReturnType<typeof inspectCanonicalTextReadiness>>;
@@ -13,6 +13,11 @@ export interface TranscriptPart {
   continues: boolean;
 }
 export type TranscriptParts = Map<number, TranscriptPart>;
+
+export function added(a: Anchor) { return a.kind === "description" || a.kind === "alternative"; }
+export function searchable(a: Anchor): string[] {
+  return a.kind === "uncertain" ? [] : a.parts.flatMap(p => p.searchUnits ?? [p.text]);
+}
 
 export function directContent(raw: string, version: SourceVersion, editable = false, caveats: string[] = []) {
   const positions = new Positions(raw);

@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as path from "node:path";
+import * as fs from "node:fs/promises";
+import { capture, checkGroup, planDocuments, planGroup, prepareDocuments, saveCapture, saveDocuments } from "../src/tagging/actions.js";
+import { sha, TagEdit, TagError } from "../src/tagging/model.js";
+import { panel, exportTags, reference } from "../src/tagging/presentation.js";
+import { verifyTags } from "../src/tagging/review.js";
+import { readTags, tagToken, writeTags } from "../src/tagging/store.js";
+import { setInterfaceLocale } from "../src/ui/interfaceLocale.js";
+import { publishTestMap, sandbox, saveExample } from "./taggingFixture.js";
+
+test("capture preserves a specific repeated Hebrew occurrence; the canonical and viewer paths share it", async t => {
+  const root = await sandbox(t), source = "sources/חומר.pdf", text = "\ufeffאור\r\nאור";
+  await publishTestMap(root, source, text, [{ sourceLocation: "page[1]", kind: "pdf-page", parsedTextLineStart: 1, parsedTextLineEnd: 2 }]);
+  const normalizedHash = sha("אור\nאור");
+  const one = await capture(root, { type: "text", source, start: 4, end: 7, normalizedHash });
+  assert.equal(one.anchor.parts[0]!.line, 2);
+  assert.equal(one.data.token, "");
+  assert.equal(tagToken(root), "");
+  const saved = await saveCapture(root, one, { tags: [{ create: "חומר" }] });
+  const fromPdf = { type: "viewer" as const, source, start: text.lastIndexOf("אור"), end: text.length, quote: "אור",
+    sourceSha256: one.identity.hash, canonicalTextSha256: sha(text) };
+  const viewer = await capture(root, fromPdf);
+  assert.equal(viewer.existing, saved.id);
+  const same = await saveCapture(root, viewer, { tags: [{ id: saved.tags[0]! }] });
+  assert.equal(same.token, saved.token);
+  assert.equal(same.changed, false);
+  assert.equal(readTags(root).passages.size, 1);
+  await assert.rejects(capture(root, { ...fromPdf, quote: "שונה" }), { code: "changed" });
+  await assert.rejects(capture(root, { ...fromPdf, sourceSha256: sha("wrong") }), { code: "changed" });
+  await assert.rejects(capture(root, { ...fromPdf, canonicalTextSha256: sha("wrong") }), { code: "changed" });
+  const other = await capture(root, { type: "text", source, start: 0, end: 3, normalizedHash });
+  await saveCapture(root, other, { tags: [], memo: "הערה בלבד" });
+  assert.equal(readTags(root).passages.size, 2);
+  const state = await verifyTags(root);
+  setInterfaceLocale("he");
+  const view = panel(state, "scope", saved.documentId);
+  assert.deepEqual(view.passages.map(p => p.tagIds.length), [0, 1]);
+  assert.ok(view.passages.every(p => p.canOpenOriginal && p.location === "עמוד 1"));
+  assert.equal(view.passages[0]!.note, "הערה בלבד");
+  const copied = reference(viewer.anchor, source);
+  assert.match(copied, /אור/);
+  assert.doesNotMatch(copied, /הערה/);
+});
+
+test("changed selection, source or tag token during picker cannot create a tag or partially apply a batch", async t => {
+  const root = await sandbox(t), source = "work/מחברת.md", text = "תוכן מקורי";
+  const target = path.join(root, source);
+  await fs.writeFile(target, text);
+  const selection = { type: "text" as const, source, start: 0, end: text.length, normalizedHash: sha(text) };
+  const pending = await capture(root, selection);
+  const tags = [{ create: "חדש" }];
+  await assert.rejects(saveCapture(root, pending, { tags, guard: () => { throw new TagError("changed"); } }), { code: "changed" });
+  assert.equal(tagToken(root), "");
+  await fs.writeFile(target, "תוכן חדש");
+  await assert.rejects(saveCapture(root, pending, { tags }), { code: "changed" });
+  await fs.writeFile(target, text);
+  const other = "sources/דוגמה.xls";
+  await fs.writeFile(path.join(root, other), "queued");
+  const batch = await prepareDocuments(root, [source, other, source]);
+  const plan = planDocuments(batch, [{ create: "קבוצה" }]);
+  assert.equal(plan.documents, 2);
+  assert.equal(plan.changes, 2);
+  await fs.writeFile(path.join(root, other), "changed");
+  await assert.rejects(saveDocuments(root, batch, plan), { code: "changed" });
+  assert.equal(readTags(root).tags.size, 0);
+  const current = await prepareDocuments(root, [source, other, source]);
+  await saveDocuments(root, current, planDocuments(current, [{ create: "קבוצה" }]));
+  await assert.rejects(saveCapture(root, pending, { tags }), { code: "changed" });
+  assert.equal(readTags(root).documents.size, 2);
+  assert.equal(readTags(root).passages.size, 0);
+  await writeTags(root, tagToken(root), "undo");
+  assert.equal(readTags(root).documents.size, 0);
+});
+
+test("three new and two existing links are one undoable change across three files", async t => {
+  const root = await sandbox(t);
+  const ids: string[] = [];
+  for (let n = 0; n < 3; n++) {
+    const file = "work/file-" + n + ".md";
+    await fs.writeFile(path.join(root, file), "תוכן א\nתוכן ב");
+    for (const words of n ? ["תוכן א", "תוכן ב"] : ["תוכן א"]) ids.push((await saveExample(root, file, words)).id);
+  }
+  const manual = new TagEdit(readTags(root));
+  const tag = manual.editTag("תכנון");
+  manual.link("passages", ids.slice(0, 2), [{ id: tag.id }]);
+  await writeTags(root, manual.data.token, manual.changes());
+  const view = await verifyTags(root, { editor: true });
+  checkGroup(view, ids, "passages");
+  const plan = planGroup(new TagEdit(view.data), "passages", [...ids, ids[0]!], [{ id: tag.id }]);
+  assert.deepEqual([plan.changes, plan.unchanged, plan.documents, plan.ids.length], [3, 2, 3, 5]);
+  const token = await writeTags(root, view.data.token, plan.edit.changes(), { bulk: true, validate: () => view.files.validate() });
+  assert.ok([...readTags(root).passages.values()].every(p => p.links.length === 2));
+  await writeTags(root, token, "undo");
+  assert.equal([...readTags(root).passages.values()].filter(p => p.links.length === 2).length, 2);
+  await fs.writeFile(path.join(root, "work/file-1.md"), "שונה");
+  const stale = await verifyTags(root, { editor: true });
+  assert.throws(() => checkGroup(stale, ids, "passages"), { code: "changed" });
+});
+
+test("export receives all current items, including unresolved originals, without history or hidden deleted notes", async t => {
+  const root = await sandbox(t), file = "work/פתוח.md";
+  await fs.writeFile(path.join(root, file), "תוכן");
+  const saved = await saveExample(root, file, "תוכן");
+  const edit = new TagEdit(readTags(root));
+  edit.memo(saved.id, "גלויה");
+  await writeTags(root, saved.token, edit.changes());
+  await fs.writeFile(path.join(root, file), "עדכון");
+  const review = await verifyTags(root, { editor: true });
+  const first = await exportTags(root, review), second = await exportTags(root, review);
+  assert.notEqual(first, second);
+  const text = await fs.readFile(path.join(root, first), "utf8"), data = JSON.parse(text);
+  assert.equal(data.passages[0].needsReview, true);
+  assert.equal(data.passages[0].original, "תוכן");
+  assert.equal(data.passages[0].quote, undefined);
+  assert.ok(text.includes("גלויה"));
+  assert.doesNotMatch(text, /הערה פנימית|history|backups/);
+  assert.ok(!text.includes(root));
+  await fs.writeFile(path.join(root, file), "שוב");
+  await assert.rejects(exportTags(root, review), { code: "changed" });
+});
