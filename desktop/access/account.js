@@ -18,7 +18,16 @@ const phaseTaglines = {
   failed: 'המסמכים שלך שמורים במחשב. אפשר לנסות שוב.',
 };
 const taskWords = { done: 'מוכן', run: 'בתהליך', wait: 'ממתין', failed: 'נעצר' };
-let locked = false;
+let locked = false, selective = false;
+const agentOptions = document.getElementById('agent-options');
+function selectedIds() {
+  return Array.from(agentOptions.querySelectorAll('input:checked'), box => box.value);
+}
+agentOptions.onchange = () => {
+  const ids = selectedIds();
+  document.getElementById('login').disabled = !ids.length;
+  if (ids.length) window.editorlmAccount.act('agents:' + ids.join(','));
+};
 
 function renderTasks(tasks) {
   const list = document.getElementById('tasks');
@@ -54,7 +63,10 @@ function render(message, phase = 'initial', tasks) {
   }
   document.getElementById('tagline').textContent = phaseTaglines[phase] || taglines[step] || taglines[1];
   renderTasks(phase === 'preparing' || phase === 'prepareFailed' ? tasks : undefined);
-  document.getElementById('agent-choice').hidden = locked || phase !== 'initial';
+  document.getElementById('agent-choice').hidden = selective || locked || phase !== 'initial';
+  agentOptions.hidden = !selective || locked || !['initial', 'signIn'].includes(phase);
+  if (selective) document.getElementById('consent-agents').textContent = 'הסוכנים שנבחרו';
+  document.getElementById('login').disabled = !agentOptions.hidden && !selectedIds().length;
   const retry = document.getElementById('retry');
   retry.textContent = phase === 'workspaceFailed' ? 'פתיחה מחדש וניסיון נוסף' : phase === 'prepareFailed' ? 'נסה שוב' : 'בדיקה חוזרת';
   retry.className = ['prepareFailed','workspaceFailed','unavailable','failed','saveFailed'].includes(phase) ? 'primary' : 'secondary';
@@ -83,7 +95,7 @@ for (const action of ['login','account','retry','diagnostics','save']) {
   document.getElementById(action).onclick = () => window.editorlmAccount.act(action);
 }
 let lastTasks;
-window.editorlmAccount.status((message, phase, tasks) => { if (tasks !== undefined) lastTasks = tasks; render(message, phase, lastTasks); });
+window.editorlmAccount.status((message, phase, tasks, choose) => { selective = choose === true; if (tasks !== undefined) lastTasks = tasks; render(message, phase, lastTasks); });
 window.editorlmAccount.locking(() => {
   locked = true;
   render(document.getElementById('message').textContent, document.body.dataset.phase, lastTasks);

@@ -6,6 +6,7 @@ const fs = require('node:fs/promises');
 const {setTimeout:delay} = require('node:timers/promises');
 const path = require('node:path');
 const audio = require('./codex-audio.json');
+const {wantsPackage} = require('./agent-selection.cjs');
 const {isolatedEnvironment} = require('./codex-engine.cjs');
 const {createReadStream} = require('node:fs');
 const primaryIds = ['openai.chatgpt','anthropic.claude-code'];
@@ -329,20 +330,21 @@ async function prepareAgents({appRoot, executable, extensions, userData, catalog
 
 // A mismatched installed provider must be repaired before the extension host
 // can see it. Only genuinely absent extensions can be added to a live window.
-async function planAgents(options, selection) {
+async function planAgents(options, selection, selected) {
   const {extensions, catalog, platform} = options;
   const rows = await readCatalog(catalog,platform);
   const records = await readExtensions(extensions);
   const existing = primaryIds.filter(id => records.some(row => row.identifier?.id === id));
-  const first = [...primaryIds, bundledId].includes(selection) ? selection : existing[0];
+  const first = selected?.[0] ?? ([...primaryIds, bundledId].includes(selection) ? selection : existing[0]);
   if (!first) return undefined;
   const foreground = [], deferred = [];
   for (const id of [...primaryIds, audio.id]) {
+    if (!wantsPackage(selected, id)) continue;
     const agent = rows.find(row => row.id === id);
     if (await registered(extensions, records, id, id === audio.id ? undefined : agent.version) &&
         !await pendingEngine(agent, platform, options.userData)) {
       options.report(providers[id], 'ready');
-    } else if (id === first || existing.includes(id)) foreground.push(id);
+    } else if (selected || id === first || existing.includes(id)) foreground.push(id);
     else deferred.push(id);
   }
   return {first,foreground,deferred};

@@ -41,7 +41,10 @@ export async function hideUnselectedCopilotChat(hosts: readonly AgentHost[], com
   const remove = "workbench.panel.chat.view.copilot.removeView";
   if (!commands.includes(remove) || !commands.includes(agentPanelCommands[copilotAgentHost])) return false;
   try {
-    await execute(agentPanelCommands[copilotAgentHost]);
+    // Never open a newly unselected built-in chat just to close it again.
+    const chosen = process.env.EDITORLM_DESKTOP_SELECTED_AGENTS;
+    if (!chosen || chosen.split(",").includes(agentHosts[copilotAgentHost].extensionId.toLowerCase()))
+      await execute(agentPanelCommands[copilotAgentHost]);
     await execute(remove);
     return true;
   } catch { return false; }

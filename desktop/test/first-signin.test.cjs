@@ -157,7 +157,7 @@ test('closing the last Windows editor dismisses its visible progress or hidden s
     const app = new EventEmitter(), windows = new Set(), hidden = new Set();
     const screen = {destroy() { windows.delete(screen); }, isDestroyed: () => !windows.has(screen)};
     windows.add(screen);
-    const state = {app, hidden, screen, resumedEditor:undefined, BrowserWindow: {getAllWindows: () => [...windows]},
+    const state = {app, hidden, screen, BrowserWindow: {getAllWindows: () => [...windows]},
       lastPreparingEditorClosed:false, clearTimeout(){state.timerCleared=true;}, preparationTimer:{},
       admitted:true, preparingWorkspace:true, reviewingTrust:true, closing:false, platform:'windows', ...extra};
     const start = gate.indexOf("app.on('browser-window-created'");
@@ -260,6 +260,7 @@ async function screen({hint='1', updated, focused=false, platform='win32', args=
   const modules = {
     electron: {app, BrowserWindow, safeStorage, shell, ipcMain, powerMonitor:new EventEmitter()},
     './deployment.json':{origin}, './lease.cjs':{leaseExpiry:()=>0},
+    './agent-selection.cjs':require('../access/agent-selection.cjs'),
     './diagnostics.cjs':{diagnosticAction:()=>()=>{}},
     './inherited-git-config.cjs':{clearIncompleteGitConfig(){}},
     'node:fs':{existsSync:name=>saved && name.endsWith('desktop-account.bin'),

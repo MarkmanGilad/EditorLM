@@ -203,7 +203,7 @@ try {
   const probe = path.join(temp, 'agent-probe');
   if (agentMode) {
     cpSync('desktop/test/agent-probe', probe, {recursive:true});
-    for (const module of ['ui/desktopAgents.js', 'gateway/desktopSession.js']) {
+    for (const module of ['ui/desktopAgents.js', 'gateway/desktopSession.js', 'core/agentHosts.js']) {
       mkdirSync(path.dirname(path.join(probe, module)), {recursive:true});
       cpSync(path.join('out/src', module), path.join(probe, module));
     }

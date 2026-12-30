@@ -3,11 +3,12 @@ import * as vscode from "vscode";
 import { desktopAgentStatus, desktopSession, type DesktopAgentStatus } from "../gateway/desktopSession.js";
 import type { AgentInstallation } from "./agentInstallation.js";
 
+const selected = process.env.EDITORLM_DESKTOP_SESSION_FILE ? process.env.EDITORLM_DESKTOP_SELECTED_AGENTS?.split(",") : undefined;
 const providers = [
   { name: "Codex", id: "openai.chatgpt" },
   { name: "Claude Code", id: "anthropic.claude-code" },
   ...(process.env.EDITORLM_DESKTOP_COPILOT_VERSION ? [{ name: "Copilot", id: "github.copilot-chat" }] : [])
-];
+].filter(provider => !selected || selected.includes(provider.id));
 const first = providers.find(provider => provider.id === process.env.EDITORLM_DESKTOP_FIRST_AGENT);
 const deferred = new Set(first ? process.env.EDITORLM_DESKTOP_BACKGROUND_AGENTS?.split(",").filter(Boolean) : []);
 const packages = deferred.has("openai.codex-audio")

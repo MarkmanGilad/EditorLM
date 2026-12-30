@@ -9,86 +9,206 @@ const path = require('node:path');
 const delay = require('../provider-startup.cjs');
 const gate = fs.readFileSync(require.resolve('../access/gate.cjs'),'utf8');
 const hook = fs.readFileSync(require.resolve('../access/workbench-save.js'),'utf8');
-const nextTurn = () => new Promise(resolve=>setImmediate(resolve));
+const {agentAction, selectedAgents, agentAdditions} = require('../access/agent-selection.cjs');
+const assistantViews = require('../assistant-view.cjs');
 const first = 'openai.chatgpt';
-const eventName = 'vscode:editorlmFolderRestored';
+const claude = 'anthropic.claude-code';
+const copilot = 'github.copilot-chat';
+const turn = () => new Promise(resolve => setImmediate(resolve));
 
-function admitted(extra={}) {
-  const calls=[], ipcMain=new EventEmitter(), mainFrame={};
-  const sender = {mainFrame, isDestroyed:()=>false,
-    getURL:()=> 'vscode-file://vscode-app/c:/EditorLM/resources/app/out/vs/code/electron-browser/workbench/workbench.html',
-    send:(name,value)=>calls.push([name,value])};
-  const win={webContents:sender,isDestroyed:()=>false,show:()=>calls.push('shown')};
-  const screen={isDestroyed:()=>false,isVisible:()=>true,hide:()=>calls.push('hidden')};
-  const state = {session:{userId:'owner'},admittedUser:'owner',admitted:true,closing:false,
-    platform:'windows',base:'2.7.54',preparingWorkspace:true,reviewingTrust:false,phase:'preparing',
-    process:{env:{EDITORLM_DESKTOP_RESUME_AGENT:first}},hidden:new Set([win]),expiry:()=>Date.now()+60000,
-    resumedEditor:undefined,screen,ipcMain,BrowserWindow:{fromWebContents:()=>win},...extra};
-  runInNewContext(gate.slice(gate.indexOf('const returningUser ='),gate.indexOf('  function status(')),state);
-  const send=(frame=mainFrame)=>ipcMain.emit(eventName,{sender,senderFrame:frame});
-  return {calls,state,win,send,sender};
+test('no startup IPC or native window show bypasses the project and assistant handshake', () => {
+  assert.doesNotMatch(gate,/editorlmFolderRestored|resumedEditor/);
+  assert.doesNotMatch(hook,/keepStartupFocus|editorlmResuming/);
+  const events = [];
+  const frame = {hide:()=>events.push('hidden'), on(){}, once(){}, close(){}, isDestroyed:()=>false};
+  const app = new EventEmitter(), hidden = new Set();
+  const start = gate.indexOf("app.on('browser-window-created'");
+  const end = gate.indexOf('    // A visible progress screen', start);
+  assert.ok(start > 0 && end > start);
+  const state = {app,hidden,preparingWorkspace:true,reviewingTrust:false,closing:false,screen:frame};
+  runInNewContext(gate.slice(start,end)+'});',state);
+  const win = Object.assign(new EventEmitter(), {hide:()=>events.push('hidden')});
+  app.emit('browser-window-created', {},win);
+  win.emit('show');win.emit('show');
+  assert.deepEqual(events,['hidden','hidden']);
+  assert.ok(hidden.has(win));
+  state.preparingWorkspace=false;win.emit('show');
+  assert.equal(events.length,2);
+});
+
+test('the native window is held before painting except for trust and after readiness',()=>{
+  const start = gate.indexOf('if (selective) app.editorlmHoldStartupEditor');
+  const end = gate.indexOf('let lastPreparingEditorClosed',start);
+  assert.ok(start>0 && end>start);
+  const state={app:{},hidden:new Set(),selective:true,preparingWorkspace:true,reviewingTrust:false,closing:false};
+  runInNewContext(gate.slice(start,end),state);
+  const probe=state.app.editorlmHoldStartupEditor,win={};
+  assert.equal(probe(),true);
+  assert.equal(state.hidden.size,0);
+  assert.equal(probe(win),true);
+  assert.ok(state.hidden.has(win));
+  state.reviewingTrust=true;
+  assert.equal(probe({}),false);
+  state.reviewingTrust=false; state.preparingWorkspace=false;
+  assert.equal(probe({}),false);
+  assert.equal(state.hidden.size,1);
+});
+
+test('automatic restoration skips only old unselected chat containers without changing explicit opens',()=>{
+  const {restore}=assistantViews();
+  for (const [provider, ids] of [
+    [first, ['workbench.view.extension.codexViewContainer','workbench.view.extension.codexSecondaryViewContainer']],
+    [claude, ['workbench.view.extension.claude-sidebar','workbench.view.extension.claude-sidebar-secondary',
+              'workbench.view.extension.claude-sessions-sidebar']],
+    [copilot, ['workbench.panel.chat']]
+  ]) {
+    for (const id of ids) {
+      assert.equal(restore(id,''),true);
+      assert.equal(restore(id,provider),true);
+      assert.equal(restore(id,[first,claude,copilot].join(',')),true);
+      assert.equal(restore(id,[first,claude,copilot].filter(x=>x!==provider).join(',')),false);
+    }
+  }
+  assert.equal(restore('workbench.view.explorer',claude),true);
+  assert.equal(restore('workbench.view.extension.unrelated',first),true);
+});
+
+test('assistant webview sends a single readiness flag only for a usable control, never its contents',()=>{
+  const script=fs.readFileSync(require.resolve('../assistant-controls.js'),'utf8');
+  function exercise(active, electron=true) {
+    const events=[], controls=[];
+    let watch, watchdog, stopped=false;
+    const contentDocument={documentElement:{},querySelectorAll:()=>controls};
+    const state={onElectron:electron, searchParams:new URLSearchParams('editorlmAssistant='+active),
+      newFrame:{isConnected:true, contentDocument},contentDocument,
+      contentWindow:{getComputedStyle:node=>({visibility:node.visibility??'visible'})},
+      editorlmInteractive:false,postSize:()=>events.push(state.editorlmInteractive),
+      MutationObserver:class {constructor(cb){watch=cb;} observe(){} disconnect(){stopped=true;}},
+      setTimeout(fn,ms){assert.equal(ms,60000);watchdog=fn;return 1;},
+      clearTimeout(timer){assert.equal(timer,1);watchdog=undefined;}};
+    runInNewContext(script,state);
+    return {state,controls,events,get watch(){return watch;},get stopped(){return stopped;}, get timeout(){return watchdog;}};
+  }
+  assert.equal(exercise('0').watch,undefined);
+  assert.equal(exercise('1',false).watch,undefined);
+  const frame=exercise('1');
+  const base={get value(){throw Error('no value access');},get innerText(){throw Error('no content access');},
+    getClientRects:()=>[{}],closest:()=>null};
+  for(const change of [{disabled:true},{readOnly:true},{type:'hidden'},{closest:()=>({})},
+       {getClientRects:()=>[]},{visibility:'hidden'}]) {
+    frame.controls.push(Object.create(base,Object.getOwnPropertyDescriptors(change)));
+    frame.watch();
+    assert.deepEqual(frame.events,[]);
+  }
+  frame.controls.push(base);
+  frame.watch();
+  assert.deepEqual(frame.events,[true]);
+  assert.equal(frame.stopped,true);
+  assert.equal(frame.timeout,undefined);
+  const old=exercise('1');
+  old.state.newFrame.isConnected=false;
+  old.watch();
+  assert.equal(old.stopped,true);
+  assert.deepEqual(old.events,[]);
+  const blocked=exercise('1');
+  blocked.timeout();
+  assert.equal(blocked.stopped,true);
+  assert.deepEqual(blocked.events,[]);
+});
+
+function view(id) {
+  const e=new EventEmitter();
+  const listen=name=>callback=>{e.on(name,callback);return {dispose(){e.off(name,callback);}};};
+  const panel={id,visible:true,onDispose:listen('dispose'),onDidChangeBodyVisibility:listen('visibility'),
+    isBodyVisible:()=>panel.visible};
+  const layout = {editorlmInteractive:false};
+  const observe = read => {
+    const notify = () => read({readObservable:data=>data});
+    notify();
+    return listen('layout')(notify);
+  };
+  return {panel,webview:{intrinsicContentSize:layout},e,entered(){layout.editorlmInteractive=true;e.emit('layout');},observe};
 }
 
-test('return reveals only the restored workbench and does not acknowledge setup or start updates',()=>{
-  const {calls,send,state,win}=admitted();
-  send();send();
-  assert.deepEqual(calls,['hidden',['vscode:editorlmResuming',true],'shown']);
-  assert.equal(state.hidden.has(win),false);
-  assert.equal(state.preparingWorkspace,true);
-  state.finishResume();
-  assert.equal(state.resumedEditor,undefined);
-  assert.deepEqual(calls.at(-1),['vscode:editorlmResuming',false]);
+test('a visible, resolved view and provider startup are both required, in either order', async () => {
+  for (const early of [true,false]) {
+    const views=assistantViews(1000);
+    const codex=view('chatgpt.sidebarSecondaryView'),other=view('claudeVSCodeSidebar');
+    const finish=views.watch(codex.panel,codex.webview,codex.observe);
+    views.watch(other.panel,other.webview,other.observe)();
+    other.entered();
+    assert.equal(await views.wait('claude-code'),true);
+    assert.equal(await views.wait('not-supported'),false);
+    if(early)codex.entered();
+    else finish();
+    let result;
+    const pending=views.wait('codex').then(value=>{result=value;});
+    await turn();assert.equal(result,undefined);
+    codex.panel.visible=false;
+    if(early)finish();
+    else codex.entered();
+    await turn();assert.equal(result,undefined);
+    codex.panel.visible=true;codex.e.emit('visibility');
+    await pending;assert.equal(result,true);
+    codex.e.emit('dispose');
+    assert.equal(codex.e.eventNames().length,0);
+  }
 });
 
-test('early display cannot admit a new account, bypass a lock, revive a window or conceal a required prompt',()=>{
-  for (const extra of [{admitted:false},{closing:true},{preparingWorkspace:false},{reviewingTrust:true},
-    {admittedUser:'different'},{session:undefined},{expiry:()=>0},{expiry:()=>Date.now()-1},{phase:'workspaceFailed'},
-    {screen:undefined},{screen:{isDestroyed:()=>false,isVisible:()=>false}},{platform:'macos'},{base:undefined},
-    {process:{env:{}}},{process:{env:{EDITORLM_DESKTOP_RESUME_AGENT:first,EDITORLM_DESKTOP_OPENING_EVIDENCE:'1'}}},
-    {hidden:new Set()},{BrowserWindow:{fromWebContents:()=>null}}]){
-    const t=admitted(extra); t.send();assert.deepEqual(t.calls,[]);
-  }
-  const t=admitted();
-  t.send({});t.send(null);
-  t.sender.getURL=()=> 'https://example.invalid/workbench.html';t.send();
-  t.sender.getURL=()=> 'vscode-file://vscode-app/other.html';t.send();
-  t.sender.isDestroyed=()=>true;t.send();
-  assert.deepEqual(t.calls,[]);
+test('disposed, inactive and unrelated panels cannot satisfy or indefinitely block the wait',async()=>{
+  const views=assistantViews(12);
+  const c=view('claudeVSCodeSidebarSecondary');
+  const done=views.watch(c.panel,c.webview,c.observe);
+  c.e.emit('dispose');done();
+  assert.equal(views.watch(view('claudeVSCodeSessionsList').panel,{}),undefined);
+  assert.equal(await views.wait('claude-code'),false);
 });
 
-test('native folder marker and local activity preserve focus without collecting input', async()=>{
-  for(const mode of ['restored','missing','moved','remote','multi','new','unc','read-error','normal']){
-    const calls=[], on=new EventEmitter(), handlers=new Map(), events=new EventTarget();
-    let activity, finish, ended=false, folders=[];
-    const uri={scheme:mode==='remote'?'remote':'file',authority:mode==='unc'?'host':'',path:'/c:/demo',
-      with:patch=>({...uri,...patch}),toString:()=>uri.path};
-    if(mode!=='new')folders.push({uri});
-    if(mode==='multi')folders.push({uri});
-    const api={vscode:{process:{env:mode==='normal'?{}:{EDITORLM_DESKTOP_RESUME_AGENT:first}}},
-      _register(){},Ke:{registerCommand:(k,fn)=>handlers.set(k,fn)},AbortController,setTimeout,clearTimeout,
-      contextService:{getWorkspace:()=>({folders})},addEventListener:events.addEventListener.bind(events),
-      fileService:{exists:async marker=>{
-        assert.equal(marker.path,'/c:/demo/.editorlm/PROJECT_MAP.md');
-        if(mode==='moved')folders=[];
-        if(mode==='read-error')throw Error('access');
-        return mode!=='missing';
-      }},
-      lifecycleService:{when:async n=>{assert.equal(n,3);}},
-      EDITORLM_NATIVE_IPC:{on:on.on.bind(on),send:(...args)=>calls.push(args)},
-      progressService:{withProgress:async(_,work)=>{await work();ended=true;}}};
-    runInNewContext(hook+'\nvoid 0',api);
-    await nextTurn();
-    assert.deepEqual(calls,mode==='restored'?[[eventName]]:[]);
-    if(mode!=='restored')continue;
-    activity=handlers.get('_editorlm.keepStartupFocus');
-    assert.equal(activity(),false);
-    on.emit('vscode:editorlmResuming',{},true);
-    events.dispatchEvent(new Event('keydown'));
-    assert.equal(activity(),true);
-    on.emit('vscode:editorlmResuming',{},false);
-    await nextTurn();
-    assert.equal(ended,true);
-  }
+test('installer and settings accept only exact, nonempty assistant selections',()=>{
+  for (const raw of [null,{},1,'','unknown',first+',',first+','+first,' '+first,'openai.codex-audio',first+'?x'])
+    assert.equal(selectedAgents(raw),undefined);
+  for (const ids of [[first],[claude],[copilot],[first,claude],[first,copilot],[claude,copilot],[first,claude,copilot]])
+    assert.deepEqual(selectedAgents(ids.join(',')),ids);
+  for (const path of ['/agent-add/other','/agent-add/../codex','/agent-add/codex?x=1','/agent-add/claude-code/','/agent-check/Codex'])
+    assert.equal(agentAction(path),undefined);
+  for(const id of [claude,copilot])assert.equal(delay(first,id,first),-1);
+  assert.equal(delay(first,'openai.codex-audio',claude),-1);
+  assert.equal(delay(first,'openai.codex-audio',first),0);
+  assert.equal(delay(first,'vscode.git',first),0);
+});
+
+test('Settings adds only the approved assistant, shares requests, serializes extensions and handles relock',async()=>{
+  let allowed=true, release, failures=0;
+  const writes=[],remembered=[];
+  const q=agentAdditions(()=>allowed,async(ids,signal,report)=>{
+    writes.push(ids);
+    report('test','downloading',5,10);
+    await new Promise(resolve=>{release=resolve;signal.addEventListener('abort',resolve,{once:true});});
+  },id=>remembered.push(id),()=>failures++);
+  const start=host=>q.request('/agent-add/'+host)?.stage;
+  const status=host=>q.request('/agent-check/'+host)?.stage;
+  assert.equal(status('claude-code'),undefined);
+  assert.equal(start('unknown'),undefined);
+  assert.equal(start('claude-code'),'waiting');await turn();
+  assert.equal(start('claude-code'),'installing');
+  assert.equal(start('codex'),'waiting');await turn();
+  assert.deepEqual(writes,[[claude]]);
+  release();await turn();
+  assert.equal(status('claude-code'),'ready');
+  assert.equal(status('codex'),'installing');
+  assert.deepEqual(writes[1],[first,'openai.codex-audio']);
+  allowed=false;q.pause();await turn();
+  assert.equal(status('codex'),undefined);
+  assert.equal(start('github-copilot'),undefined);
+  allowed=true;
+  assert.equal(status('codex'),'failed');assert.equal(failures,0);
+  assert.deepEqual(remembered,[claude]);
+  start('github-copilot');await turn();
+  assert.equal(status('github-copilot'),'ready');
+  assert.equal(writes.length,2);
+  start('codex');await turn();release();await turn();
+  assert.equal(status('codex'),'ready');assert.equal(writes.length,3);
+  assert.deepEqual(remembered,[claude,copilot,first]);
 });
 
 test('only the two secondary native providers wait, with distinct deadlines',()=>{

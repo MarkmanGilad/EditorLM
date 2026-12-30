@@ -10,13 +10,14 @@ const {showUpdateProgress, downloadProgress, revealDownload} = require('./update
 const {checkForUpdate, waitForUpdateStep} = require('./manual-update.cjs');
 const {updateStatus} = require('./update-status.cjs');
 const {prepareAgents, preparationMessage, planAgents, backgroundAgents} = require('./prepare-agents.cjs');
+const {selectedAgents, wantsPackage, agentAdditions, agentAction} = require('./agent-selection.cjs');
 const {openWindowsUpdate} = require('./windows-update.cjs');
 const macUpdate = require('./macos-update.cjs');
 const {clearIncompleteGitConfig} = require('./inherited-git-config.cjs');
 const {refreshBuiltinCache} = require('./builtin-cache.cjs');
 
 const editorOpeningTask = 'פתיחת העורך וחלון השיחה';
-const openingEditorMessage = 'העורך וחלון השיחה נפתחים כעת.';
+const openingEditorMessage = 'מכינים את הפרויקט. העורך ייפתח כשחלון השיחה יהיה מוכן.';
 /** Percent from network response bytes or completed archive entries only. */
 function preparationStep(product, step, bytes, total) {
   const mb = size => Math.max(1, Math.round(size / 1048576));
@@ -62,12 +63,16 @@ async function unlock() {
   const choices = ['openai.chatgpt','anthropic.claude-code','github.copilot-chat'];
   let firstAgent = startFromSetup && choices.includes(process.env.EDITORLM_SETUP_FIRST_AGENT)
     ? process.env.EDITORLM_SETUP_FIRST_AGENT : undefined;
+  const setupSelection = startFromSetup && selectedAgents(process.env.EDITORLM_SETUP_AGENTS);
+  delete process.env.EDITORLM_SETUP_AGENTS;
+  delete process.env.EDITORLM_DESKTOP_SELECTED_AGENTS;
   delete process.env.EDITORLM_SETUP_FIRST_AGENT;
   delete process.env.EDITORLM_DESKTOP_FIRST_AGENT;
   delete process.env.EDITORLM_DESKTOP_BACKGROUND_AGENTS;
   delete process.env.EDITORLM_DESKTOP_RESUME_AGENT;
+  delete process.env.EDITORLM_DESKTOP_WAIT_CHAT;
   const agentsStop = new AbortController();
-  let background;
+  let background, additions;
   // A cancelled save can veto will-quit. Only cancel the writer on real exit.
   app.once('quit', () => agentsStop.abort());
   // Inno sets this only for a confirmed in-app update. It affects window
@@ -86,18 +91,27 @@ async function unlock() {
   const platform = process.platform === 'win32' ? 'windows' : 'macos';
   const baseFile = path.join(__dirname, 'product-version.json');
   const base = fs.existsSync(baseFile) ? JSON.parse(fs.readFileSync(baseFile, 'utf8')).version : undefined;
+  // Existing installations retain their profile. Only a new Windows
+  // selection opts into on-demand downloads.
+  const selective = platform === 'windows' && Boolean(base);
+  let chosen = selective ? (setupSelection || [choices[0]]) : undefined;
   let leaseTimer, saving = false, quitting = false, admittedUser;
   const hidden = new Set();
-  let resumedEditor;
   let preparingWorkspace = false, reviewingTrust = false, workspacePresented = false, preparationTimer;
+  // Windows can paint a white native frame before the first "show"
+  // callback. Only the editor constructor consults this main-process hook.
+  // Sign-in, progress and trust windows keep their normal visibility.
+  if (selective) app.editorlmHoldStartupEditor = win => {
+    if (!preparingWorkspace || reviewingTrust || closing) return false;
+    if (win) hidden.add(win);
+    return true;
+  };
   let lastPreparingEditorClosed = false;
   function startPreparationTimer() {
     clearTimeout(preparationTimer);
     preparationTimer = setTimeout(() => {
-      if (preparingWorkspace && !reviewingTrust && !closing) {
-        if (resumedEditor) { finishResume(); show(); }
+      if (preparingWorkspace && !reviewingTrust && !closing)
         status('ההכנה עדיין לא הסתיימה. אפשר להמשיך להמתין. אם אין התקדמות, הכפתור יפתח מחדש את EditorLM וינסה שוב.', 'workspaceFailed');
-      }
     }, 120000);
   }
   let componentState, proposing = false, checkingUpdate = false, accountOnline = false, workbenchReady = false;
@@ -304,38 +318,13 @@ async function unlock() {
     fs.renameSync(tmp, file);
   }
   try { session = JSON.parse(safeStorage.decryptString(fs.readFileSync(file))); } catch { /* Initial sign-in. */ }
-  const returningUser = session?.userId;
 
-  // Only expose an already restored local editor after entitlement, consent,
-  // installation and admission. Neither this IPC nor the folder marker can
-  // finish setup, confirm a component, grant trust or enable an update.
-  function finishResume() {
-    const win = resumedEditor;
-    resumedEditor = undefined;
-    if (win && !win.isDestroyed() && !win.webContents.isDestroyed())
-      win.webContents.send('vscode:editorlmResuming', false);
-  }
-  ipcMain.on('vscode:editorlmFolderRestored', event => {
-    if (!process.env.EDITORLM_DESKTOP_RESUME_AGENT || platform !== 'windows' || !base ||
-        !admitted || closing || !preparingWorkspace || reviewingTrust || resumedEditor ||
-        !returningUser || returningUser !== admittedUser || session?.userId !== admittedUser ||
-        !(expiry() > Date.now()) || !screen || screen.isDestroyed() || !screen.isVisible() ||
-        phase !== 'preparing' || process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE ||
-        event.sender.isDestroyed() || !event.senderFrame || event.senderFrame !== event.sender.mainFrame ||
-        !/^vscode-file:\/\/vscode-app\/.*\/workbench\.html(?:[?#]|$)/.test(event.sender.getURL())) return;
-    const win = BrowserWindow.fromWebContents(event.sender);
-    if (!win || win.isDestroyed() || win === screen || !hidden.has(win)) return;
-    resumedEditor = win;
-    hidden.delete(win);
-    screen.hide();
-    win.webContents.send('vscode:editorlmResuming', true);
-    win.show();
-  });
+  const returningUser = session?.userId;
 
   function status(value, nextPhase = phase) {
     phase = nextPhase;
     message = value;
-    if (screen && !screen.isDestroyed()) screen.webContents.send('editorlm:account-status', value, phase, tasks);
+    if (screen && !screen.isDestroyed()) screen.webContents.send('editorlm:account-status', value, phase, tasks, selective);
   }
   function show() {
     if (screen && !screen.isDestroyed()) { screen.show(); return; }
@@ -371,7 +360,6 @@ async function unlock() {
   }
   function suspend() {
     if (!admitted || closing) return;
-    finishResume();
     for (const win of BrowserWindow.getAllWindows()) {
       if (win !== screen && win.isVisible()) hidden.add(win);
     }
@@ -385,7 +373,7 @@ async function unlock() {
   }
   app.on('browser-window-created', (_event, win) => {
     win.on('show', () => {
-      if ((closing || preparingWorkspace && !reviewingTrust && win !== resumedEditor) && win !== screen) {
+      if ((closing || preparingWorkspace && !reviewingTrust) && win !== screen) {
         hidden.add(win); win.hide();
       }
     });
@@ -404,11 +392,6 @@ async function unlock() {
     }
     win.once('closed', () => {
       hidden.delete(win);
-      if (win === resumedEditor) {
-        resumedEditor = undefined;
-        if (preparingWorkspace && !closing && !reviewingTrust && screen && !screen.isDestroyed() &&
-            BrowserWindow.getAllWindows().some(other => other !== win && other !== screen && !other.isDestroyed())) show();
-      }
       if (!isEditor || !admitted || closing || !preparingWorkspace || !screen || screen.isDestroyed()) return;
       if (BrowserWindow.getAllWindows().some(other => other !== win && other !== screen && !other.isDestroyed())) return;
       // /ready confirms the component before /workspace-ready presents its
@@ -441,6 +424,7 @@ async function unlock() {
   }
   function relock() {
     if (closing) return;
+    additions?.pause();
     background?.pause();
     preparingWorkspace = false; reviewingTrust = false; clearTimeout(preparationTimer);
     suspend();
@@ -504,16 +488,23 @@ async function unlock() {
         show(); return;
       }
       const privateRoot = app.getPath('userData');
+      const selected = selective && session.agentSelection !== undefined ? selectedAgents(session.agentSelection) : undefined;
+      if (selective && session.agentSelection !== undefined && !selected) throw Error('invalid_agent_selection');
+      if (selected) process.env.EDITORLM_DESKTOP_SELECTED_AGENTS = selected.join(',');
       const codexHome = path.join(privateRoot, 'agents', 'codex');
       const claudeHome = path.join(privateRoot, 'agents', 'claude');
-      for (const folder of [codexHome, claudeHome]) fs.mkdirSync(folder, {recursive:true, mode:0o700});
-      if (process.platform === 'win32') {
+      function prepareHome(id) {
+        if (id === 'anthropic.claude-code') fs.mkdirSync(claudeHome, {recursive:true, mode:0o700});
+        if (id !== 'openai.chatgpt') return;
+        fs.mkdirSync(codexHome, {recursive:true, mode:0o700});
+        if (process.platform !== 'win32') return;
         // Codex chooses native process isolation when supported and respects managed policy.
         // Only seed a new product profile. Existing sandbox and model preferences belong to the user.
         try {
           fs.writeFileSync(path.join(codexHome, 'config.toml'), '[features]\nprefer_mxc = true\n', {flag:'wx', mode:0o600});
         } catch (error) { if (error.code !== 'EEXIST') throw error; }
       }
+      for (const id of selected ?? choices) prepareHome(id);
       admittedUser = session.userId;
       const bundled = path.join(app.getAppPath(), 'extensions', 'editorlm');
       let extensionPath = bundled;
@@ -557,8 +548,8 @@ async function unlock() {
             manifest.version !== version || !fs.existsSync(path.join(builtin, 'dist', 'extension.js'))) throw Error('bundled_copilot_missing');
         process.env.EDITORLM_DESKTOP_COPILOT_VERSION = version;
         let agentNames = ['Codex', 'Claude Code'];
-        try { const listed = JSON.parse(fs.readFileSync(catalog, 'utf8')); if (Array.isArray(listed) && listed.every(item => typeof item?.name === 'string')) agentNames = listed.map(item => item.name); } catch {}
-        tasks = [{name:'קריאת מסמכים וזיהוי טקסט', state:'done'}, ...agentNames.map(name => ({name, state:'wait'})), {name:'Copilot', state:'done'}, {name:editorOpeningTask, state:'wait', detail:'בסיום ההכנה'}];
+        try { const listed = JSON.parse(fs.readFileSync(catalog, 'utf8')); if (Array.isArray(listed) && listed.every(item => typeof item?.name === 'string')) agentNames = listed.filter(item => wantsPackage(selected, item.id)).map(item => item.name); } catch {}
+        tasks = [{name:'קריאת מסמכים וזיהוי טקסט', state:'done'}, ...agentNames.map(name => ({name, state:'wait'})), ...(wantsPackage(selected,'github.copilot-chat') ? [{name:'Copilot', state:'done', detail:'מותקן'}] : []), {name:editorOpeningTask, state:'wait', detail:'בסיום ההכנה'}];
         status('בודקים את הרכיבים המותקנים.', 'preparing');
         show();
         try {
@@ -566,7 +557,7 @@ async function unlock() {
             extensions:path.join(app.getPath('home'), '.editorlm-desktop', 'extensions'), userData:privateRoot, catalog, platform,
             report(name, step, bytes, total) {
               const mb = size => Math.max(1, Math.round(size / 1048576));
-              if (step === 'ready') setTask(name, 'done');
+              if (step === 'ready') setTask(name, 'done', 'מותקן');
               else if (step === 'extracting') setTask(name, 'run', total + '%', total);
               else if (step === 'verifying') setTask(name, 'run', 'בודק');
               else if (step === 'downloading') setTask(name, 'run', total ? `${mb(bytes || 0)} / ${mb(total)} MB` : bytes ? `${mb(bytes)} MB` : 'מוריד', total ? Math.floor((bytes || 0) * 100 / total) : undefined);
@@ -574,7 +565,22 @@ async function unlock() {
               else setTask(name, 'run', step === 'installing' ? 'מתקין' : 'מתחבר');
               status(preparationStep(name, step, bytes, total), 'preparing');
             }};
-          const plan = await planAgents(options, session.firstAgent || firstAgent || 'openai.chatgpt');
+          const plan = await planAgents(options, session.firstAgent || firstAgent || 'openai.chatgpt', selected);
+          if (selected && !peer) {
+            const allowed = () => admitted && !quitting && !closing && !agentsStop.signal.aborted &&
+              workspacePresented && !preparingWorkspace && admittedUser === session?.userId && expiry() > Date.now();
+            additions = agentAdditions(allowed, (ids, signal, report) => {
+              for (const id of ids) prepareHome(id);
+              return prepareAgents({...options, ids, report, signal:AbortSignal.any([signal,agentsStop.signal])});
+            }, id => {
+              const prior = session.agentSelection;
+              const enabled = selectedAgents(prior);
+              if (!enabled || !allowed()) throw Error('agent_session_changed');
+              if (enabled.includes(id)) return;
+              session.agentSelection = [...enabled,id].join(',');
+              try { persist(); } catch (error) { session.agentSelection = prior; throw error; }
+            }, () => record('agent_install_failed'));
+          }
           for (const id of plan.deferred) {
             if (id === 'openai.chatgpt') setTask('Codex', 'wait', 'יותקן ברקע');
             if (id === 'anthropic.claude-code') setTask('Claude Code', 'wait', 'יותקן ברקע');
@@ -584,6 +590,8 @@ async function unlock() {
             if (plan.deferred.length) background = backgroundAgents(options, plan.deferred, () => record('agent_install_failed'));
             else await fs.promises.rm(path.join(privateRoot, 'agent-preparation-failure.json'), {force:true}).catch(()=>{});
           }
+          if (selective && !peer && !process.argv.some(evidenceUrl) && !waitingEvidence.length)
+            process.env.EDITORLM_DESKTOP_WAIT_CHAT = '1';
           process.env.EDITORLM_DESKTOP_FIRST_AGENT = plan.first;
           process.env.EDITORLM_DESKTOP_BACKGROUND_AGENTS = plan.deferred.join(',');
           if (platform === 'windows' && base && !peer && returningUser === admittedUser &&
@@ -599,15 +607,20 @@ async function unlock() {
         if (!expiry() || expiry() <= Date.now()) { status('נדרש אימות מנוי מחודש לפני הכניסה לעורך.', 'unavailable'); return; }
       }
       await startBroker(path.dirname(file), async action => {
+        if (agentAction(action)) return additions?.request(action);
         if (action === '/agent-status' || action === '/agent-retry') {
           if (!admitted || closing || !expiry() || expiry() <= Date.now()) return undefined;
           if (action === '/agent-retry' && workspacePresented) void background?.start();
           return {items:background?.status() || []};
         }
         if (action.startsWith('/workspace-')) {
-          if (!preparingWorkspace || closing || !(expiry() > Date.now())) return {acknowledged:false};
-          finishResume();
-          if (action === '/workspace-ready') {
+          if (!preparingWorkspace || closing || !expiry()) return {acknowledged:false};
+          if (action === '/workspace-chat') {
+            if (!reviewingTrust && phase === 'preparing') {
+              setTask(editorOpeningTask, 'run', 'פותחים שיחה');
+              status('פותחים את חלון השיחה. אין צורך ללחוץ על דבר.', 'preparing');
+            }
+          } else if (action === '/workspace-ready') {
             record('workspace_ready');
             // The editor can become visible before /ready finishes confirming a component.
             workspacePresented = true;
@@ -757,7 +770,7 @@ async function unlock() {
       process.env.PATH = [bin, 'node', 'pandoc', officeBin].map(part => path.join(runtime, part)).concat(process.env.PATH || '').join(path.delimiter);
       process.env.CODEX_HOME = codexHome;
       process.env.CLAUDE_CONFIG_DIR = claudeHome;
-      if (base && fs.existsSync(path.join(codexHome, 'config.toml.editorlm-receipt.json'))) {
+      if (base && wantsPackage(selected,'openai.chatgpt') && fs.existsSync(path.join(codexHome, 'config.toml.editorlm-receipt.json'))) {
         // Codex may start before the extension host finishes activating. Use
         // only the bundled helper to refresh an existing, owned connection.
         try {
@@ -887,7 +900,8 @@ async function unlock() {
         status(err.status === 410 ? expired : 'החיבור לחשבון נקטע. בדוק את החיבור לאינטרנט ונסה להיכנס שוב.', 'loginFailed');
         return;
       }
-      session = { starterConsentVersion: 2, firstAgent, userId: user.userId, accessToken: user.accessToken, refreshToken: user.refreshToken, tokenEnd: Date.now() + user.expiresIn * 1000 };
+      session = { starterConsentVersion: 2, firstAgent:chosen?.[0] || firstAgent,
+        ...(chosen && {agentSelection:chosen.join(',')}), userId: user.userId, accessToken: user.accessToken, refreshToken: user.refreshToken, tokenEnd: Date.now() + user.expiresIn * 1000 };
       persist(); await check();
     };
     Promise.resolve(pending).then(() => run(finish));
@@ -905,7 +919,12 @@ async function unlock() {
   powerMonitor.on('resume', () => { suspend(); run(check); });
   ipcMain.on('editorlm:account-action', (event, action) => {
     if (!screen || event.senderFrame !== screen.webContents.mainFrame) return;
-    if (phase === 'initial' && !session && typeof action === 'string' && action.startsWith('first:') &&
+    if (selective && !session && ['initial','signIn'].includes(phase) && typeof action === 'string' && action.startsWith('agents:')) {
+      const selection = selectedAgents(action.slice(7));
+      if (selection) chosen = selection;
+      return;
+    }
+    if (!selective && phase === 'initial' && !session && typeof action === 'string' && action.startsWith('first:') &&
         choices.includes(action.slice(6))) { firstAgent = action.slice(6); return; }
     if (action === 'diagnostics') void showDiagnostics();
     if (action === 'save' && closing) void saveAndRestart();

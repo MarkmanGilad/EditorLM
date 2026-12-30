@@ -14,6 +14,25 @@ test('extraction progress counts completed files separately from archive entries
   assert.deepEqual(seen, [[1,0],[11544,62],[18471,99]]);
 });
 
+test('Windows explicit choices download only checked tools, never queue unchecked ones, and reuse each installation', async t=>{
+  for (const choice of ['001','100','010','110','101','011','111']) {
+    const {opts,requests,audio,ids,installs}=await stagedFixture(t);
+    const wanted=[...ids,'github.copilot-chat'].filter((_,i)=>choice[i]==='1');
+    const expected=ids.filter(id=>wanted.includes(id));
+    if (wanted.includes(ids[0])) expected.push(audio);
+    const plan=await planAgents(opts,'openai.chatgpt',wanted);
+    assert.deepEqual(plan,{first:wanted[0],foreground:expected,deferred:[]});
+    await prepareAgents({...opts,ids:plan.foreground});
+    const installed=await installs().catch(err=>{if(err.code==='ENOENT')return [];throw err;});
+    assert.deepEqual(installed.sort(),expected.sort());
+    assert.equal(requests.length,expected.length);
+    const second=await planAgents(opts,plan.first,wanted);
+    assert.deepEqual(second,{first:wanted[0],foreground:[],deferred:[]});
+    await prepareAgents({...opts,ids:second.foreground});
+    assert.equal(requests.length,expected.length);
+  }
+});
+
 const extractVerifiedCodex = require('../parallel-extract.cjs');
 const {EventEmitter} = require('node:events');
 

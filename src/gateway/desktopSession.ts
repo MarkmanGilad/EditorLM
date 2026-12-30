@@ -1,3 +1,4 @@
+import { isAgentHost, type AgentHost } from "../core/agentHosts.js";
 import { readFile } from "node:fs/promises";
 import * as path from "node:path";
 
@@ -76,6 +77,29 @@ export interface DesktopAgentStatus {
   reason?: string;
 }
 
+// The launcher owns verification and the single writer for extensions.json.
+// Never repeat an add request on a polling timeout.
+export async function addDesktopAgent(host: AgentHost, report: (phase: string, progress?: number) => void): Promise<void> {
+  if (!isAgentHost(host) || !desktopSessionFile() || !process.env.EDITORLM_DESKTOP_SELECTED_AGENTS)
+    throw Error("desktop_agent_selection_unavailable");
+  let start = true;
+  const deadline = Date.now() + 45 * 60_000;
+  while (Date.now() < deadline) {
+    const response = await desktopRequest(`agent-${start ? "add" : "check"}/${host}`, 10000);
+    const item = await response?.json() as {stage?: string; step?: string; received?: number; total?: number} | undefined;
+    if (item?.stage === "ready") return;
+    if (!item || (item.stage !== "waiting" && item.stage !== "installing")) throw Error("desktop_agent_install_failed");
+    const step = item.step && agentSteps.some(s => s === item.step) ? item.step : item.stage;
+    const percent = step === "extracting" ? item.total :
+      step === "downloading" && item.total && typeof item.received === "number" ? 100 * item.received / item.total : undefined;
+    report(step, typeof percent === "number" && Number.isFinite(percent) && percent >= 0 && percent <= 100
+      ? Math.floor(percent) : undefined);
+    start = false;
+    await new Promise(resolve => setTimeout(resolve, 600));
+  }
+  throw Error("desktop_agent_install_timeout");
+}
+
 export async function desktopAgentStatus(retry = false): Promise<DesktopAgentStatus[]> {
   const response = await desktopRequest(retry ? "agent-retry" : "agent-status", 3000);
   const items = response && (await response.json() as {items?:unknown})?.items;
@@ -120,7 +144,7 @@ export async function noteDesktopIssue(issue: DesktopIssue): Promise<void> {
   if (desktopSessionFile()) await desktopRequest("issue-" + issue, 1500).catch(() => undefined);
 }
 
-export async function desktopSession(action: "session" | "refresh" | "sign-out" | "ready" | "update" | "download-update" | "show-update" | "diagnostics" | "agent-failed" | "workspace-ready" | "workspace-failed" | "workspace-preparing" | "workspace-trust" | "workspace-consent" | "workspace-agent-recovery") {
+export async function desktopSession(action: "session" | "refresh" | "sign-out" | "ready" | "update" | "download-update" | "show-update" | "diagnostics" | "agent-failed" | "workspace-ready" | "workspace-failed" | "workspace-preparing" | "workspace-chat" | "workspace-trust" | "workspace-consent" | "workspace-agent-recovery") {
   const result = action === "ready" || action === "workspace-ready" ? await notifyReady(action) : await desktopRequest(action);
   if (!result) return undefined;
   if (action !== "session" && action !== "refresh") return undefined;

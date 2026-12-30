@@ -1,7 +1,7 @@
 import { assertProjectMigrationReady } from "../project/projectMigrationGate.js";
 import { inspectSetupLocation, setupLocationBranches, createSetupLocation, deleteSetupLocation } from "../project/setupFolderTree.js";
 import { hasDesktopProjectShell, hasExistingEditorLmProject, cloudDocumentsRoot, cloudProjectRoot, prepareSetupFolder, type SetupFolderChoice } from "../project/setupFolder.js";
-import { desktopAgentStatus, noteDesktopIssue } from "../gateway/desktopSession.js";
+import { desktopAgentStatus, addDesktopAgent, noteDesktopIssue } from "../gateway/desktopSession.js";
 import { portableGuidanceInvocation } from "./claudePortableLauncher.js";
 import { registerClaudeGuidance } from "./claudeGuidanceRegistration.js";
 import { refreshManagedProjectAssets } from "../project/projectAssets.js";
@@ -368,6 +368,30 @@ async function preparingDesktopExtension(id: string): Promise<boolean> {
   return (await desktopAgentStatus()).some(item => item.id === id && item.phase !== "ready" && item.phase !== "failed");
 }
 
+// Called only inside the already approved provider installation. Startup
+// checks and the Settings preview must never start a marketplace request.
+async function addSelectedDesktopAgent(host: AgentHost): Promise<void> {
+  const selected = process.env.EDITORLM_DESKTOP_SELECTED_AGENTS;
+  const item = agentHosts[host];
+  if (!process.env.EDITORLM_DESKTOP_SESSION_FILE || !selected ||
+      selected.split(",").includes(item.extensionId.toLowerCase())) return;
+  const he = getInterfaceLocale() === "he";
+  const title = he ? `מכינים את ${item.label}` : `Setting up ${item.label}`;
+  await vscode.window.withProgress({location:vscode.ProgressLocation.Window, title}, async progress => {
+    await addDesktopAgent(host, (step, percent) => {
+      const text = step === "downloading" ? (he ? "מורידים" : "Downloading") :
+        step === "extracting" ? (he ? "מחלצים" : "Extracting") :
+        step === "verifying" ? (he ? "בודקים" : "Verifying") :
+        step === "waiting" ? (he ? "ממתינים" : "Waiting") : (he ? "מתקינים" : "Installing");
+      progress.report({message: percent === undefined ? text : `${text} ${percent}%`});
+    });
+  });
+  // Remember only this profile's successful choices in the current process.
+  // The launcher persists them for future sessions. Project selection stays separate.
+  const current = process.env.EDITORLM_DESKTOP_SELECTED_AGENTS ?? selected;
+  process.env.EDITORLM_DESKTOP_SELECTED_AGENTS = [...new Set([...current.split(","),item.extensionId.toLowerCase()])].join(",");
+}
+
 export async function capabilityService(context: vscode.ExtensionContext, account: EditorLmAccountService, project: string, registry: string): Promise<CapabilityService> {
   if (!vscode.workspace.isTrusted || !await hasUsageConsent()) throw new Error("capability_consent_required");
   const token = await account.getActiveAccessToken();
@@ -439,6 +463,7 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
       if ((await missingHostConsent([host])).length) throw new CapabilityContractError("capability_consent_required");
       const extensionId = agentHosts[host].extensionId;
       await installationStep(`${host}.extension`, async () => {
+        await addSelectedDesktopAgent(host);
         if (host === copilotAgentHost) {
             const chat = vscode.workspace.getConfiguration("chat");
             if (!hostAvailableOnPlatform(copilotAgentHost, process.platform)) throw new CapabilityContractError("copilot_unavailable");

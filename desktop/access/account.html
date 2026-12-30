@@ -26,6 +26,12 @@
       <option value="github.copilot-chat">Copilot (GitHub)</option>
     </select>
   </label>
+  <fieldset id="agent-options" hidden>
+    <legend>סמנו סוכן אחד או יותר. אפשר להוסיף בהגדרות.</legend>
+    <label><input type="checkbox" value="openai.chatgpt" checked> <bdi>Codex</bdi></label>
+    <label><input type="checkbox" value="anthropic.claude-code"> <bdi>Claude Code</bdi></label>
+    <label><input type="checkbox" value="github.copilot-chat"> <bdi>Copilot</bdi></label>
+  </fieldset>
   <ul id="tasks" class="tasks" aria-label="רכיבים" hidden></ul>
   <div class="actions">
     <button type="button" class="primary" id="login"><span id="login-label">כניסה דרך הדפדפן</span><span class="arrow" aria-hidden="true">←</span></button>
@@ -33,7 +39,7 @@
     <button type="button" class="primary" id="save" hidden>ניסיון שמירה נוסף</button>
   </div>
   <footer>
-    <p class="setup-consent">הכניסה מאשרת הכנת פרויקט עם Codex,‏ Claude Code ו־Copilot, עיבוד מקומי ואינדוקס לצורך חיפוש סמנטי בחיוב קרדיטים של EditorLM. בחיבור החשבון בדפדפן אפשר לאשר גם זיהוי טקסט בעמודים סרוקים באמצעות Microsoft Azure. השימוש בסוכן מחויב בחשבון שלך אצל הספק.</p>
+    <p class="setup-consent">הכניסה מאשרת הכנת פרויקט עם <span id="consent-agents">Codex,‏ Claude Code ו־Copilot</span>, עיבוד מקומי ואינדוקס לצורך חיפוש סמנטי בחיוב קרדיטים של EditorLM. בחיבור החשבון בדפדפן אפשר לאשר גם זיהוי טקסט בעמודים סרוקים באמצעות Microsoft Azure. השימוש בסוכן מחויב בחשבון שלך אצל הספק.</p>
     <div class="links">
       <button id="account" type="button">ניהול וחידוש מנוי</button>
       <button id="diagnostics" type="button">דיווח על תקלה</button>
