@@ -150,14 +150,29 @@ function toolsFor(view, item, isDoc) {
   return element("div", "", actions, menu);
 }
 
-function documentRow(view, doc) {
+// Identical icon buttons in different rows need a useful place name when
+// navigating by Tab. The description is plain text, never a project-supplied ID.
+function describeRow(row, reference, position) {
+  const label = element("span", "", reference);
+  label.id = "row-reference-" + position;
+  label.hidden = true;
+  row.setAttribute("aria-labelledby", label.id);
+  for (const control of row.querySelectorAll("button:not([data-row])"))
+    control.setAttribute("aria-describedby", label.id);
+  row.append(label);
+  return row;
+}
+
+function documentRow(view, doc, position) {
   const read = button(doc.path, () => view.open(doc.id), "read");
   read.dataset.row = doc.id;
   read.replaceChildren(fileLabel(view,doc));
   const count = view.index.counts.get(doc.id) || 0;
   read.append(doc.issue ? isolated(doc.issue,"warning") : element("span","muted",t("Saved passages", "קטעים שמורים") + " · " + count));
-  return element("article", "document" + (view.active === doc.id ? " current" : ""),
+  if (view.active === doc.id) read.setAttribute("aria-current", "true");
+  const row = element("article", "document" + (view.active === doc.id ? " current" : ""),
     line(selectBox(view,doc,doc.path), key(read,"row:" + doc.id)), labels(view,doc), toolsFor(view,doc,true));
+  return describeRow(row, doc.path, position);
 }
 
 function reviewDetails(view, item) {
@@ -181,7 +196,7 @@ function reviewDetails(view, item) {
   return details;
 }
 
-function passageRow(view, item) {
+function passageRow(view, item, position) {
   const {id,kind,location,review,caveat} = item;
   const active = view.active === id, full = view.expanded.has(id);
   const name = view.index.docs.get(item.documentId).path;
@@ -206,5 +221,5 @@ function passageRow(view, item) {
   }
   row.append(toolsFor(view,item,false));
   if (view.failureId === id) row.append(element("div", "warning", view.failureText));
-  return row;
+  return describeRow(row, [name,location].filter(Boolean).join(" · "), position);
 }

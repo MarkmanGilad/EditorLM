@@ -1,15 +1,18 @@
 import { isDeepStrictEqual } from "node:util";
 import { anchorFor } from "./anchors.js";
+import { checkViewerSelection } from "./checkViewerSelection.js";
+import type { ViewerFragment } from "./viewerContract.js";
 import { added } from "./content.js";
 import { selectOpened, TagFiles, type OpenedText } from "./files.js";
 import { documentFor, sameTarget, sha, TagEdit, TagError, type Anchor, type DocumentIdentity,
   type Entity, type TagChoice, type TagState, type TargetType } from "./model.js";
 import { requirePassages, verifyTags, type VerifiedTags } from "./review.js";
 import { readTags, writeTags } from "./store.js";
+import type { TagEditorState } from "./editorState.js";
 
 export type Selection =
   | { type: "text"; source: string; start: number; end: number; normalizedHash: string }
-  | { type: "viewer"; source: string; start: number; end: number; sourceSha256: string; canonicalTextSha256: string; quote: string };
+  | { type: "viewer"; source: string; start: number; end: number; sourceSha256: string; canonicalTextSha256: string; quote: string; fragments?: ViewerFragment[] };
 
 export interface Capture {
   selection: Selection;
@@ -29,14 +32,16 @@ function extract(opened: OpenedText, selection: Selection) {
   if (!opened.doc.canonical || content.version.sourceSha256 !== selection.sourceSha256 ||
     content.version.canonicalTextSha256 !== selection.canonicalTextSha256 ||
     content.positions.raw.slice(selection.start, selection.end) !== selection.quote) throw new TagError("changed");
-  return anchorFor(content, content.positions.normalizedOffset(selection.start), content.positions.normalizedOffset(selection.end));
+  const anchor = anchorFor(content, content.positions.normalizedOffset(selection.start), content.positions.normalizedOffset(selection.end));
+  checkViewerSelection(opened.doc, anchor, selection.fragments);
+  return anchor;
 }
 
-export async function capture(root: string, selection: Selection): Promise<Capture> {
+export async function capture(root: string, selection: Selection, session?: TagEditorState): Promise<Capture> {
   const files = new TagFiles(root);
   const opened = await files.opened(selection.source);
   const { identity } = opened.doc, anchor = extract(opened, selection);
-  const old = readTags(root, "editor");
+  const old = session?.read() ?? readTags(root, "editor");
   const saved = documentFor(old, identity);
   const data = (await verifyTags(root, { files, data: old, editor: true, ids: new Set(saved ? [saved.id] : []) })).data;
   if (!saved) return { data, identity, anchor, selection };
@@ -47,17 +52,20 @@ export async function capture(root: string, selection: Selection): Promise<Captu
 export interface PassageUpdate {
   tags: TagChoice[];
   memo?: string;
+  highlightOnly?: true;
   reselect?: string;
   guard?: () => void;
 }
 
 /** Reopen from disk after the picker closes. Never use a different editor's selected text. */
-export async function saveCapture(root: string, pending: Capture, input: PassageUpdate) {
+export async function saveCapture(root: string, pending: Capture, input: PassageUpdate, session?: TagEditorState) {
   const files = new TagFiles(root);
   const opened = await files.opened(pending.selection.source);
   const anchor = extract(opened, pending.selection);
   if (!sameTarget(pending.identity, opened.doc.identity) || !isDeepStrictEqual(pending.anchor, anchor)) throw new TagError("changed");
-  if (!input.reselect && !input.tags.length && !input.memo?.trim()) throw new TagError("invalid");
+  if (input.highlightOnly && (input.tags.length || input.memo !== undefined || input.reselect)) throw new TagError("invalid");
+  if (!input.highlightOnly && !input.reselect && !input.tags.length && !input.memo?.trim()
+      && !(pending.existing && input.memo !== undefined)) throw new TagError("invalid");
   const edit = new TagEdit(pending.data), doc = edit.document(opened.doc.identity);
   if (input.reselect && !pending.data.passages.has(input.reselect)) throw new TagError("changed");
   const item = edit.passage(doc.id, anchor, input.reselect);
@@ -66,6 +74,7 @@ export async function saveCapture(root: string, pending: Capture, input: Passage
   const token = await writeTags(root, pending.data.token, edit.changes(), {
     validate: async () => { await files.validate(); input.guard?.(); },
   });
+  session?.saved(edit.data, token);
   return { token, id: item.id, tags, documentId: doc.id, changed: token !== pending.data.token };
 }
 

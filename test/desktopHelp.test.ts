@@ -21,6 +21,8 @@ test("desktop Help starts with one provider's sign-in, separate help topics and 
       assert.match(page, /data-command="report-issue"/);
       assert.match(page, locale === "he" ? /מספר הדיווח/ : /receipt number/);
       assert.match(page, /data-jump="sources"/);
+      assert.match(page, locale === "he" ? /פתח לתיוג/ : /Open for Tagging/);
+      assert.match(page, locale === "he" ? /גיבוי ושחזור/ : /Backup and recovery/);
       assert.match(page, /data-command="openExplorer"/);
       assert.match(page, /Sign in with ChatGPT/);
       assert.match(page, /Claude\.ai Subscription/);

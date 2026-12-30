@@ -8,7 +8,7 @@ import { openedRange, TagFiles, type OpenedText, type TagDocument } from "./file
 import { checkedTarget, defaultTagColor, documentFor, markdown, pathKey, sha, TagError, type Anchor, type TagState } from "./model.js";
 import { explanation, tr } from "./presentation.js";
 import { verifyTags } from "./review.js";
-import { readTags, tagToken } from "./store.js";
+import { tagToken } from "./store.js";
 
 export const textScheme = "editorlm-tag-text";
 export const normalized = (text: string) => text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
@@ -31,7 +31,7 @@ export function dirty(file: string) {
 }
 
 interface VisibleMark { id: string; spans: Span[] }
-type MarkHost = { available: () => boolean; selection: () => void; saved: (file: string) => void };
+type MarkHost = { data: () => TagState; available: () => boolean; selection: () => void; saved: (file: string) => void };
 
 function selected(editor: vscode.TextEditor) {
   const doc = editor.document;
@@ -144,12 +144,24 @@ export class TagTextEditors implements vscode.Disposable, vscode.TextDocumentCon
     }
     const version = doc.version;
     const target: Selection = { type: "text", source: this.source(doc.uri), ...selected(editor), normalizedHash: sha(normalized(doc.getText())) };
+    const marked = manual ? this.manual : undefined;
+    const stillHere = () => {
+      const uri = activeUri();
+      return !!marked && this.manual === marked && this.hasManualSelection() &&
+        !!uri && uri.toString() === doc.uri.toString() && vscode.window.visibleTextEditors.includes(editor);
+    };
     const guard = () => {
+      if (manual && !stillHere()) throw new TagError("changed");
       if (!this.host.available() || doc.isClosed || doc.isDirty || doc.version !== version || editor.selections.length !== 1 ||
         !editor.selection.isEqual(selection) || (vscode.window.activeTextEditor && vscode.window.activeTextEditor !== editor)) throw new TagError("changed");
     };
     guard();
-    return { target, guard, editor };
+    const refocus = async () => {
+      if (!stillHere() || !vscode.window.state.focused || !this.host.available() || this.disposed) return;
+      // Focus the still-active group without reopening or switching a tab.
+      await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
+    };
+    return { target, guard, editor, refocus };
   }
 
   idsAtCursor() {
@@ -224,7 +236,7 @@ export class TagTextEditors implements vscode.Disposable, vscode.TextDocumentCon
     const valid = () => this.updating.get(editor) === ticket && !doc.isClosed && !doc.isDirty && this.host.available() && !this.disposed;
     try {
       if (!tagToken(this.root)) { if (valid()) this.clear(editor); return; }
-      const data = readTags(this.root, "editor");
+      const data = this.host.data();
       if (![...data.documents.values()].some(d => pathKey(d.path) === pathKey(source)) && !source.startsWith("work/transcripts/")) {
         if (valid()) this.clear(editor);
         return;

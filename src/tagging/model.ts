@@ -154,7 +154,8 @@ export type TagChoice = { id: string } | { create: string };
 function linked(current: Link[], targets: string[], at: number, remove: boolean): Link[] {
   if (remove) return current.filter(link => !targets.includes(link.tagId));
   const existing = new Set(current.map(link => link.tagId));
-  return current.concat([...new Set(targets)].filter(id => !existing.has(id)).map(tagId => ({ tagId, at })));
+  return current.concat([...new Set(targets)].filter(id => !existing.has(id)).map(tagId => ({ tagId, at })))
+    .sort((a, b) => a.at - b.at || (a.tagId < b.tagId ? -1 : a.tagId > b.tagId ? 1 : 0));
 }
 
 /** Shared editing semantics. No side effects before the store accepts the full change set. */

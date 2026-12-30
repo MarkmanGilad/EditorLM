@@ -93,7 +93,7 @@ test("cursor bound to exact filters, current source versions and database revisi
   await fs.writeFile(path.join(root, "work/א.md"), "חדש");
   await assert.rejects(run(root, { ...q, cursor: newer.nextCursor }), { code: "tag_selection_changed" });
   await fs.writeFile(path.join(root, tagDatabase), "broken fixture");
-  await assert.rejects(list(root), { code: "tagging_recovery_required" });
+  await assert.rejects(list(root), { code: "recovery_required" });
 });
 
 test("a long saved passage is paged losslessly with explicit fragment boundaries, never silently truncated", async t => {

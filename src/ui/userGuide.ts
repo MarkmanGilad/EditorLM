@@ -62,8 +62,26 @@ const escape = (value: string) => value.replace(/[&<>"]/g, char => ({ "&": "&amp
 
 /** Topic tiles plus one hidden panel per topic, each a short sequence of steps.
  *  Marker positions are returned as CSS because the webview policy blocks inline styles. */
-export function userGuideTopicsHtml(he: boolean, images?: GuideImageSource, platform = process.platform, topicActions: Readonly<Record<string, string>> = {}): { tiles: string; panels: string; css: string } {
+export function userGuideTopicsHtml(he: boolean, images?: GuideImageSource, platform = process.platform, topicActions: Readonly<Record<string, string>> = {}, desktopTags = false): { tiles: string; panels: string; css: string } {
   const topics = guideTopics(platform);
+  if (desktopTags) {
+    const sources = topics.find(t => t.id === "sources")!;
+    sources.summary = ["Add files, mark passages and return to saved evidence.", "הוספת קבצים, תיוג קטעים וחזרה למקור."];
+    sources.steps.push(
+      { title: ["Tag whole documents", "תיוג מסמכים שלמים"],
+        text: ["In an initialized project, select one or more files in Explorer. Right-click and choose Tag Documents. Enter a name, for example First year. For a group, review the number of new links and apply your selection.",
+          "בפרויקט מוכן לעבודה בחרו בסייר קובץ אחד או כמה קבצים. לחצו לחיצה ימנית ובחרו ״תייג מסמכים״. הקלידו שם, למשל ״שנה ראשונה״. בתיוג קבוצה בדקו את מספר השיוכים החדשים ואשרו את הבחירה."] },
+      { title: ["Mark an exact passage", "סימון קטע מדויק"],
+        text: ["Right-click the file and choose Open for Tagging. Select words and choose Tag Passage. Type the first letters of a tag or create one. If the viewer cannot match the words precisely, use Open Text for Tagging. This keeps the original file intact.",
+          "לחצו לחיצה ימנית על הקובץ ובחרו ״פתח לתיוג״. סמנו מילים ובחרו ״תייג קטע״. הקלידו את תחילת שם התגית או צרו תגית חדשה. אם המציג מתקשה לזהות את המילים, בחרו ״פתח טקסט לתיוג״. הקובץ המקורי נשאר כפי שהוא."] },
+      { title: ["Return to the original", "חזרה למקור"],
+        text: ["Expand Tags in Explorer. Choose a document tag to narrow the files and a passage tag to narrow the excerpts. Select a result to revisit it. If the wording changed, check the proposed match or select the passage again.",
+          "פתחו את ״תגיות״ בסייר. תגית מסמך מצמצמת את רשימת הקבצים ותגית קטע מצמצמת את רשימת הציטוטים. בחרו תוצאה כדי לחזור למילים שסומנו. אם הנוסח השתנה, בדקו את ההתאמה המוצעת או סמנו שוב."] },
+      { title: ["Use and protect your notes", "שימוש בהערות וגיבוי"],
+        text: ["You can ask the assistant to find saved passages by tag. Its tag search includes notes only on explicit request. Use Backup and recovery in Tags to save a separate project copy. Check for sensitive quotes and notes before sharing it.",
+          "אפשר לבקש מהסוכן למצוא קטעים שנשמרו לפי תגית. חיפוש התגיות של הסוכן כולל הערות רק לבקשתכם המפורשת. בחרו ״גיבוי ושחזור״ בסייר התגיות כדי לשמור עותק נפרד של הפרויקט. בדקו אם יש בו ציטוטים והערות רגישים לפני שיתוף."] },
+    );
+  }
   const t = (pair: [string, string]) => he ? pair[1] : pair[0];
   const rules: string[] = [];
   const tiles = topics.map((topic, index) => `<button type="button" class="topic" data-topic="${topic.id}" aria-controls="topic-${topic.id}"><span class="num">${index + 2}</span><strong>${t(topic.title)}</strong><small>${t(topic.summary)}</small><span class="count">${he ? (topic.steps.length === 1 ? "מסך אחד" : `${topic.steps.length} מסכים`) : `${topic.steps.length} screen${topic.steps.length > 1 ? "s" : ""}`}</span></button>`).join("");

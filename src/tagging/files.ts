@@ -80,7 +80,9 @@ export class TagFiles {
   async validate(): Promise<void> {
     return withProjectPathCache(async () => {
       try {
-        for (const [file, stamp] of this.checked) await this.observe(file, stamp === undefined);
+        const entries = [...this.checked];
+        for (let i = 0; i < entries.length; i += 12)
+          await Promise.all(entries.slice(i, i + 12).map(([file, stamp]) => this.observe(file, stamp === undefined)));
         if (this.registryRead) {
           const old = await this.registryRead;
           const next = await readSourceRegistry(this.root);

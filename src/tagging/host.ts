@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { getInterfaceLocale } from "../ui/interfaceLocale.js";
 import { manage, utility } from "./admin.js";
 import { TagAssignments } from "./assignments.js";
+import { TagEditorState } from "./editorState.js";
 import { pathKey, TagError } from "./model.js";
 import { TagNavigation } from "./navigation.js";
 import type { PanelAction, PanelFocus, PanelHost, PanelState, TagView } from "./panelContract.js";
@@ -15,6 +16,7 @@ import { registerTagViewers } from "./viewerBridge.js";
 import type { TagViewers } from "./viewerContract.js";
 
 export class ProjectTags implements PanelHost, vscode.Disposable {
+  readonly rows: TagEditorState;
   private readonly scopeId = randomUUID();
   private readonly editor: TagTextEditors;
   private readonly view: TagView;
@@ -31,13 +33,15 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
   private global = false;
 
   constructor(context: vscode.ExtensionContext, readonly root: string, private available: () => boolean) {
+    this.rows = new TagEditorState(root);
     this.assignments = new TagAssignments(root, this);
     this.editor = new TagTextEditors(root, {
       available: () => !this.disposed && available(),
+      data: () => this.rows.read(),
       selection: () => this.selection(),
       saved: file => this.invalidate(vscode.Uri.file(file)),
     });
-    this.navigation = new TagNavigation(root, this.editor, () => this.viewers, this.guard);
+    this.navigation = new TagNavigation(root, this.editor, () => this.viewers, this.guard, this.rows);
     this.view = createTagView(context, this);
     this.viewers = registerTagViewers(context, {
       snapshot: uri => this.navigation.snapshot(uri).catch(() => undefined),
@@ -142,7 +146,7 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
 
   async checked(token?: string) {
     this.guard();
-    const view = await verifyTags(this.root, { editor: true, dirty, trails: this.editor.trails() });
+    const view = await verifyTags(this.root, { data: this.rows.read(), editor: true, dirty, trails: this.editor.trails() });
     this.guard();
     if (token !== undefined && view.fingerprint !== token) throw new TagError("changed");
     return view;
@@ -166,7 +170,11 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
     this.guard();
     if (!quick && await this.viewers.tagActive()) return true;
     const selected = await this.editor.captureCurrent(quick);
-    if (selected) return this.assignments.passage(selected.target, selected.guard, quick);
+    if (selected) {
+      const result = await this.assignments.passage(selected.target, selected.guard, quick);
+      if (quick && result) await selected.refocus().catch(() => {});
+      return result;
+    }
     if (quick || this.assignments.reselect) throw new TagError("invalid");
     if (vscode.window.activeTextEditor && !vscode.window.activeTextEditor.selection.isEmpty) return false;
     const file = this.currentPath();
