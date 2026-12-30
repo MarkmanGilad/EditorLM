@@ -205,6 +205,7 @@ async function main() {
       assert.equal(result.status,0,'Reference group failed: '+String(result.stderr).slice(-1200));
       console.log(result.stdout.trim());
       inspect('reference-group');
+      await require('./installed-pdf-queue.cjs').verifyInstalledPdfQueue({root,ext,reader,runtime,controls,inspect});
     }
     const moduleAt = name => import(pathToFileURL(join(ext,'out','src',name)).href);
     const school = await moduleAt('integrations/schoolMcp.js');

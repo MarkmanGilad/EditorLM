@@ -52,6 +52,50 @@ test("an unreadable Office package waits for changed bytes, while a temporary ac
   } finally { await fs.rm(root,{recursive:true,force:true}); }
 });
 
+test("PDF tool, source queue and manual restart keep the desktop Python runtime unchanged", async t => {
+  if (!runtime || !await fs.access(runtime).then(() => true, () => false)) {
+    t.skip("Installed managed Python runtime is required."); return;
+  }
+  const { initializeTestProject } = await import("./projectFixture.js");
+  const { prepareSourceRestart } = await import("../src/sources/sourceReprocessing.js");
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-pdf-runtime-"));
+  const source = "sources/targeted.pdf";
+  const queued = "sources/queued.pdf";
+  const cache = path.join(root, "test-bytecode");
+  const previous = { PYTHONDONTWRITEBYTECODE: process.env.PYTHONDONTWRITEBYTECODE, PYTHONPYCACHEPREFIX: process.env.PYTHONPYCACHEPREFIX };
+  try {
+    await initializeTestProject(root);
+    await promisify(execFile)(runtime, ["-B", "-c", "import sys;sys.path.insert(0,'test');from pdf_targeted_review_test import fixture;fixture(sys.argv[1],b'BT /F1 12 Tf 40 100 Td (A selectable text layer in a signed desktop installation.) Tj ET')", path.join(root, "sources")]);
+    await fs.copyFile(path.join(root,source),path.join(root,queued));
+    await processExistingBasicTextSources(root);
+    const service = new ManagedToolService(root, async () => assert.fail("No viewer expected"));
+    // Without the product's protection Python would populate the empty cache
+    // even on a machine where the system library already has compiled files.
+    await fs.mkdir(cache);
+    delete process.env.PYTHONDONTWRITEBYTECODE;
+    process.env.PYTHONPYCACHEPREFIX = cache;
+    await (service as any).run("extract-source.py", ["--source", source]);
+    assert.deepEqual(await fs.readdir(cache), []);
+    await service.extractSource(queued);
+    const done = await waitForSourceProcessing(root, queued);
+    assert.equal(done.lastProcessed.kind, "pdf-extracted");
+    assert.deepEqual(await fs.readdir(cache), []);
+    const restart = await prepareSourceRestart(root, queued);
+    await service.restartSource(queued, restart.fingerprint);
+    const current = await waitForSourceProcessing(root, queued);
+    assert.equal(current.versions[current.currentVersion].domains.extraction.status, "finished");
+    assert.notEqual(current.lastProcessed.parsedTextPath, done.lastProcessed.parsedTextPath);
+    assert.deepEqual(await fs.readdir(cache), []);
+  } finally {
+    for (const [key,value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+    await removeSourceProcessingFixture(root);
+  }
+});
+
 test("synchronous publication returns while inventory continues in the existing queue", async t => {
   if (!runtime || !await fs.access(runtime).then(() => true, () => false)) { t.skip("Installed managed Python runtime is required."); return; }
   const { initializeTestProject } = await import("./projectFixture.js");

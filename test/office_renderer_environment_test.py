@@ -11,6 +11,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'resources/project-
 import office_renderer as renderer
 
 class EnvironmentTests(unittest.TestCase):
+    def test_rendering_does_not_add_python_cache_files_to_the_signed_application(self):
+        # LibreOffice embeds a second interpreter, which does not receive the
+        # caller's -B switch. Verify its real subprocess environment.
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"PYTHONPYCACHEPREFIX": temp}):
+            os.environ.pop("PYTHONDONTWRITEBYTECODE", None)
+            result = renderer.run_office(sys.executable, [
+                "-c", "import sys, fractions; print(int(sys.dont_write_bytecode))"], 15, self.fail)
+            self.assertEqual(result.stdout.strip(), "1")
+            self.assertEqual(list(Path(temp).iterdir()), [])
+            self.assertNotIn("PYTHONDONTWRITEBYTECODE", os.environ)
+
     def test_inventory_keeps_the_full_identity_of_each_regular_file(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve() / 'office'

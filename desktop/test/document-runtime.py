@@ -1,5 +1,4 @@
 """Round-trip a synthetic bilingual source using only the installed desktop tools."""
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -38,21 +37,24 @@ with tempfile.TemporaryDirectory(prefix="editorlm-document-check-", dir=cleanup_
     subprocess.run([pandoc, docx, "-t", "plain", "-o", output], check=True, timeout=60)
     if "מסמך בדיקה בעברית" not in output.read_text(encoding="utf-8"):
         raise RuntimeError("Pandoc did not preserve the Hebrew source")
-    # The embedded interpreter in LibreOffice must not change the signed app.
-    subprocess.run([office, "-env:UserInstallation=" + (root/"profile").as_uri(), "--headless", "--convert-to",
-                    "pdf", "--outdir", root, docx], check=True, timeout=100,
-                   env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
-    pdf = root / "sample.pdf"
-    with pdf.open("rb") as source:
-        pages = PdfReader(source).pages
-        if len(pages) != 1 or "EditorLM" not in pages[0].extract_text():
-            raise RuntimeError("Bundled office converter did not produce the source text")
     # Load only the installed project tools. Never write caches into the
     # installed (on macOS signed) application bundle.
     sys.dont_write_bytecode = True
     extension = Path(sys.argv[2]).resolve(strict=True) if len(sys.argv) == 3 else runtime.parent / "extensions/editorlm"
     tools = extension / "resources/project-shell/tools"
     sys.path.insert(0, str(tools.resolve(strict=True)))
+    from office_renderer import run_office
+
+    def fail(code):
+        raise RuntimeError(code)
+
+    run_office(office, ["-env:UserInstallation=" + (root/"profile").as_uri(), "--headless",
+                        "--convert-to", "pdf", "--outdir", root, docx], 100, fail)
+    pdf = root / "sample.pdf"
+    with pdf.open("rb") as source:
+        pages = PdfReader(source).pages
+        if len(pages) != 1 or "EditorLM" not in pages[0].extract_text():
+            raise RuntimeError("Bundled office converter did not produce the source text")
     from pdf_reader import read_pdf
     from pdf_text import PdfTextExtractor
     with PdfTextExtractor(read_pdf(pdf)[0]) as extractor:

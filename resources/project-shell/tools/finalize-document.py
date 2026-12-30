@@ -139,7 +139,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="editorlm-finalize-") as directory:
         intermediate = Path(directory) / (source.stem + ".html")
         render_html(root, source, intermediate)
-        result = subprocess.run([renderer, "--headless", "--convert-to", "pdf", "--outdir", directory, str(intermediate)], capture_output=True, text=True, timeout=60)
+        result = subprocess.run([renderer, "--headless", "--convert-to", "pdf", "--outdir", directory, str(intermediate)],
+                                capture_output=True, text=True, timeout=60,
+                                env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
         produced = Path(directory) / (source.stem + ".pdf")
         if result.returncode != 0 or not produced.is_file() or not produced.read_bytes().startswith(b"%PDF-"):
             raise RuntimeError("LibreOffice could not create a valid PDF finalization output.")

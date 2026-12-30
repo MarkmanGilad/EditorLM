@@ -4,7 +4,7 @@ This folder contains only ideas whose implementation has not been decided. It is
 
 Path-preservation exception: disposable workspace compute was explicitly approved for development in the new Azure environment on 2026-10-09. Its directly referenced source plan remains here; the [dedicated Azure implementation record](../Implementation_Plans/Dedicated_Azure_Separation_2026-10-09.md) tracks implementation, deployment and unfinished acceptance. Location does not make this approved work undecided again.
 
-The [Hebrew PDF extraction record](Hebrew_PDF_Text_Extraction_Fix_Plan_HE.md#verification) and [public audit sample](Hebrew_PDF_Text_Extraction_Sample_HE.md) retain their existing links for the tagging proposal. Desktop 2.7.57 implements both extraction phases and manual reprocessing. Tagging remains undecided.
+The [Hebrew PDF extraction record](Hebrew_PDF_Text_Extraction_Fix_Plan_HE.md#verification) and [public audit sample](Hebrew_PDF_Text_Extraction_Sample_HE.md) retain their existing links for the tagging proposal. Desktop 2.7.58 implements both extraction phases and manual reprocessing. Tagging remains undecided.
 
 | Proposal | Open decision |
 | --- | --- |

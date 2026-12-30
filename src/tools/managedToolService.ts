@@ -1009,12 +1009,14 @@ export class ManagedToolService {
       const runtimeVersion = await privatePythonVersion(python);
       const scriptPath = path.join(this.projectRoot, ".editorlm", "tools", script);
       await fs.access(scriptPath).catch(() => { throw new ManagedToolError("managed_tool_missing", `EditorLM managed tool ${script} is unavailable. Refresh the project assets.`); });
-      const result = await execFileAsync(python, [...(script === "render-source-page.py" ? ["-B"] : []), scriptPath, "--project-root", this.projectRoot, ...args], {
+      // A signed desktop installation must remain unchanged when a tool
+      // imports bundled Python modules, including on its first use.
+      const result = await execFileAsync(python, ["-B", scriptPath, "--project-root", this.projectRoot, ...args], {
         cwd: this.projectRoot,
         windowsHide: true,
         timeout: script === "ocr-source.py" ? sourceOcrTimeoutMs : script === "finalize-word.py" ? 240_000 : 120_000,
         maxBuffer: maxOutputBytes,
-        env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: runtimeVersion,
+        env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: runtimeVersion,
           EDITORLM_PROCESS_DEADLINE: String((Date.now() + (script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000)) / 1000) },
       });
       const source = changesRegistry ? args[args.indexOf("--source") + 1] : undefined;
@@ -1094,10 +1096,10 @@ export class ManagedToolService {
     const runtimeVersion = await privatePythonVersion(python);
     try {
     await new Promise<void>((resolve, reject) => {
-      const child = spawn(python, [scriptPath, "--project-root", this.projectRoot, ...args], {
+      const child = spawn(python, ["-B", scriptPath, "--project-root", this.projectRoot, ...args], {
         cwd: this.projectRoot, windowsHide: true, stdio: ["ignore", "ignore", "pipe"],
         timeout: script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000, killSignal: "SIGKILL", signal,
-        env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: runtimeVersion,
+        env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: runtimeVersion,
           EDITORLM_NODE_EXECUTABLE: process.execPath,
           EDITORLM_SOURCE_OPERATION: JSON.stringify({ domain: "extraction", operation }), OMP_THREAD_LIMIT: "1", EDITORLM_OCR_REQUEST_ID: request.id,
           EDITORLM_PROCESS_DEADLINE: String((Date.now() + (script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000)) / 1000) },
@@ -1415,7 +1417,7 @@ export async function privatePythonVersion(python: string): Promise<string> {
           if (typeof receipt.version === "string" && /^\d+\.\d+\.\d+$/.test(receipt.version)) return receipt.version;
         } catch { /* Older desktop base without a receipt. */ }
       }
-      const { stdout } = await execFileAsync(python, ["-I", "-c", "import sys; print(sys.version.split()[0])"], { windowsHide: true, timeout: 30_000 });
+      const { stdout } = await execFileAsync(python, ["-I", "-B", "-c", "import sys; print(sys.version.split()[0])"], { windowsHide: true, timeout: 30_000 });
       const reported = stdout.trim();
       if (!/^\d+\.\d+\.\d+$/.test(reported)) throw new ManagedToolError("private_runtime_missing", "The EditorLM desktop Python runtime could not report its version. Reinstall EditorLM.");
       return reported;

@@ -121,7 +121,10 @@ def run_office(exe, args, timeout, fail, prefix="office"):
         if timeout <= 0:
             fail(prefix + '_timeout')
     try:
+        # LibreOffice starts its own Python interpreter for dictionaries.
+        # Pass the setting to that child as well, including outside the queue.
         with subprocess.Popen([str(exe), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'},
                               text=True, encoding='utf-8', errors='replace', start_new_session=os.name != 'nt',
                               creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0) as process:
             try:
