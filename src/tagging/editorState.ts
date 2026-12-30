@@ -6,7 +6,7 @@ import type { TagState } from "./model.js";
 // A per-window projection of the last committed rows. Never shared with agent queries,
 // imports, undo, backups or other projects. File and source checks still run independently.
 export class TagEditorState {
-  private recent?: { data: TagState; fingerprint: string };
+  private recent?: { data: TagState; fingerprint: string; local?: true };
   constructor(private readonly root: string) {}
 
   private fingerprint() {
@@ -14,6 +14,17 @@ export class TagEditorState {
     const info = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
     if (!info || !info.isFile() || info.nlink !== 1n || fs.existsSync(file + "-journal")) return;
     return [info.dev, info.ino, info.birthtimeNs, info.ctimeNs, info.mtimeNs, info.size].join(":");
+  }
+
+  // Only a write made by this window has already dispatched a render. A plain
+  // read never suppresses a notification for a different window's revision.
+  currentLocalWrite() {
+    const own = this.recent;
+    if (!own?.local) return false;
+    try {
+      return this.fingerprint() === own.fingerprint && tagToken(this.root) === own.data.token &&
+        this.fingerprint() === own.fingerprint;
+    } catch { return false; }
   }
 
   read() {
@@ -34,7 +45,7 @@ export class TagEditorState {
     try {
       const fingerprint = this.fingerprint();
       if (fingerprint && tagToken(this.root) === token && this.fingerprint() === fingerprint) {
-        this.recent = { fingerprint, data: { ...edit, token, revision: edit.revision + 1, canUndo: true, canRedo: false } };
+        this.recent = { fingerprint, local: true, data: { ...edit, token, revision: edit.revision + 1, canUndo: true, canRedo: false } };
       }
     } catch { /* The next read must check files again. Never fail a completed save. */ }
   }

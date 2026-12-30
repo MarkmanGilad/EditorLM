@@ -12,7 +12,7 @@ import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { canonicalEvidenceSourcePath, readProjectLayoutVersion } from "../core/projectLayout.js";
-import { isDirectTextSourcePath } from "../shared/sourceFormats.js";
+import { isDirectTextSourcePath, isMediaSourcePath } from "../shared/sourceFormats.js";
 import { textLines } from "../shared/textLines.js";
 import { advanceSourceVersion, publishDomainState, sourceRevision, type SourceLifecycle, validSourceLifecycle, validSourceApproval, type SourceApproval } from "../shared/sourceState.js";
 import { synchronizePublishedSourceState, hasRecordedSourceReview, pendingCompletionNote, scanDetectionNote } from "./sourceStatePublication.js";
@@ -49,7 +49,21 @@ export const corpusRelative = ".editorlm/knowledge/corpus/CORPUS_MAP.md";
 
 export async function fileSha256(file: string): Promise<string> {
   const digest = createHash("sha256");
-  for await (const chunk of createReadStream(file)) digest.update(chunk);
+  if (isMediaSourcePath(file)) {
+    // A long recording still needs a fresh digest on every check. Reuse one bounded
+    // buffer for the duration of this read instead of allocating one per chunk.
+    const handle = await fs.open(file, "r");
+    try {
+      const buffer = Buffer.allocUnsafe(2 * 1024 * 1024);
+      for (;;) {
+        const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
+        if (!bytesRead) break;
+        digest.update(buffer.subarray(0, bytesRead));
+      }
+    } finally { await handle.close(); }
+  } else {
+    for await (const chunk of createReadStream(file)) digest.update(chunk);
+  }
   return digest.digest("hex");
 }
 

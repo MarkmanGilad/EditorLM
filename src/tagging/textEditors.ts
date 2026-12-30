@@ -228,7 +228,7 @@ export class TagTextEditors implements vscode.Disposable, vscode.TextDocumentCon
     return style;
   }
 
-  private async decorate(editor: vscode.TextEditor) {
+  private async decorate(editor: vscode.TextEditor, verification?: TagFiles) {
     const doc = editor.document, source = this.pathOf(doc.uri);
     if (!source || this.disposed || !this.host.available() || doc.isDirty) return;
     const ticket = ++this.serial;
@@ -241,7 +241,7 @@ export class TagTextEditors implements vscode.Disposable, vscode.TextDocumentCon
         if (valid()) this.clear(editor);
         return;
       }
-      const files = new TagFiles(this.root);
+      const files = verification ?? new TagFiles(this.root);
       const opened = await files.opened(source), content = opened.doc.content;
       const saved = documentFor(data, opened.doc.identity);
       const positions = new Positions(doc.getText());
@@ -275,7 +275,7 @@ export class TagTextEditors implements vscode.Disposable, vscode.TextDocumentCon
     }
   }
 
-  refresh(changed?: string, updateContent = false) {
+  refresh(changed?: string, updateContent = false, verification?: TagFiles) {
     if (this.disposed) return;
     if (updateContent) for (const [key, source] of this.virtual) {
       if (!changed || pathKey(source) === pathKey(changed)) this.emitter.fire(vscode.Uri.parse(key));
@@ -284,7 +284,7 @@ export class TagTextEditors implements vscode.Disposable, vscode.TextDocumentCon
       const source = this.pathOf(editor.document.uri);
       if (!source || changed && pathKey(changed) !== pathKey(source)) continue;
       if (updateContent) this.clear(editor);
-      void this.decorate(editor);
+      void this.decorate(editor, verification);
     }
   }
 

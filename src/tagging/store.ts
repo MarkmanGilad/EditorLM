@@ -186,7 +186,7 @@ function reverse(db: DatabaseSync, project: string, redo: boolean) {
 }
 
 type Action = Change[] | "undo" | "redo";
-function commit(root: string, token: string, action: Action, automatic: boolean) {
+function commit(root: string, token: string, action: Action, automatic: boolean, confirm?: () => void) {
   const { file, fileId } = inspect(root);
   if (!fileId && token || !fileId && !Array.isArray(action)) throw new TagError("changed");
   const project = fileId ? readProjectIdentity(root).id : ensureProjectIdentity(root).id;
@@ -212,6 +212,7 @@ function commit(root: string, token: string, action: Action, automatic: boolean)
       const next = { revision: meta.revision + 1, token: randomUUID() };
       db.prepare("UPDATE metadata SET revision=?,token=? WHERE id=1").run(next.revision, next.token);
       if (fileId && inspect(root).fileId !== fileId) throw new TagError("conflict");
+      confirm?.();
       return next;
     });
     if (initial) {
@@ -282,6 +283,8 @@ interface WriteOptions {
   automatic?: boolean;
   // Final source/selection check after any queued operation and backup, before opening a write transaction.
   validate?: () => Promise<void>;
+  // File identity check only. The callback must be synchronous and cannot perform UI work.
+  confirm?: () => void;
 }
 
 export function writeTags(root: string, token: string, action: Action, options: WriteOptions = {}): Promise<string> {
@@ -290,7 +293,7 @@ export function writeTags(root: string, token: string, action: Action, options: 
     if (Array.isArray(action) && !action.length) return token;
     if (token && options.bulk) await saveBackup(root, token);
     await options.validate?.();
-    return commit(root, token, action, !!options.automatic);
+    return commit(root, token, action, !!options.automatic, options.confirm);
   });
 }
 

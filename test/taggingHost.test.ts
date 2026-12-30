@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import * as fs from "node:fs/promises";
+import { writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { readTags, tagDatabase } from "../src/tagging/store.js";
@@ -64,6 +65,7 @@ async function host(t: TestContext) {
   const commands = new Map<string, (...args: any[]) => Promise<unknown>>();
   const pickers: ((p: any) => void)[] = [];
   const warnings: string[] = [], messages: any[] = [], calls: string[] = [], copies: string[] = [];
+  const status: string[] = [], notices: string[] = [];
   const panel = { visible: true, onDidDispose: noop, onDidChangeVisibility: noop, webview: {
     cspSource: "sandbox", asWebviewUri: (u: Uri) => u, onDidReceiveMessage: incoming.event,
     postMessage: async (packet: any) => { messages.push(packet); return true; },
@@ -97,11 +99,15 @@ async function host(t: TestContext) {
     },
     extensions: { getExtension: () => undefined, onDidChange: noop },
     window: {
-      state: { focused: true }, activeTextEditor: editor, visibleTextEditors: [editor], tabGroups: { activeTabGroup: {} },
+      state: { focused: true }, activeTextEditor: editor, visibleTextEditors: [editor], tabGroups: { activeTabGroup: {}, all: [], onDidChangeTabs: noop },
       onDidChangeTextEditorSelection: selected.event, onDidChangeVisibleTextEditors: noop, onDidChangeActiveTextEditor: noop,
       createTextEditorDecorationType: noop, showTextDocument: async () => editor,
       showWarningMessage: async (text: string) => { warnings.push(text); },
-      showInformationMessage: async () => undefined,
+      setStatusBarMessage: (message: string) => {
+        status.push(message);
+        return new Disposable(() => status.push("closed"));
+      },
+      showInformationMessage: async (message: string) => { notices.push(message); return undefined; },
       registerWebviewViewProvider: (id: string, view: any) => {
         assert.equal(id, "editorlm.tags");
         provider = view;
@@ -154,6 +160,7 @@ async function host(t: TestContext) {
     await until(() => messages.find(m => m.type === "state"));
   }
   return { root, text, file, uri, editor, pickers, calls, copies, warnings, commands, window: vscode.window,
+    changed, status, notices, renders: () => messages.filter(m => m.type === "state").length,
     state, perform, selection, command, open, subscription, revoke() { allowed = false; handoff.fire(); } };
 }
 
@@ -192,6 +199,15 @@ test("trusted native controls and Hebrew Explorer panel share one live tag state
   await until(() => h.editor.marks.length === 1 || undefined);
   assert.equal(h.editor.marks[0]!.range.start, second);
   const id = saved.passages[0]!.id;
+  // A delayed SQLite watcher event must not hash every source again. An actual
+  // source notification in the same burst must still refresh the projection.
+  const db = Uri.file(path.join(h.root, tagDatabase)), rendered = h.renders();
+  h.changed.fire(db);
+  await delay(650);
+  assert.equal(h.renders(), rendered);
+  h.changed.fire(uri);
+  h.changed.fire(db);
+  await until(() => h.renders() > rendered || undefined);
   h.selection(first, first + 3);
   const quick = await h.state();
   assert.equal(await h.perform(quick.token, { type: "quickTag" }), "done");
@@ -250,6 +266,29 @@ test("trusted native controls and Hebrew Explorer panel share one live tag state
   assert.equal(readTags(h.root).passages.size, 3);
   assert.equal(readTags(h.root).passages.get(id)!.links.length, 1);
   assert.equal(h.calls.filter(id => id === "workbench.action.focusActiveEditorGroup").length, 1);
+
+  const media = path.join(h.root, "sources/שמע.wav"), original = Buffer.from("A strictly synthetic file");
+  await fs.writeFile(media, original);
+  const notices = h.notices.length;
+  const beforeMedia = readTags(h.root).token;
+  h.pickers.push(p => {
+    p.value = "ניסיון מדיה";
+    p.type(p.value);
+    writeFileSync(media, Buffer.from("A different source"));
+    p.accept();
+  });
+  assert.equal(await h.command("documentsHe", Uri.file(media)), false);
+  assert.equal(readTags(h.root).token, beforeMedia);
+  assert.equal(h.notices.length, notices);
+  assert.equal(h.warnings.length, 1);
+  assert.doesNotMatch(h.warnings.pop()!, /שמע|ניסיון מדיה|\.wav/);
+  const verifying = "$(sync~spin) מאמת מקור…";
+  assert.deepEqual(h.status, [verifying, "closed", verifying, "closed"]);
+  h.pickers.push(p => { p.value = "ניסיון מדיה"; p.type(p.value); p.accept(); });
+  assert.equal(await h.command("documentsHe", Uri.file(media)), true);
+  assert.notEqual(readTags(h.root).token, beforeMedia);
+  assert.equal(h.notices.length, notices + 1);
+  assert.deepEqual(h.status.slice(4), [verifying, "closed", verifying, "closed"]);
 
   // Simulate the user changing tabs just after the transaction. A late toast must not take focus back.
   h.selection(first, first + 3);

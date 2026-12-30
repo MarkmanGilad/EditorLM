@@ -39,6 +39,6 @@ export async function followConversion(root: string, source: string, operation: 
   };
   const edit = new TagEdit(state);
   edit.data.documents.set(old.id, { ...identity, id: old.id, links: old.links, convertedFrom });
-  await writeTags(root, state.token, edit.changes(), { automatic: true, validate: () => files.validate() });
+  await writeTags(root, state.token, edit.changes(), { automatic: true, validate: () => files.validate(), confirm: files.confirm });
   return true;
 }

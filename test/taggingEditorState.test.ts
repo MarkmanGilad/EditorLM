@@ -15,6 +15,7 @@ test("a session reuses only its own verified revision and never hides a competin
   const request = { type: "text" as const, source, normalizedHash: sha(text), start: 0, end: 4 };
   const pending = await capture(root, request, session);
   const saved = await saveCapture(root, pending, { tags: [{ create: "אחד" }, { create: "שתיים" }] }, session);
+  assert.equal(session.currentLocalWrite(), true);
   const first = session.read();
   assert.deepEqual(first, readTags(root));
   assert.equal(first, session.read());
@@ -22,8 +23,10 @@ test("a session reuses only its own verified revision and never hides a competin
   const second = new TagEdit(readTags(root));
   second.editTag("נוסף בחלון אחר");
   await writeTags(root, saved.token, second.changes());
+  assert.equal(session.currentLocalWrite(), false);
   assert.deepEqual(session.read(), readTags(root));
   assert.notEqual(first, session.read());
+  assert.equal(session.currentLocalWrite(), false);
   await restoreTags(root, availableBackups(root)[0]!.name, session.read().token);
   assert.deepEqual(session.read(), readTags(root));
   assert.equal(session.read().tags.size, 2);
@@ -31,6 +34,7 @@ test("a session reuses only its own verified revision and never hides a competin
   await fs.writeFile(path.join(root, source), text.replace("טקסט", "הכתב"));
   await assert.rejects(saveCapture(root, stale, { tags: [{ create: "לא לשמור" }] }, session), { code: "changed" });
   await fs.writeFile(path.join(root, tagDatabase), "invalid");
+  assert.equal(session.currentLocalWrite(), false);
   assert.throws(() => session.read(), { code: "recovery_required" });
   assert.throws(() => readTags(root), { code: "recovery_required" });
   const another = await sandbox(t);
