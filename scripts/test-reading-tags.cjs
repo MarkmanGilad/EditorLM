@@ -84,14 +84,18 @@ async function act(page) {
   await page.click(tip);
 }
 
-async function makeHebrewFixture(browser, lab) {
+async function createHebrewPdf(browser, target) {
   const creator = await browser.newPage();
   try {
     await creator.setContent('<!DOCTYPE html><meta charset="utf-8"><style>@page{size:A4;margin:22mm}body{font:22px Arial;direction:rtl}section{break-before:page}</style>' +
       '<p>קיבלתי ליווי שבועי והמשכתי לקבל ליווי שבועי.</p><p>ההמלצה ניתנה ב־2026 לאחר 52 בקשות.</p>' +
       '<p>אותה מילה עם <b>עיצוב נפרד</b> במסמך.</p><section>הדוגמה השנייה כוללת שורה נוספת</section>');
-    await creator.pdf({ path: path.join(lab, 'hebrew.pdf'), preferCSSPageSize: true });
+    await creator.pdf({ path: target, preferCSSPageSize: true });
   } finally { await creator.close(); }
+}
+
+async function makeHebrewFixture(browser, lab) {
+  await createHebrewPdf(browser, path.join(lab, 'hebrew.pdf'));
   execFileSync(process.env.EDITORLM_TEST_SERVICE_PYTHON || process.env.EDITORLM_TEST_PYTHON || 'python',
     ['-B', path.join(__dirname, 'qa-tag-viewer-sources.py'), lab, 'hebrew'], { stdio: 'inherit' });
 }
@@ -432,7 +436,8 @@ async function run(browser, lab, origin, format, size) {
   }
 }
 
-(async () => {
+module.exports = {createHebrewPdf};
+if (require.main === module) (async () => {
   assert.ok(report, 'Run with scripts/test-report.cjs');
   const lab = fs.mkdtempSync(path.join(os.tmpdir(), 'read-fixtures-'));
   try {

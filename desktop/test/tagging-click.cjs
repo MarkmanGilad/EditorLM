@@ -12,6 +12,10 @@ const {run, until, findFrame, digest, python} = require('./slide-citation-click.
 const repo = p.resolve(__dirname,'../..');
 const pdf = 'sources/מקור PDF #1.pdf', word = 'sources/בדיקת חזרה.docx', md = 'work/בדיקת טיוטה.md';
 const he = 'ליווי שבועי';
+// Repeat the end-to-end test with --hebrew-pdf after the positional arguments.
+// Use the exact same RTL sample as the isolated layout and printing test.
+const hebrewPdf = process.argv.includes('--hebrew-pdf');
+const pdfWords = hebrewPdf ? he : 'evidence';
 const reportPath = name => p.join(process.env.EDITORLM_TEST_REPORT,name);
 
 async function fixture(root) {
@@ -23,9 +27,15 @@ async function fixture(root) {
     'import runpy,sys',
     'from pathlib import Path',
     'samples=runpy.run_path("scripts/qa-tag-viewer-sources.py")',
-    'samples["pdf"](Path(sys.argv[1]))',
+    ...(hebrewPdf ? [] : ['samples["pdf"](Path(sys.argv[1]))']),
     'samples["word"](Path(sys.argv[2]))',
   ],p.join(root,pdf),p.join(root,word));
+  if (hebrewPdf) {
+    const {createHebrewPdf} = require('../../scripts/test-reading-tags.cjs');
+    const puppeteer = require(require.resolve('puppeteer-core',{paths:[p.join(repo,'vendor/rtf-markdown-editor')]}));
+    await require('../../scripts/qa-browser.cjs').withTestBrowser(puppeteer, browser =>
+      createHebrewPdf(browser,p.join(root,pdf)));
+  }
   fs.writeFileSync(p.join(root,md),'Original evidence\r\n\r\nעוד משפט ואחריו ציטוט.\r\n');
   const checked = {};
   for (const path of [pdf,word]) {
@@ -34,7 +44,7 @@ async function fixture(root) {
       ['-B',p.join(root,'.editorlm/tools/extract-source.py'),'--project-root',root,'--source',path],
       {windowsHide:true,timeout:60000,stdio:'inherit'});
     const source = await inspectCanonicalTextReadiness(root,path);
-    const text = source.text.replace(/\r\n?/g,'\n'), quote = path===pdf ? 'evidence' : he;
+    const text = source.text.replace(/\r\n?/g,'\n'), quote = path===pdf ? pdfWords : he;
     const start = text.indexOf(quote,text.indexOf(quote)+1);
     assert.ok(start > text.indexOf(quote) && start > 0,'Repeated text in extracted '+path);
     checked[path]={start,quote,hash:digest(p.join(root,path))};
@@ -140,21 +150,21 @@ async function drag(page,doc) {
   const selector = isWord ? '[data-source-path="[1]"][data-source-story=body]' : '.textLayer span[dir]';
   const frame = await frameContaining(page,selector);
   await frame.waitForSelector('.elm-reading-ui:not([hidden])',{timeout:12000});
-  const area = await until('complete reading layer',()=>frame.evaluate((selector,isWord)=>{
+  const area = await until('complete reading layer',()=>frame.evaluate((selector,isWord,words)=>{
     const items = [...document.querySelectorAll(selector)];
     if (isWord) {
       const a = items[0].getBoundingClientRect(), b = items[1].getBoundingClientRect();
       return [a.left+.5,a.top+a.height/2,b.right-.5,b.top+b.height/2];
     }
-    const el=items.find(n=>n.textContent.includes('another'));
-    if (!el) return;
-    const start=el.firstChild.data.lastIndexOf('evidence');
+    const el=items.find(n=>n.textContent.includes(words) && n.textContent.indexOf(words)!==n.textContent.lastIndexOf(words));
+    if (!el?.firstChild?.data) return;
+    const start=el.firstChild.data.lastIndexOf(words);
     const r = document.createRange();
     r.setStart(el.firstChild,start);
-    r.setEnd(el.firstChild,start+8);
+    r.setEnd(el.firstChild,start+words.length);
     const box = r.getBoundingClientRect();
     if (box.width>4) return [box.left+.5,box.y+box.height/2,box.right-.5,box.y+box.height/2];
-  },selector,isWord));
+  },selector,isWord,pdfWords));
   const rect = await (await frame.frameElement()).boundingBox();
   await page.mouse.move(rect.x+area[0],rect.y+area[1]);
   await page.mouse.down();
@@ -311,7 +321,8 @@ async function verifyTarget(page,path,id,quote,suffix,reopened,started) {
       left=a.left; right=b.right; y=a.top+a.height/2;
       text=[spans[1].textContent,spans[0].textContent].map(s=>s.trim()).join(' ');
     } else {
-      const node = spans.find(el=>el.textContent.includes('another')).firstChild;
+      const node = spans.find(el=>el.textContent.includes(quote) &&
+        el.textContent.indexOf(quote)!==el.textContent.lastIndexOf(quote)).firstChild;
       const start=node.data.lastIndexOf(quote), range = document.createRange();
       range.setStart(node,start); range.setEnd(node,start+quote.length);
       const r=range.getBoundingClientRect();
@@ -353,7 +364,7 @@ module.exports = {suite};
 if (require.main===module) {
   assert.doesNotMatch(fs.realpathSync.native(os.tmpdir()),/dropbox/i);
   require('../../scripts/test-report.cjs').superviseEntry('tagging-click');
-  const [archive,assets,prepared] = process.argv.slice(2);
+  const [archive,assets,prepared] = process.argv.slice(2).filter(arg=>arg!=='--hebrew-pdf');
   const puppeteer = require(require.resolve('puppeteer-core',{paths:[p.join(repo,'vendor/rtf-markdown-editor')]}));
   run({archive:p.resolve(archive),assets:p.resolve(assets),preparedViewers:prepared && p.resolve(prepared),puppeteer,suite})
     .catch(error=>{ console.error(error); process.exitCode=1; });
