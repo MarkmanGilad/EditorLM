@@ -20,7 +20,8 @@ export const taggedProperties = {
   document_ids: ids,
   passage_ids: ids,
   contains: { type: "string", minLength: 1, maxLength: 512, description: "Literal words within a saved content unit." },
-  all_tagged: { type: "boolean", description: "Only when the user explicitly requests the entire tagged collection." },
+  all_tagged: { type: "boolean", description: "Only for an explicit request for all directly tagged items. Excludes untagged highlights." },
+  highlights_only: { type: "boolean", description: "Passages only. Use only for an explicit request for saved highlights without a tag." },
   include_notes: { type: "boolean", description: "Only when the user explicitly requests private notes." },
   include_agent_additions: { type: "boolean", description: "Only for explicitly requested agent descriptions or alternative results." },
 };
@@ -36,6 +37,7 @@ export interface TagQuery {
   passage_ids?: string[];
   contains?: string;
   all_tagged?: boolean;
+  highlights_only?: boolean;
   include_notes?: boolean;
   include_agent_additions?: boolean;
   limit?: number;
