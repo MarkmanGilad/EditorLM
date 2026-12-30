@@ -1,15 +1,50 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { passageSearchKey, tagSearchKey, type PanelState } from "../src/tagging/panelContract.js";
+import { anchorFor } from "../src/tagging/anchors.js";
+import { TagEdit } from "../src/tagging/model.js";
+import { panel } from "../src/tagging/presentation.js";
+import { verifyTags } from "../src/tagging/review.js";
+import { sandbox, saveExample } from "./taggingFixture.js";
 
 const {tagFixture, sample} = require(resolve("test/tagViewFixture.cjs"));
 const turn = () => new Promise<void>(done => setImmediate(done));
 const plain = (item: unknown) => JSON.parse(JSON.stringify(item));
 const ready = {type:"ready"};
 const action = (value: unknown, token = "version-1") => ({type:"perform", token, action:value});
+
+test("selection keys distinguish repeated words, notes and file versions, independently of tag links", async t => {
+  const root = await sandbox(t), file = "work/repeated.md", text = "same words, same words";
+  await writeFile(resolve(root,file), text);
+  const { id, doc, group, theme } = await saveExample(root,file,"same words");
+  const view = await verifyTags(root,{editor:true});
+  const first = panel(view,"scope"), item = first.passages[0]!, source = first.documents[0]!;
+  assert.match(item.selectionKey,/^[a-f0-9]{64}$/);
+  assert.match(source.selectionKey,/^[a-f0-9]{64}$/);
+  const content = view.loaded.get(doc)!.content!;
+  const moved = anchorFor(content, text.lastIndexOf("same"), text.length);
+  const second = panel({...view,active:new Map([[id,moved]])},"scope").passages[0]!;
+  assert.equal(second.text,item.text);
+  assert.equal(second.location,item.location);
+  assert.notEqual(second.selectionKey,item.selectionKey);
+  const edit = new TagEdit(view.data);
+  edit.link("documents",[doc],[{id:theme}]);
+  edit.link("passages",[id],[{id:group}]);
+  const linked = panel({...view,data:edit.data},"scope");
+  assert.equal(linked.documents[0]!.selectionKey,source.selectionKey);
+  assert.equal(linked.passages[0]!.selectionKey,item.selectionKey);
+  edit.memo(id,"updated private note");
+  assert.notEqual(panel({...view,data:edit.data},"scope").passages[0]!.selectionKey,item.selectionKey);
+  await writeFile(resolve(root,file), text + "\nAnother paragraph.");
+  const replacement = panel(await verifyTags(root,{editor:true}),"scope").documents[0]!;
+  assert.equal(replacement.id,doc);
+  assert.equal(replacement.path,file);
+  assert.notEqual(replacement.selectionKey,source.selectionKey);
+});
 
 test("the single Explorer view loads only local scripts and sends project content as data", async () => {
   const state = sample("he");

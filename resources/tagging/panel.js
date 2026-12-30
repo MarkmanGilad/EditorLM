@@ -98,7 +98,10 @@
       if (data.type !== "state") return;
       this.state = data.state;
       this.syncBatchUndo();
-      this.index = new TagResults(this.state);
+      const next = new TagResults(this.state);
+      const removed = this.pruneChecks(next);
+      this.index = next;
+      if (removed && this.selectedOnly && !this.checked.size) this.revealChecks(false);
       if (this.filter.tag && !this.index.tags.has(this.filter.tag)) {
         this.filter.tag = undefined;
         this.message(t("This tag was removed.", "התגית הוסרה."));
@@ -107,11 +110,39 @@
         this.render();
         this.focus(data.focus);
       } else this.render();
+      if (removed) {
+        const text = t(removed === 1 ? "One changed or unavailable item was deselected." :
+          removed + " changed or unavailable items were deselected.",
+          removed === 1 ? "פריט שהשתנה או אינו זמין הוסר מהבחירה." :
+            removed + " פריטים שהשתנו או אינם זמינים הוסרו מהבחירה.");
+        // A simultaneous focus request may already be asking before a scope change.
+        if (data.focus && notice.childNodes.length) notice.prepend(element("span","grow",text));
+        else this.message(text);
+      }
+    }
+
+    // Compare the complete projections, never a filtered list, collapsed group or
+    // page. Once checked, an ID cannot silently acquire a different target.
+    pruneChecks(next) {
+      const count = this.checked.size;
+      for (const [id, documentId] of this.checked) {
+        const doc = next.docs.get(documentId), oldDoc = this.index.docs.get(documentId);
+        if (!doc?.selectionKey || doc.issue || doc.selectionKey !== oldDoc?.selectionKey || doc.path !== oldDoc.path) {
+          this.checked.delete(id);
+          continue;
+        }
+        if (this.tab === "docs") continue;
+        const row = next.rows.get(id), old = this.index.rows.get(id);
+        if (!row?.selectionKey || row.review || row.documentId !== documentId || row.selectionKey !== old?.selectionKey ||
+            row.text !== old.text || row.note !== old.note || row.kind !== old.kind) this.checked.delete(id);
+      }
+      return count - this.checked.size;
     }
 
     perform(action, bulk = false) {
       if (this.pending || !this.state) return;
-      if (bulk && (!action.ids.length || action.ids.some(id => !this.visible.has(id)))) return;
+      if (bulk && (!action.ids.length || action.ids.length !== this.checked.size ||
+          action.ids.some(id => !this.checked.has(id) || !this.visible.has(id)))) return;
       this.pending = {action, bulk, token:this.state.token};
       this.failureId = undefined;
       this.message("");

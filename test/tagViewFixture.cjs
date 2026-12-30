@@ -70,9 +70,9 @@ function sample(locale = "en") {
     ["d",tr("Position paper.md","נייר עמדה.md"),["year"]],
     ["e",tr("Next year.md","שנה שנייה.md"),["school"]],
     ["f",tr("Lesson plan.md","מערך שיעור.md"),["plan"],tr("Source not verified","המקור לא אומת")],
-  ].map(([id,path,tagIds,issue]) => ({id,path,tagIds,issue}));
+  ].map(([id,path,tagIds,issue]) => ({id,path,tagIds,issue,selectionKey:"doc-" + id}));
   const row = (id,documentId,text,location,more={}) => ({
-    id,documentId,tagIds:["support"],kind:"text",text,location,
+    id,documentId,selectionKey:"passage-" + id,tagIds:["support"],kind:"text",text,location,
     before:tr("Earlier in the year.","בתחילת השנה."),after:tr("The work continued.","העבודה נמשכה."),
     note:"",searchUnits:[text],...more
   });

@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { clockRange } from "../transcription/transcriptModel.js";
 import { getInterfaceLocale, type InterfaceLocale } from "../ui/interfaceLocale.js";
 import { eligibility, problem, type TagDocument } from "./files.js";
-import { orderedTags, TagError, type Anchor, type Passage, type TagProblem } from "./model.js";
+import { orderedTags, sameSelection, sha, TagError, type Anchor, type Passage, type TagProblem } from "./model.js";
 import type { PanelState } from "./panelContract.js";
 import { searchable } from "./content.js";
 import { ProjectBoundary } from "../shared/projectBoundary.js";
@@ -107,6 +107,22 @@ export function sortedPassages(items: Iterable<Passage>) {
   return [...items].sort((a, b) => a.anchor.start - b.anchor.start || a.anchor.end - b.anchor.end || a.id.localeCompare(b.id));
 }
 
+// TagEdit replaces a passage on every edit, including note or anchor changes.
+// Reuse only its opaque digest, after the fresh verification matched that
+// exact selection. Neither tag links nor their timestamps identify a target.
+const selectionKeys = new WeakMap<Passage, string>();
+function selectionKey(p: Passage, a: Anchor) {
+  const matches = sameSelection(p.anchor, a);
+  const cached = matches && selectionKeys.get(p);
+  if (cached) return cached;
+  const v = a.version;
+  const key = sha(JSON.stringify([p.documentId, v.sourceId, v.versionId, v.sourceSha256, v.canonicalRevision,
+    v.canonicalTextSha256, a.mapHash, a.kind, a.start, a.end, a.text, p.note?.text,
+    a.parts.map(part => [part.unit, part.start, part.end])]));
+  if (matches) selectionKeys.set(p, key);
+  return key;
+}
+
 /** Ephemeral view projection. Only editor-side trusted code can make this model. */
 export function panel(state: VerifiedTags, scopeId: string, currentDocumentId?: string,
   quickTagName?: string, highlightsVisible = true, locale: InterfaceLocale = getInterfaceLocale()): PanelState {
@@ -124,6 +140,7 @@ export function panel(state: VerifiedTags, scopeId: string, currentDocumentId?: 
     locale, scopeId, token: state.fingerprint, currentDocumentId, quickTagName, highlightsVisible,
     tags: orderedTags(data).map(({ id, name, definition, color }) => ({ id, name, definition, color })),
     documents: documents.map(d => ({ id: d.id, path: d.path, tagIds: d.links.map(l => l.tagId),
+      selectionKey: sha(JSON.stringify([d.path, d.hash, d.sourceId, d.versionId])),
       ...(issues.has(d.id) ? { issue: explanation(issues.get(d.id)) } : {}) })),
     passages: documents.flatMap(d => sortedPassages(grouped.get(d.id) ?? []).map(p => {
       const doc = loaded.get(d.id), a = active.get(p.id) ?? p.anchor;
@@ -131,6 +148,7 @@ export function panel(state: VerifiedTags, scopeId: string, currentDocumentId?: 
       const candidate = candidates.get(p.id);
       return {
         id: p.id, documentId: d.id, tagIds: p.links.map(l => l.tagId), kind: a.kind, text: a.text,
+        selectionKey: selectionKey(p, a),
         location: locationOf(a), caveat: caveat(a, d.path), before: a.parts[0]!.prefix, after: a.parts.at(-1)!.suffix,
         note: p.note?.text ?? "", searchUnits: active.has(p.id) ? searchable(a) : [],
         canOpenOriginal: !!doc && active.has(p.id) && canOpenOriginal(doc, a),

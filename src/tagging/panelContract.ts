@@ -10,6 +10,8 @@ export interface PanelTag {
 
 export interface PanelDocument {
   id: string;
+  // Opaque, for comparing successive projections only. Never accepted as an action.
+  selectionKey: string;
   path: string;
   tagIds: string[];
   issue?: string;
@@ -18,6 +20,8 @@ export interface PanelDocument {
 export type ContentKind = "text" | "row" | "description" | "alternative" | "uncertain";
 export interface PanelPassage {
   id: string;
+  // Verified selection, independent of tag links and their timestamps.
+  selectionKey: string;
   documentId: string;
   tagIds: string[];
   kind: ContentKind;

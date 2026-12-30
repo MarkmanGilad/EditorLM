@@ -298,12 +298,73 @@ const run = async browser => {
     nextState.documents[1].issue = "Cannot verify";
     await refresh(nextState);
     assert.equal(await key("row:p3").count(),0);
-    assert(await key("assign").isDisabled());
-    await button("Deselect hidden").click();
+    assert.match(await page.locator("#notice").innerText(),/One changed or unavailable item was deselected/);
+    assert(await key("assign").isEnabled());
+    assert(await key("check:p4").isChecked());
     await key("assign").click();
     await page.locator(".selection").waitFor({state:"detached"});
     assert.deepEqual([...fixture.actions.at(-1).action.ids],["p4"]);
     assert.equal(fixture.actions.at(-1).token,"late-2");
+
+    // A temporarily filtered row remains checked. A note edit, deletion,
+    // reassignment, disputed match, anchor change or new file version does not.
+    const beforeChecks = fixture.actions.length;
+    const checkState = token => ({...sample(),scopeId:"check-refresh",token});
+    await refresh(checkState("initial"));
+    await key("all").click();
+    await key("multi").click();
+    for (const id of ["p1","p2","p3","p4","p5","p6","private"]) await key("check:" + id).check();
+    await key("query").fill("mentor");
+    const changed = checkState("changed"), find = id => changed.passages.find(item => item.id === id);
+    find("p1").note = "New note";
+    changed.passages = changed.passages.filter(item => item.id !== "p2");
+    find("p3").documentId = "a";
+    find("p4").review = {reason:"Please confirm"};
+    find("p5").selectionKey = "different anchor";
+    changed.documents.find(d => d.id === "e").selectionKey = "different file";
+    find("private").tagIds = ["school"];
+    await refresh(changed);
+    assert.match(await page.locator("#notice").innerText(),/6 changed or unavailable items were deselected/);
+    assert(!(await key("check:p1").isChecked()));
+    assert(await key("assign").isDisabled());
+    await screen("17-filtered-refresh");
+    await button("Show selected").click();
+    assert.equal(await page.locator(".passage").count(),1);
+    assert(await key("check:private").isChecked());
+    // Restoring the old IDs and their original content must not reselect them.
+    await refresh(checkState("reappeared"));
+    assert.equal(await page.locator(".passage").count(),1);
+    await button("Back to results").click();
+    await key("query").fill("");
+    assert.equal(await page.locator("article :checked").count(),1);
+    assert(await key("check:private").isChecked());
+    await key("query").fill("mentor");
+    await button("Show selected").click();
+    const empty = checkState("gone");
+    empty.passages = empty.passages.filter(item => item.id !== "private");
+    await refresh(empty);
+    assert.equal(await key("query").inputValue(),"mentor");
+    assert.equal(await page.locator("article :checked").count(),0);
+    assert.equal(await key("assign").count(),0);
+    assert.equal(fixture.actions.length,beforeChecks);
+
+    await refresh({...sample(),scopeId:"document-refresh",token:"before"});
+    await pick("First year").click();
+    await key("multi").click();
+    for (const id of ["a","b","c","d"]) await key("check:" + id).check();
+    const replacements = {...sample(),scopeId:"document-refresh",token:"after"};
+    replacements.documents[0].path = "Different.docx";
+    replacements.documents[1].selectionKey = "replaced";
+    replacements.documents[2].tagIds.push("school");
+    replacements.documents = replacements.documents.filter(doc => doc.id !== "d");
+    await refresh(replacements);
+    assert.match(await page.locator("#notice").innerText(),/3 changed or unavailable items were deselected/);
+    assert(await key("check:c").isChecked());
+    assert.equal(await page.locator("article :checked").count(),1);
+    await key("assign").click();
+    await page.locator(".selection").waitFor({state:"detached"});
+    assert.deepEqual([...fixture.actions.at(-1).action.ids],["c"]);
+    assert.equal(fixture.actions.at(-1).token,"after");
     await refresh({...sample(),scopeId:"keyboard",token:"keyboard"});
     await key("name").focus();
     await page.keyboard.press("ArrowDown");
@@ -328,11 +389,11 @@ const run = async browser => {
       const n = scale.tags.length;
       scale.tags.push({...scale.tags[0],id:"tag-" + n,name:(n % 2 ? "תמיכה באביב " : "תצפית מסכמת ") + n});
     }
-    scale.documents = Array.from({length:100},(_,i)=>({id:"d"+i,path:"מחברת "+i+".md",tagIds:["year"]}));
+    scale.documents = Array.from({length:100},(_,i)=>({id:"d"+i,selectionKey:"doc-"+i,path:"מחברת "+i+".md",tagIds:["year"]}));
     scale.currentDocumentId = "d0";
     scale.passages = Array.from({length:10000},(_,i) => {
       const text = "קטע " + i + " · תמיכה\nמקצועית" + (i%5 ? "" : " בכיתה") + " · 10:53";
-      return {...scale.passages[0],id:"r"+i, documentId:"d"+(i<1000?0:1+Math.floor((i-1000)*99/9000)),
+      return {...scale.passages[0],id:"r"+i, selectionKey:"anchor-"+i, documentId:"d"+(i<1000?0:1+Math.floor((i-1000)*99/9000)),
         location:"שורה "+(i+1), note:"", text, searchUnits:[text], tagIds:i%2 ? ["support"] : ["support","school"]};
     });
     const started = performance.now();
@@ -419,8 +480,23 @@ const run = async browser => {
     const batchUndo = page.locator("#notice").getByRole("button",{name:"בטל תיוג",exact:true});
     assert.equal(await batchUndo.count(),1);
     assert(await batchUndo.isEnabled());
-    await refresh({...revised("r24","שינוי יחיד"),undoBatchFor:undefined});
+    await refresh({...revised("r23","עדכון בחלון אחר"),undoBatchFor:undefined});
     assert.equal(await batchUndo.count(),0);
+    await key("multi").click();
+    await key("check:r24").check();
+    await key("check:r25").check();
+    const sent = fixture.actions.length;
+    await key("assign").evaluate(control => { window.oldAssign = control; });
+    const refreshStart = performance.now();
+    await refresh(revised("r24","שינוי יחיד"));
+    console.log("Checked selection, one changed passage out of 10,000 (ms)",Math.round(performance.now() - refreshStart));
+    assert(!await key("check:r24").isChecked());
+    assert(await key("check:r25").isChecked());
+    assert.match(await page.locator("#notice").innerText(),/הוסר מהבחירה/);
+    await screen("18-partial-refresh");
+    await page.evaluate(() => window.oldAssign.click());
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+    assert.equal(fixture.actions.length,sent);
     const patch = fixture.messages.at(-1);
     assert.equal(patch.type,"passageUpdate");
     assert.equal(patch.state.passages.length,1);
@@ -431,6 +507,12 @@ const run = async browser => {
     await key("row:r24").waitFor();
     assert.match(await key("row:r24").innerText(),/שינוי יחיד/);
     assert.match(await key("tab:passages").innerText(),/1000/);
+    assert(!await key("check:r24").isChecked());
+    assert(await key("check:r25").isChecked());
+    await key("assign").click();
+    await page.locator(".selection").waitFor({state:"detached"});
+    assert.deepEqual([...fixture.actions.at(-1).action.ids],["r25"]);
+    assert.equal(fixture.actions.at(-1).token,"שינוי יחיד");
 
     // The Explorer split after returning from a document can be only 118 CSS px.
     // Move just the main scroll area. Hit-test the real target so a covering
