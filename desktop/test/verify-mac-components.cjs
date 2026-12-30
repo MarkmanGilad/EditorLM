@@ -67,6 +67,7 @@ async function main() {
     && x.path.startsWith('editorlm.editorlm/') && !x.path.includes('/school-mcp/')));
   const runtime = join(app, 'editorlm-runtime');
   process.env.EDITORLM_DESKTOP_RUNTIME = runtime;
+  const reader = native ? join(runtime, 'python', 'bin', 'python3') : join(runtime,'python','python.exe');
   const origin = 'https://test-account.editorlm.com';
   const url = 'https://editorlmpilotfilesilc.blob.core.windows.net/desktop-installers/' + target
     + '/macos/EditorLM-Components-' + target + '.json.gz?sp=r&sr=b&spr=https';
@@ -102,7 +103,8 @@ async function main() {
     const note = join(project, 'example.md');
     const noteBytes = Buffer.from('# Example\n\nTrial text from a synthetic project.\n');
     fs.writeFileSync(note, noteBytes);
-    const workbench = host && require('./component-workbench.cjs').createWorkbench(host,root,userData);
+    const workbench = host && require('./component-workbench.cjs').createWorkbench(
+      fs.realpathSync(host), root, userData, {pdfReader:reader});
     const open = fs.openSync(note, 'r');
     let state;
     try {
@@ -138,6 +140,15 @@ async function main() {
     if (!workbench) fs.writeFileSync(cache,JSON.stringify({input:{type:0},result:[{identifier:{id:'editorlm.editorlm'},manifest:{version:base}}]}));
     await refreshBuiltinCache(userData,ext);
     if (!workbench) assert(!fs.existsSync(cache));
+    const configs=['desktop-service.json','desktop-ocr.json'];
+    for (const file of configs) {
+      assert.deepEqual(json(join(ext,file)),json(join(builtin,'editorlm',file)),file);
+    }
+    assert.equal(json(join(ext,'desktop-service.json')).accountDeployment.origin,origin);
+    const run = spawnSync(reader,['-IB','-X','utf8',join(__dirname,'document-runtime.py'),runtime,ext],
+        {encoding:'utf8',timeout:200000});
+    assert.equal(run.status,0,'Installed Hebrew PDF test failed: '+String(run.stderr).slice(-1000));
+    console.log('PDF_COMPONENT_OK: office round trip, Hebrew text, table headings, amounts and page render');
     const moduleAt = name => import(pathToFileURL(join(ext,'out','src',name)).href);
     const school = await moduleAt('integrations/schoolMcp.js');
     const fixture={userId:'ordinary',accessToken:'synthetic',expiresAt:Date.now()+300000};
@@ -174,6 +185,7 @@ async function main() {
     assert(!rejected.folder);
     console.log(JSON.stringify({platform:process.platform,arch:process.arch,version:target,base,sha256:digest,
       bytes:bytes.length,files:bundle.files.length,otherBuiltins:other,activeDownloads:1,secondLaunchDownloads:0,
+      hebrewPdf:true,tableValues:2,workbench:!!workbench,
       registration:true,restoredAfterFailure:true,simulatedGrants:true,realSchoolConnection:false}));
   } finally {
     global.fetch = originalFetch;

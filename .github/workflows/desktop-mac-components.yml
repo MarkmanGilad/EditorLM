@@ -1,0 +1,118 @@
+name: Signed macOS component acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: Verified paired build source commit
+        required: true
+        type: string
+      component_sha256:
+        description: SHA-256 of the private signed component archive
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: desktop-mac-component-check
+  cancel-in-progress: false
+jobs:
+  approve:
+    if: github.repository == 'MarkmanGilad/EditorLM' && github.repository_id == 1335407330 && github.ref == 'refs/heads/desktop' && github.actor == 'MarkmanGilad'
+    runs-on: ubuntu-24.04
+    environment: desktop-public-build
+    steps:
+      - name: Bind the private check to reviewed sources
+        shell: bash
+        env:
+          BUILD: ${{ inputs.source_commit }}
+          SHA: ${{ inputs.component_sha256 }}
+        run: |
+          set -eu
+          [[ "$BUILD" =~ ^[a-f0-9]{40}$ && "$SHA" =~ ^[a-f0-9]{64}$ ]]
+          echo "Approved component $SHA for build $BUILD"
+  mac-acceptance:
+    needs: approve
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      BASE: '2.7.45'
+      BASE_SHA: 25a68d5f093cbe70cc4e79179fb70c426166e9fddda5ae0ab55dc37cfbf644f6
+      BUILD: ${{ inputs.source_commit }}
+      SHA: ${{ inputs.component_sha256 }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the paired source revision and signed editor host
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          git merge-base --is-ancestor "$BUILD" HEAD
+          git diff --exit-code --quiet "$BUILD" -- src resources package.json package-lock.json
+          version="$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          cd "$RUNNER_TEMP"
+          mkdir mac-check
+          cd mac-check
+          curl -fsSL --retry 3 -o editor.zip 'https://vscode.download.prss.microsoft.com/dbazure/download/stable/5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/VSCode-darwin-arm64.zip'
+          echo 'c802ae7f615d363eb5c1b7e69618b8abf5d7423be6cf513966054431a018e643  editor.zip' | shasum -a 256 -c -
+          ditto -x -k editor.zip editor
+          host="$PWD/editor/Visual Studio Code.app"
+          codesign --verify --deep --strict "$host"
+          spctl --assess --type execute "$host"
+          echo "HOST=$host/Contents/MacOS/Electron" >> "$GITHUB_ENV"
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.PILOT_BUILD_CLIENT_ID }}
+          tenant-id: ${{ vars.PILOT_BUILD_TENANT_ID }}
+          subscription-id: ${{ vars.PILOT_BUILD_SUBSCRIPTION_ID }}
+      - name: Read only the approved installer and component from private staging
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/mac-check"
+          for file in "EditorLM-Setup-$BASE.pkg" "EditorLM-Components-$VERSION.json.gz" envelope.json; do
+            az storage blob download --account-name editorlmpilotfilesilc --container-name desktop-internal-builds \
+              --name "$VERSION/macos/$BUILD/component-test/$file" --file "$file" \
+              --auth-mode login --only-show-errors --output none
+          done
+          echo "$BASE_SHA  EditorLM-Setup-$BASE.pkg" | shasum -a 256 -c -
+          echo "$SHA  EditorLM-Components-$VERSION.json.gz" | shasum -a 256 -c -
+          az logout
+          az account clear
+      - name: Install the exact notarized public base on a clean account
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/mac-check"
+          test ! -e "$HOME/Applications/EditorLM.app"
+          pkgutil --check-signature "EditorLM-Setup-$BASE.pkg"
+          spctl --assess --type install --verbose "EditorLM-Setup-$BASE.pkg"
+          installer -pkg "EditorLM-Setup-$BASE.pkg" -target CurrentUserHomeDirectory
+      - name: Verify both signatures, activation, PDF tables, restart and rollback
+        run: |
+          set -euo pipefail
+          app="$HOME/Applications/EditorLM.app"
+          node="$app/Contents/Resources/app/editorlm-runtime/node/node"
+          folder="$RUNNER_TEMP/mac-check"
+          "$node" scripts/test-report.cjs mac-activation "$node" desktop/test/verify-mac-components.cjs \
+            "$app" "$folder/EditorLM-Components-$VERSION.json.gz" "$folder/envelope.json" \
+            "$BASE" "$VERSION" "$SHA" --workbench "$HOST"
+      - name: Remove private test inputs
+        if: always()
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, shutil
+          from pathlib import Path
+          temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+          folder = temp / "mac-check"
+          if folder.is_dir() and folder.resolve() == folder and temp != Path("/"):
+              shutil.rmtree(folder)
+          PY

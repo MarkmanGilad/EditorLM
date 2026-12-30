@@ -136,7 +136,7 @@ def queue_restart(root, rel, registry, processor='ocr'):
 class PdfReadingOrder(unittest.TestCase):
     def test_both_routes_preserve_words_rotation_and_physical_blanks(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             original, rel, registry, _ = local_project(root, blanks=True)
             text, entries = direct.extract_pdf(original)
             self.assertEqual([e['sourceLocation'] for e in entries], ['page[2]', 'page[3]'])
@@ -163,7 +163,7 @@ class PdfReadingOrder(unittest.TestCase):
     def test_page_without_content_needs_verified_empty_inventory(self):
         from pdf_source import inventory_pdf
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             original, rel, registry, _ = local_project(root, blanks=True)
             reader = read_pdf(original)[0]
             inventory = inventory_pdf(original)
@@ -229,7 +229,7 @@ class PdfReadingOrder(unittest.TestCase):
 
     def test_saved_native_text_survives_changed_languages_and_targeted_review(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             original, rel, registry, _ = local_project(root)
             old = 'A published, previously selected native text that must stay as it was.'
             with patch.object(PdfTextExtractor, 'page', return_value=(old, None)):
@@ -279,7 +279,7 @@ class PdfReadingOrder(unittest.TestCase):
 
     def test_direct_extraction_is_idempotent_and_review_uses_direct_text(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             original, rel, _, state = local_project(root)
             args = [sys.executable, '-B', str(TOOLS / 'extract-source.py'), '--project-root', tmp, '--source', rel]
             subprocess.run(args, check=True, capture_output=True)
@@ -301,7 +301,7 @@ class PdfReadingOrder(unittest.TestCase):
 
     def test_saved_native_hash_mismatch_stops_before_recognition(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             original, rel, registry, state = local_project(root)
             ocr.process_ocr(root, rel, original, registry)
             before = state.read_bytes()

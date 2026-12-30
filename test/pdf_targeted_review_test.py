@@ -69,7 +69,7 @@ def reviewed_ocr_fixture(status='corrected', rotation=0, publish_review=True, lo
     spec = importlib.util.spec_from_file_location('ocr_recovery', Path(__file__).resolve().parents[1] / 'resources/project-shell/tools/ocr-source.py')
     ocr = importlib.util.module_from_spec(spec); spec.loader.exec_module(ocr)
     with tempfile.TemporaryDirectory() as directory, ExitStack() as mocks:
-        root = Path(directory); (root / 'sources').mkdir()
+        root = Path(directory).resolve(); (root / 'sources').mkdir()
         source = fixture(root / 'sources', commands if commands is not None else b'q 100 0 0 100 20 30 cm /I Do Q' if independent_image else b'q 560 0 0 730 20 30 cm /I Do Q')
         if page_count > 1:
             writer = PdfWriter(clone_from=source)
@@ -293,7 +293,7 @@ class TargetedPdfTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('ocr_publication', Path(__file__).resolve().parents[1] / 'resources/project-shell/tools/ocr-source.py')
         ocr = importlib.util.module_from_spec(spec); spec.loader.exec_module(ocr)
         with tempfile.TemporaryDirectory() as directory, ExitStack() as mocks:
-            root = Path(directory); (root / 'sources').mkdir()
+            root = Path(directory).resolve(); (root / 'sources').mkdir()
             source = fixture(root / 'sources', b'q 560 0 0 730 20 30 cm /I Do Q')
             relative = source.relative_to(root).as_posix()
             original_bytes = source.read_bytes()

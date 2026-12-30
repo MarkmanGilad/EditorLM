@@ -47,7 +47,8 @@ with tempfile.TemporaryDirectory(prefix="editorlm-document-check-", dir=cleanup_
     # Load only the installed project tools. Never write caches into the
     # installed (on macOS signed) application bundle.
     sys.dont_write_bytecode = True
-    tools = runtime.parent / "extensions/editorlm/resources/project-shell/tools"
+    extension = Path(sys.argv[2]).resolve(strict=True) if len(sys.argv) == 3 else runtime.parent / "extensions/editorlm"
+    tools = extension / "resources/project-shell/tools"
     sys.path.insert(0, str(tools.resolve(strict=True)))
     from pdf_reader import read_pdf
     from pdf_text import PdfTextExtractor

@@ -86,7 +86,7 @@ def peak_mib():
 def publish(file, route, method):
     baseline = patch.object(PdfTextExtractor, 'page', by_length) if method == 'length' else contextlib.nullcontext()
     with tempfile.TemporaryDirectory() as directory, baseline, contextlib.redirect_stdout(io.StringIO()):
-        root = Path(directory)
+        root = Path(directory).resolve()
         original, rel, registry, state = local_project(root, factory=lambda p: shutil.copyfile(file, p))
         with patch.object(ocr.azure_ocr, 'prepare', side_effect=AssertionError('Unexpected OCR request')):
             start = time.perf_counter()
@@ -150,4 +150,4 @@ if __name__ == '__main__':
         if args.output and args.output.exists():
             parser.error('Benchmark report already exists')
         with tempfile.TemporaryDirectory() as temp:
-            benchmark(make_inputs(Path(temp), args.corpus), args.output)
+            benchmark(make_inputs(Path(temp).resolve(), args.corpus), args.output)

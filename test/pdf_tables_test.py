@@ -77,7 +77,7 @@ class PdfTableTest(unittest.TestCase):
     def test_both_publications_use_local_header_references_and_current_line_offsets(self):
         for automatic in (False, True):
             with self.subTest(automatic=automatic), tempfile.TemporaryDirectory() as folder:
-                root = Path(folder)
+                root = Path(folder).resolve()
                 original, rel, registry, state = local_project(root, factory=table_pdf)
                 before = original.read_bytes()
                 if automatic:
