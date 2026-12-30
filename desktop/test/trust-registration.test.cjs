@@ -43,9 +43,11 @@ test('the packaged editor retains each save, restart and trust hook exactly once
   const markers = ['vscode:editorlmSaveBeforeLock','vscode:editorlmSavedBeforeLock',
     'vscode:editorlmRestartForComponents','editorlm.workbench.extensionEnablementTrust',
     'EDITORLM_DESKTOP_SELECTED_AGENTS','editorlmAssistantViews.watch(this,t,ue)','function secondaryDelay(','_editorlm.waitForAssistantView',
-    'r.editorlmAssistant="1"','editorlmInteractive:f.editorlmInteractive','editorlmAssistantViews.restore('];
+    'r.editorlmAssistant="1"','editorlmInteractive:f.editorlmInteractive','editorlmAssistantViews.restore(',
+    '!editorlmAssistantViews.selected(id)||','editorlmAssistantViews.selected("github.copilot-chat")?void 0:D.has("editorlm.copilotSelected")'];
   const valid = require('node:fs').readFileSync(require.resolve('../access/workbench-save.js'),'utf8') +
-    markers[3] + markers[4].repeat(2) + markers[5] + markers[8] + markers[9] + markers[10].repeat(3) + require('../provider-startup.cjs').toString() + ' EDITORLM_DESKTOP_BACKGROUND_AGENTS'.repeat(2);
+    markers[3] + markers[4].repeat(2) + markers[5] + markers[8] + markers[9] + markers[10].repeat(3) + markers.slice(11).join(' ') +
+    require('../provider-startup.cjs').toString() + ' EDITORLM_DESKTOP_BACKGROUND_AGENTS'.repeat(2);
   const cases = [valid, ...markers.flatMap(m=>[valid.replace(m,'disabled'),valid+m])];
   const script = [
     'import json, sys',

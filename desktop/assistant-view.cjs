@@ -8,12 +8,19 @@ module.exports = function assistantViews(timeout = 60000) {
     if (id === 'chatgpt.sidebarView' || id === 'chatgpt.sidebarSecondaryView') return 'codex';
     if (id === 'claudeVSCodeSidebar' || id === 'claudeVSCodeSidebarSecondary') return 'claude-code';
   }
+  // When a folder becomes trusted the workbench submits onStartupFinished
+  // again for newly registered extensions, bypassing the extension host hook.
+  function selected(id, selection = globalThis.vscode?.process?.env?.EDITORLM_DESKTOP_SELECTED_AGENTS) {
+    if (!selection) return true;
+    if (id === 'openai.codex-audio') id = 'openai.chatgpt';
+    if (id !== 'openai.chatgpt' && id !== 'anthropic.claude-code' && id !== 'github.copilot-chat') return true;
+    return selection.split(',').includes(id);
+  }
   // A previous session may have left an assistant visible. Restoring that
   // container raises onView before the startup extension can open the
   // selected one. Skip only the automatic restore, never explicit opens,
   // saved layout data or other panels such as the Explorer.
-  function restore(id, selection = globalThis.vscode?.process?.env?.EDITORLM_DESKTOP_SELECTED_AGENTS) {
-    if (!selection) return true;
+  function restore(id, selection) {
     let required;
     switch (id) {
       case 'workbench.view.extension.codexViewContainer':
@@ -27,7 +34,7 @@ module.exports = function assistantViews(timeout = 60000) {
         required = 'github.copilot-chat'; break;
       default: return true;
     }
-    return selection.split(',').includes(required);
+    return selected(required, selection);
   }
   const pending = new Set();
   function check() { for (const probe of pending) probe(); }
@@ -61,5 +68,5 @@ module.exports = function assistantViews(timeout = 60000) {
       probe();
     });
   }
-  return {watch, wait, host, restore};
+  return {watch, wait, host, restore, selected};
 };

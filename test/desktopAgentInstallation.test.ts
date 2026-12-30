@@ -5,6 +5,38 @@ import { readFile } from "node:fs/promises";
 import { mountAgentInstallation, requiredDesktopAgentsReady, type AgentInstallation } from "../src/ui/agentInstallation.js";
 import { getWelcomeHtml } from "../src/ui/welcome.js";
 
+test("a verified Settings addition refreshes the live desktop list once without exposing other providers", async () => {
+  const source = await readFile("out/src/ui/desktopAgents.js", "utf8");
+  const env = {EDITORLM_DESKTOP_SESSION_FILE:"fixture", EDITORLM_DESKTOP_SELECTED_AGENTS:"anthropic.claude-code",
+    EDITORLM_DESKTOP_COPILOT_VERSION:"0.71.0"};
+  const api = {} as typeof import("../src/ui/desktopAgents.js");
+  class EventEmitter {
+    callback?: () => void;
+    event(callback: () => void) { this.callback = callback; return {dispose: () => { this.callback = undefined; }}; }
+    fire() { this.callback?.(); }
+  }
+  runInNewContext(source, {exports:api, process:{env}, require:(id:string) => id === "vscode" ? {EventEmitter} : {}});
+  let changes = 0;
+  const listener = api.onDesktopAgentAdded(() => { changes++; });
+  const names = () => Array.from(api.desktopAgentInstallation(), row => row.name);
+  api.desktopAgentVerified("GitHub.copilot-chat");
+  api.desktopAgentVerified("openai.chatgpt");
+  assert.deepEqual(names(),["Claude Code"]);
+  assert.equal(changes,0);
+  env.EDITORLM_DESKTOP_SELECTED_AGENTS += ",openai.chatgpt";
+  api.desktopAgentVerified("openai.codex-audio");
+  api.desktopAgentVerified("openai.chatgpt");
+  api.desktopAgentVerified("openai.chatgpt");
+  assert.equal(changes,1);
+  assert.deepEqual(names(),["Claude Code","Codex"]);
+  assert.equal(api.desktopAgentInstallation()[1].phase,"ready");
+  listener.dispose();
+  env.EDITORLM_DESKTOP_SELECTED_AGENTS += ",github.copilot-chat";
+  api.desktopAgentVerified("GitHub.copilot-chat");
+  assert.equal(changes,1);
+  assert.deepEqual(names(),["Claude Code","Codex","Copilot"]);
+});
+
 test("staged startup admits the selected agent, waits for live registration and retries only the failed background job", async () => {
   const source = await readFile("out/src/ui/desktopAgents.js", "utf8");
   for (const first of ["openai.chatgpt","anthropic.claude-code","github.copilot-chat"]) {

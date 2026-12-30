@@ -73,6 +73,44 @@ test('automatic restoration skips only old unselected chat containers without ch
   assert.equal(restore('workbench.view.extension.unrelated',first),true);
 });
 
+test('trust registration skips startup for unselected agents but still handles explicit requests', async () => {
+  // Exercise the workbench dispatch separately from the Node startup hook.
+  const added = 'async _activateAddedExtensionIfNeeded(e){let t=null,i=!1,'+
+    'n=this._activationEventReader.readActivationEvents(e);for(let r of n){'+
+    'if(this._allRequestedActivateEvents.has(r)){t=r;break}if(r==="*"){t=r;break}'+
+    'if(r==="onStartupFinished"){t=r;break}}return t}';
+  const scan = 'this.getAllChatSessionContributions().map(async t=>{e&&!e.includes(t.type)||'+
+    'await this.doActivateChatSessionItemController(t.type)})';
+  const py=['import json, sys','from build_gate import defer_new_agents as change',
+    'added, scan = json.load(sys.stdin)',
+    'print(change(added+scan).split("this.getAllChatSessionContributions")[0])',
+    'for bad in [added, scan, added+added+scan]:',
+    '    try: change(bad)',
+    '    except ValueError: continue',
+    '    raise Exception("unreviewed drift")'].join('\n');
+  const method=execFileSync(process.platform==='win32'?'python':'python3',['-B','-c',py],
+    {cwd:path.resolve(__dirname,'..'),windowsHide:true,encoding:'utf8',input:JSON.stringify([added,scan])});
+  const env={EDITORLM_DESKTOP_SELECTED_AGENTS:claude};
+  const ctx={vscode:{process:{env}}};
+  const workbench=runInNewContext('const editorlmAssistantViews=('+assistantViews.toString()+')();({'+method+'})',ctx);
+  workbench._activationEventReader={readActivationEvents:e=>e.events};
+  workbench._allRequestedActivateEvents=new Set(['onStartupFinished','onView:userOpened']);
+  const open=(value,...extra)=>workbench._activateAddedExtensionIfNeeded({identifier:{value},events:['onStartupFinished',...extra]});
+  for (const id of ['GitHub.copilot-chat','openai.chatgpt','OpenAI.codex-audio']) {
+    assert.equal(await open(id),null);
+    assert.equal(await open(id,'onView:userOpened'),'onView:userOpened');
+  }
+  for (const id of ['Anthropic.claude-code','editorlm.editorlm','vscode.git']) assert.equal(await open(id),'onStartupFinished');
+  env.EDITORLM_DESKTOP_SELECTED_AGENTS=first+','+copilot;
+  assert.equal(await open('GitHub.copilot-chat'),'onStartupFinished');
+  assert.equal(await open('openai.codex-audio'),'onStartupFinished');
+  assert.equal(await open(claude),null);
+  delete env.EDITORLM_DESKTOP_SELECTED_AGENTS;
+  assert.equal(await open(claude),'onStartupFinished');
+  env.EDITORLM_DESKTOP_BACKGROUND_AGENTS=claude;
+  assert.equal(await open(claude),null);
+});
+
 test('assistant webview sends a single readiness flag only for a usable control, never its contents',()=>{
   const script=fs.readFileSync(require.resolve('../assistant-controls.js'),'utf8');
   function exercise(active, electron=true) {

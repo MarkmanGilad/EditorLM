@@ -5,7 +5,7 @@ import { parseSlideFragment, resolveSlideLink } from "./sources/slideEvidenceLin
 import { safeProjectFile } from "./sources/sourceRegistry.js";
 import { refreshWorkDocumentRegister } from "./project/workDocuments.js";
 import { desktopSession, desktopSessionFile, desktopUpdateStatus, desktopCheckForUpdates, noteDesktopIssue } from "./gateway/desktopSession.js";
-import { desktopAgentExtension, desktopAgentInstallation, monitorDesktopAgents, prepareDesktopAgents } from "./ui/desktopAgents.js";
+import { desktopAgentExtension, desktopAgentInstallation, monitorDesktopAgents, onDesktopAgentAdded, prepareDesktopAgents } from "./ui/desktopAgents.js";
 import { requiredDesktopAgentsReady } from "./ui/agentInstallation.js";
 import { MediaRangePlayer, transcriptRangeLinks, watchTranscriptEdits } from "./integrations/mediaRangePlayer.js";
 import { configureTranscription } from "./transcription/transcriptionTools.js";
@@ -212,6 +212,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
   const provider: EditorLmPanelProvider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService, provider),
     getInterfaceLocale, context, () => sourceFeedback.summary, () => transfers.pendingCount(), desktopFailures);
+  if (process.env.EDITORLM_DESKTOP_SELECTED_AGENTS)
+    context.subscriptions.push(onDesktopAgentAdded(() => provider.refresh()));
   const finishStarterView = async () => {
     const waitingPanel = pendingInitializationPanel;
     if (!waitingPanel || !await provider.desktopStartup?.ownsCurrent()) return;

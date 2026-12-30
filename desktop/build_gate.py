@@ -59,6 +59,11 @@ def configure_copilot_workbench(source):
     source, count = re.subn(pattern, lambda m: m[1] + title + m[3] + title, source)
     if count != 1:
         raise ValueError("Review native Copilot tab registration")
+    # Only the chat view is conditional. Keep the native container, its
+    # layout and policy checks intact. Settings can enable it in this window.
+    condition = 'when:D.and(ee.accountPolicyGateActive.negate(),D.or(D.and(D.has("config.chat.disableAIFeatures")'
+    source = replace_once(source, condition, condition.replace('when:D.and(',
+        'when:D.and(editorlmAssistantViews.selected("github.copilot-chat")?void 0:D.has("editorlm.copilotSelected"),'))
     # Set the distribution default, leaving explicit profile and policy values effective.
     setting = re.search(r'([\w$]+)="chat\.disableAIFeatures"', source)[1]
     source, count = re.subn(rf'(\[{re.escape(setting)}\]:\{{type:"boolean",description:[^,]+\(\d+,null\),default:)!0',
@@ -158,8 +163,11 @@ def defer_new_agents(source):
     pending = 'globalThis.vscode?.process?.env?.EDITORLM_DESKTOP_BACKGROUND_AGENTS?.split(",")'
     added = ('async _activateAddedExtensionIfNeeded(e){let t=null,i=!1,'
              'n=this._activationEventReader.readActivationEvents(e);for(let r of n){')
-    source = replace_once(source, added, added + 'if(r==="onStartupFinished"&&' + pending +
-                          '?.includes(e.identifier.value.toLowerCase()))continue;')
+    # On first trust, newly enabled extensions take this workbench path
+    # instead of the extension host's startup pass. Keep explicit triggers.
+    source = replace_once(source, added, added + 'if(r==="onStartupFinished"){'
+                          'const id=e.identifier.value.toLowerCase();'
+                          'if(!editorlmAssistantViews.selected(id)||' + pending + '?.includes(id))continue;}')
     # The session list triggers a second, independent eager activation of Codex.
     # A direct request to open a session still goes through activateChatSessionItemProvider.
     scan = ('this.getAllChatSessionContributions().map(async t=>{e&&!e.includes(t.type)||'
@@ -242,6 +250,7 @@ def verify_workbench_hooks(renderer):
     if script.count(b'EDITORLM_DESKTOP_SELECTED_AGENTS') != 2 or script.count(b'editorlmAssistantViews.restore(') != 3:
         raise ValueError("Review automatic assistant view restoration")
     for marker in (b'vscode:editorlmSaveBeforeLock', b'vscode:editorlmSavedBeforeLock',
+                   b'!editorlmAssistantViews.selected(id)||', b'editorlmAssistantViews.selected("github.copilot-chat")?void 0:D.has("editorlm.copilotSelected")',
                    b'_editorlm.waitForAssistantView', b'editorlmAssistantViews.watch(this,t,ue)',
                    b'function secondaryDelay(', b'r.editorlmAssistant="1"', b'editorlmInteractive:f.editorlmInteractive',
                    b'vscode:editorlmRestartForComponents', b'editorlm.workbench.extensionEnablementTrust'):

@@ -4,11 +4,12 @@ import { desktopAgentStatus, desktopSession, type DesktopAgentStatus } from "../
 import type { AgentInstallation } from "./agentInstallation.js";
 
 const selected = process.env.EDITORLM_DESKTOP_SESSION_FILE ? process.env.EDITORLM_DESKTOP_SELECTED_AGENTS?.split(",") : undefined;
-const providers = [
+const available = [
   { name: "Codex", id: "openai.chatgpt" },
   { name: "Claude Code", id: "anthropic.claude-code" },
   ...(process.env.EDITORLM_DESKTOP_COPILOT_VERSION ? [{ name: "Copilot", id: "github.copilot-chat" }] : [])
-].filter(provider => !selected || selected.includes(provider.id));
+];
+const providers = available.filter(provider => !selected || selected.includes(provider.id));
 const first = providers.find(provider => provider.id === process.env.EDITORLM_DESKTOP_FIRST_AGENT);
 const deferred = new Set(first ? process.env.EDITORLM_DESKTOP_BACKGROUND_AGENTS?.split(",").filter(Boolean) : []);
 const packages = deferred.has("openai.codex-audio")
@@ -19,6 +20,23 @@ function initialRows(): AgentInstallation[] {
 let current = initialRows();
 export const desktopAgentInstallation = (): AgentInstallation[] => current;
 export const desktopAgentExtension = (name: string) => providers.find(provider => provider.name === name)?.id;
+// Settings can add a signed-in profile's first copy of another provider.
+// Publish it only after registration and the local tools have been verified.
+let added: vscode.EventEmitter<void> | undefined;
+export function onDesktopAgentAdded(refresh: () => void): vscode.Disposable {
+  added ??= new vscode.EventEmitter<void>();
+  return added.event(refresh);
+}
+export function desktopAgentVerified(extensionId: string): void {
+  if (!selected) return;
+  const id = extensionId.toLowerCase();
+  const provider = available.find(item => item.id === id);
+  if (!provider || !process.env.EDITORLM_DESKTOP_SELECTED_AGENTS?.split(",").includes(id) ||
+      providers.some(item => item.id === id)) return;
+  providers.push(provider);
+  current = [...current, {name:provider.name, phase:"ready"}];
+  added?.fire();
+}
 type Report = (rows: AgentInstallation[]) => void;
 let running: Promise<void> | undefined;
 

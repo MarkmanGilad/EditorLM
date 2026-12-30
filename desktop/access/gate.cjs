@@ -579,6 +579,9 @@ async function unlock() {
               if (enabled.includes(id)) return;
               session.agentSelection = [...enabled,id].join(',');
               try { persist(); } catch (error) { session.agentSelection = prior; throw error; }
+              // New windows and extension hosts must inherit the confirmed
+              // choice even if the main process stays alive.
+              process.env.EDITORLM_DESKTOP_SELECTED_AGENTS = session.agentSelection;
             }, () => record('agent_install_failed'));
           }
           for (const id of plan.deferred) {

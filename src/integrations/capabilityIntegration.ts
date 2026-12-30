@@ -26,6 +26,7 @@ import { findSqliteCapableNodeRuntime } from "./nodeRuntime.js";
 import { persistClaudeMcpRegistration } from "./claudeMcpRegistration.js";
 import { enableEditorLmMcp, disableEditorLmMcp, applyInstallationMcpRegistration } from "./codexMcpRegistration.js";
 import { capabilitySetupHtml } from "../ui/capabilitySetup.js";
+import { desktopAgentVerified } from "../ui/desktopAgents.js";
 import { openProjectAgentExtension } from "./projectAgentExtension.js";
 import { openCopilotSetup } from "./copilotSetup.js";
 import { waitForExtensionRegistration, ensureExtensionRegistration, type ExtensionRegistryView } from "./extensionRegistration.js";
@@ -370,28 +371,35 @@ async function preparingDesktopExtension(id: string): Promise<boolean> {
 
 // Called only inside the already approved provider installation. Startup
 // checks and the Settings preview must never start a marketplace request.
-async function addSelectedDesktopAgent(host: AgentHost): Promise<void> {
+async function addSelectedDesktopAgent(host: AgentHost, show?: (message?: string) => void): Promise<void> {
   const selected = process.env.EDITORLM_DESKTOP_SELECTED_AGENTS;
   const item = agentHosts[host];
   if (!process.env.EDITORLM_DESKTOP_SESSION_FILE || !selected ||
       selected.split(",").includes(item.extensionId.toLowerCase())) return;
   const he = getInterfaceLocale() === "he";
   const title = he ? `מכינים את ${item.label}` : `Setting up ${item.label}`;
-  await vscode.window.withProgress({location:vscode.ProgressLocation.Window, title}, async progress => {
-    await addDesktopAgent(host, (step, percent) => {
-      const text = step === "downloading" ? (he ? "מורידים" : "Downloading") :
-        step === "extracting" ? (he ? "מחלצים" : "Extracting") :
-        step === "verifying" ? (he ? "בודקים" : "Verifying") :
-        step === "waiting" ? (he ? "ממתינים" : "Waiting") : (he ? "מתקינים" : "Installing");
-      progress.report({message: percent === undefined ? text : `${text} ${percent}%`});
+  try {
+    await vscode.window.withProgress({location:vscode.ProgressLocation.Window, title}, async progress => {
+      await addDesktopAgent(host, (step, percent) => {
+        const text = step === "downloading" ? (he ? "מורידים" : "Downloading") :
+          step === "extracting" ? (he ? "מחלצים" : "Extracting") :
+          step === "verifying" ? (he ? "בודקים" : "Verifying") :
+          step === "waiting" ? (he ? "ממתינים" : "Waiting") : (he ? "מתקינים" : "Installing");
+        const message = percent === undefined ? text : `${text} ${percent}%`;
+        progress.report({message});
+        show?.(`${title} · ${message}`);
+      });
     });
-  });
+  } finally { show?.(); }
   // Remember only this profile's successful choices in the current process.
   // The launcher persists them for future sessions. Project selection stays separate.
   const current = process.env.EDITORLM_DESKTOP_SELECTED_AGENTS ?? selected;
   process.env.EDITORLM_DESKTOP_SELECTED_AGENTS = [...new Set([...current.split(","),item.extensionId.toLowerCase()])].join(",");
 }
 
+// Use the existing Settings observer. A different project or account must
+// never see an in-progress installation from another service instance.
+const agentProgress = new WeakMap<CapabilityService, string>();
 export async function capabilityService(context: vscode.ExtensionContext, account: EditorLmAccountService, project: string, registry: string): Promise<CapabilityService> {
   if (!vscode.workspace.isTrusted || !await hasUsageConsent()) throw new Error("capability_consent_required");
   const token = await account.getActiveAccessToken();
@@ -446,6 +454,8 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
         configPath: hostMcpConfigPath(host, project, join(process.env.CODEX_HOME || join(homedir(), ".codex"), "config.toml")),
         medical: Boolean(state.enabled["medical.il-disability"]),
           verifyNativeRegistration: () => verifyCopilotDefinition(project, command, server, registry) });
+      if (vscode.workspace.workspaceFolders?.[0]?.uri.fsPath === project)
+        desktopAgentVerified(agentHosts[host].extensionId);
       return true;
     },
     disableHost: async host => {
@@ -463,7 +473,10 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
       if ((await missingHostConsent([host])).length) throw new CapabilityContractError("capability_consent_required");
       const extensionId = agentHosts[host].extensionId;
       await installationStep(`${host}.extension`, async () => {
-        await addSelectedDesktopAgent(host);
+        await addSelectedDesktopAgent(host, message => {
+          if (message) agentProgress.set(service, message);
+          else agentProgress.delete(service);
+        });
         if (host === copilotAgentHost) {
             const chat = vscode.workspace.getConfiguration("chat");
             if (!hostAvailableOnPlatform(copilotAgentHost, process.platform)) throw new CapabilityContractError("copilot_unavailable");
@@ -479,6 +492,8 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
             // Restoring the owned Chat setting can register the built-in extension asynchronously.
             // Never install or enable an independently disabled Copilot extension here.
             if (!await waitForExtensionRegistration(extensionId, vscodeExtensionRegistry)) throw new CapabilityContractError("copilot_unavailable");
+            if (process.env.EDITORLM_DESKTOP_SELECTED_AGENTS)
+              await vscode.commands.executeCommand("setContext", "editorlm.copilotSelected", true);
             return;
           }
           const preinstalledOnly = Boolean(process.env.EDITORLM_DESKTOP_SESSION_FILE || cloudDocumentsRoot(process.platform, true, homedir()));
@@ -612,6 +627,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         const effects = [...new Set(current.externalEffects ?? [])].map(effect => capabilityEffectMessage(effect, locale));
         const failure = current.state === "failed" ? [...(current.failures ?? [])].reverse().find(item => item.phase !== "recovery") ?? current.failures?.at(-1) : undefined;
         void panel.webview.postMessage({ state: current.state,
+          agentProgress: current.state === "applying" ? agentProgress.get(service) : undefined,
           canResume: !operationStartedHere && ["awaiting_confirmation", "downloading", "verifying", "applying"].includes(current.state),
           error: current.error ? capabilityMessage(current.error, locale) : verificationError,
           details: [...(failure ? [installationFailureMessage(failure)] : []), ...effects, ...(verificationError ? [verificationError] : []), ...(current.hostError ? [capabilityMessage(current.hostError, locale)] : [])].join("\n"), hosts });
