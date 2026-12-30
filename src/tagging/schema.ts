@@ -53,6 +53,7 @@ function checkIdentity(doc: DocumentIdentity) {
 function checkPart(part: Part) {
   intact([part.start, part.end, part.line, part.column, part.endLine, part.endColumn, part.relativeStart].every(stamp)
     && part.end > part.start && part.line > 0 && part.endLine >= part.line && part.column > 0 && part.endColumn > 0
+    && (part.join === undefined || text(part.join, 64_000) && !part.join.trim())
     && text(part.text, 64_000) && part.text.length === part.end - part.start && validHash(part.unitHash)
     && text(part.unit, 4096) && text(part.prefix, 256) && text(part.suffix, 256) && [1, 2].includes(part.occurrences)
     && text(part.location, 4096) && text(part.kind, 128) && text(part.origin, 128)
@@ -89,6 +90,7 @@ export function checkEntity(table: Change["table"], value: Entity) {
       && Array.isArray(a.parts) && a.parts.length && a.parts.length <= 2_000
       && (p.review === true || p.review === undefined));
     intact(a.parts[0]!.start === a.start && a.parts.at(-1)!.end === a.end);
+    intact(a.parts[0]!.join === undefined && a.parts.map(part => (part.join ?? "") + part.text).join("") === a.text);
     let end = 0;
     for (const part of a.parts) {
       checkPart(part);

@@ -63,6 +63,7 @@ export interface Part {
   unit: string;
   unitHash: string;
   relativeStart: number;
+  join?: string; // saved line breaks between independently anchored pieces
   text: string;
   prefix: string;
   suffix: string;
@@ -138,7 +139,10 @@ export function sameTarget(a: DocumentIdentity, b: DocumentIdentity) {
 }
 
 export function sameSelection(a: Anchor, b: Anchor): boolean {
-  return a.start === b.start && a.end === b.end && a.kind === b.kind && a.text === b.text
+  return a.version.sourceId === b.version.sourceId && a.version.versionId === b.version.versionId
+    && a.version.canonicalRevision === b.version.canonicalRevision && a.version.sourceSha256 === b.version.sourceSha256
+    && a.version.canonicalTextSha256 === b.version.canonicalTextSha256 && a.mapHash === b.mapHash
+    && a.start === b.start && a.end === b.end && a.kind === b.kind && a.text === b.text
     && a.parts.length === b.parts.length && a.parts.every((p, i) => p.unit === b.parts[i]?.unit && p.start === b.parts[i]?.start && p.end === b.parts[i]?.end);
 }
 
