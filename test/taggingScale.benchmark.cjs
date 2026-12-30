@@ -17,8 +17,8 @@ const { writeTags } = require("../out/src/tagging/store.js");
 const stats = {}, start = () => performance.now();
 function sample(key, from) { (stats[key] ??= []).push(start() - from); }
 async function fixture(root) {
-  await fs.mkdir(path.join(root, ".editorlm"));
-  await fs.mkdir(path.join(root, "work"));
+  await fs.mkdir(path.join(root, ".editorlm"), { recursive: true });
+  await fs.mkdir(path.join(root, "work"), { recursive: true });
   const data = new TagEdit(emptyState());
   const tags = Array.from({ length: 500 }, (_, i) => data.editTag("תגית " + i));
   const selections = [];
@@ -48,7 +48,9 @@ async function fixture(root) {
   return { tags, selections };
 }
 
-(async () => {
+module.exports = { fixture };
+
+if (require.main === module) (async () => {
   const parent = await fs.realpath(os.tmpdir());
   assert.doesNotMatch(parent, /dropbox/i);
   assert.ok(process.env.EDITORLM_TEST_REPORT);
