@@ -146,6 +146,8 @@ jobs:
           app="$HOME/Applications/EditorLM.app"
           node="$app/Contents/Resources/app/editorlm-runtime/node/node"
           folder="$RUNNER_TEMP/mac-check"
+          # Use the runner's short temporary path for the profile and the editor's Unix sockets.
+          export TMPDIR="$RUNNER_TEMP" TEMP="$RUNNER_TEMP" TMP="$RUNNER_TEMP"
           "$node" scripts/test-report.cjs mac-activation "$node" desktop/test/verify-mac-components.cjs \
             "$app" "$folder/EditorLM-Components-$VERSION.json.gz" "$folder/envelope.json" \
             "$BASE" "$VERSION" "$SHA" --workbench "$HOST" "$folder/pdf-controls.zip"

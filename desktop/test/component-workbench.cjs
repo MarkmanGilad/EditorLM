@@ -208,7 +208,19 @@ function createWorkbench(host, root, userData, {pdfReader} = {}) {
       ...(expectTrusted?['--disable-workspace-trust']:[]),
       '--disable-extension=github.copilot-chat','--disable-extension=github.copilot',
       '--folder-uri='+require('node:url').pathToFileURL(project).href];
-    const child=spawn(exe,args,{env,cwd:root,windowsHide:true,stdio:'ignore'});
+    // Keep only bounded startup diagnostics from this synthetic profile, never
+    // from a user log. A host may fail before the development extension runs.
+    if (mac) args.unshift('--disable-gpu','--verbose');
+    const child=spawn(exe,args,{env,cwd:root,windowsHide:true,stdio:['ignore','pipe','pipe']});
+    let errors='',recent='';
+    for (const stream of [child.stdout,child.stderr]) stream.on('data',chunk=>{
+      const value=chunk.toString();
+      recent=(recent+value).slice(-1800);
+      for (const line of value.split(/\r?\n/)) {
+        if (/error|fail|exception|denied|listen |not found|terminat/i.test(line))
+          errors=(errors+'\n'+line.slice(0,400)).slice(-1800);
+      }
+    });
     let ended=false,prepared=false;
     const finished=new Promise(resolve=>{
       child.once('error',()=>{ended=true;resolve(-1);});
@@ -233,6 +245,12 @@ function createWorkbench(host, root, userData, {pdfReader} = {}) {
       assert.equal(fs.readFileSync(file,'utf8').replace(/\r\n/g,'\n'),original+change);
       assert.equal(JSON.parse(fs.readFileSync(settings,'utf8'))['editor.fontSize'],17);
       console.log('WORKBENCH_CHECK',label,JSON.stringify(result));
+    } catch (error) {
+      const diagnostic=(errors||recent).replaceAll(root,'[profile]')
+        .replace(/https?:\/\/[^\s"']+|[\w-]{64,}|Bearer\s+\S+/gi,'[redacted]');
+      console.error('WORKBENCH_FAILURE',label,JSON.stringify({
+        exit:child.exitCode,signal:child.signalCode,prepared,diagnostic}));
+      throw error;
     } finally {
       if(!ended&&child.pid){
         if(mac)child.kill('SIGTERM');
