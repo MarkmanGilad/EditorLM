@@ -3,13 +3,19 @@
  * packed byte so the recipient can refuse a tampered or truncated package. */
 import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs/promises";
+import { createReadStream, constants } from "node:fs";
 import * as path from "node:path";
 import { tmpdir } from "node:os";
+import { isDeepStrictEqual } from "node:util";
 import { backup, DatabaseSync } from "node:sqlite";
 import { readProjectLayoutVersion } from "../../core/projectLayout.js";
 import { registryRelative, safeProjectFile, type RegistryRecord } from "../../sources/sourceRegistry.js";
 import { inspectProjectMigration } from "../projectMigrationInspection.js";
-import { ZipFormatError, ZipReader, ZipWriter, checkEntryName } from "./zip.js";
+import { ZipFormatError, ZipReader, ZipWriter, checkEntryName, type ZipEntry } from "./zip.js";
+import { readProjectIdentity } from "../../usage/projectIdentity.js";
+import { TagError } from "../../tagging/model.js";
+import { tagLock, tagStoragePath } from "../../tagging/storagePath.js";
+import { portableTags, settleStagedTags, tagBackups, tagDatabase, tagToken } from "../../tagging/store.js";
 
 export const transferFormat = "editorlm-project-transfer";
 export const transferFormatVersion = 1;
@@ -27,10 +33,30 @@ export const excludedPaths: readonly string[] = [
   ".editorlm/state/account-snapshot.json", ".editorlm/state/usage-consent.json", ".editorlm/state/capability-transactions",
   ".codex/auth.json", ".claude/.credentials.json", ".claude/settings.local.json",
   ".editorlm/index.sqlite-wal", ".editorlm/index.sqlite-shm", ".editorlm/state/source-registry.lock",
+  tagBackups, tagDatabase + "-journal", tagDatabase + "-wal", tagDatabase + "-shm",
 ];
 
+const tagSidecars = ["-journal", "-wal", "-shm"].map(suffix => tagDatabase + suffix);
+const privateTagPath = (name: string) => name !== tagDatabase && (tagStoragePath(name) || name.toLowerCase().startsWith(tagLock));
+
 export function isExcludedPath(relative: string): boolean {
-  return excludedPaths.some(excluded => relative === excluded || relative.startsWith(`${excluded}/`));
+  return privateTagPath(relative) || excludedPaths.some(excluded => relative === excluded || relative.startsWith(excluded + "/"));
+}
+
+function archiveContent(name: string, plain: boolean): boolean {
+  const relative = name.replace(/\/$/, "");
+  // Reserve a single canonical name for the active database. In particular,
+  // a file cannot masquerade as a database directory or a named stream.
+  if (/^\.editorlm\/tagging\.sqlite(?:[:/ ]|$)/i.test(name) && name !== tagDatabase)
+    throw new TransferPackageError("transfer_tagging_identity", "Invalid tagging database path.");
+  if (plain && name === ".editorlm/index.sqlite-wal") return true;
+  // A plain folder may need SQLite's rollback journal in isolated staging.
+  // A verified EditorLM package never includes a raw journal or a backup.
+  if (plain && tagSidecars.includes(name)) return true;
+  if (privateTagPath(relative) && !plain) throw new TransferPackageError("transfer_content_mismatch", "Unexpected private tagging data.");
+  if (/^\.editorlm\/tagging[ .(_-]/i.test(name) && relative !== tagDatabase && !privateTagPath(relative))
+    throw new TransferPackageError("transfer_tagging_invalid", "The archive contains an ambiguous tagging file.");
+  return !isExcludedPath(relative);
 }
 
 export interface TransferManifest {
@@ -57,6 +83,8 @@ export interface PackOptions {
   projectName: string;
   editorlmVersion: string;
   senderUserId?: string;
+  /** Recheck the local project and session before publishing a desktop backup. */
+  beforePublish?: () => Promise<void>;
   now?: () => Date;
   progress?: (done: PackProgress) => void;
 }
@@ -138,9 +166,57 @@ export async function projectTransferBlockers(root: string): Promise<string[]> {
   return blockers;
 }
 
+function within(parent: string, child: string): boolean {
+  const relative = path.relative(parent, child);
+  return !path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep);
+}
+
+async function snapshotDirectory(root: string): Promise<string> {
+  const temp = await fs.realpath(tmpdir());
+  if (within(await fs.realpath(root), temp)) throw new TransferPackageError("transfer_target_invalid", "Select a project outside the temporary directory root.");
+  return fs.mkdtemp(path.join(temp, "editorlm-transfer-snapshot-"));
+}
+
+function snapshotError(error: unknown): never {
+  if (error instanceof TagError && ["changed", "conflict", "busy"].includes(error.code))
+    throw new TransferPackageError("transfer_project_changed", "The project changed during packaging.");
+  throw new TransferPackageError("transfer_tagging_invalid", "The tagging data could not be verified.");
+}
+
+/** Only a fresh database rebuilt from the current rows is allowed into the ZIP. */
+async function snapshotTags(root: string, snapshot: string, entries: WalkEntry[]) {
+  const position = entries.findIndex(entry => entry.relative === tagDatabase);
+  const output = path.join(snapshot, "tagging.sqlite");
+  try {
+    const token = tagToken(root);
+    const available = portableTags(root, output);
+    if (!!token !== available || available && position < 0) throw new TagError("changed");
+    if (available) {
+      const stat = await fs.stat(output);
+      entries[position] = { ...entries[position]!, absolute: output, size: stat.size };
+    } else if (position >= 0) {
+      entries.splice(position, 1);
+    }
+    return token;
+  } catch (error) { snapshotError(error); }
+}
+
 export async function estimateProjectSize(root: string): Promise<{ files: number; bytes: number }> {
   const entries = await walkProject(root);
+  if (entries.some(entry => entry.relative === tagDatabase)) {
+    const snapshot = await snapshotDirectory(root);
+    try { await snapshotTags(root, snapshot, entries); }
+    finally { await fs.rm(snapshot, { recursive: true, force: true }); }
+  }
   return { files: entries.filter(entry => !entry.directory).length, bytes: entries.reduce((total, entry) => total + entry.size, 0) };
+}
+
+async function outputIdentity(file: string) {
+  const info = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
+  if (!info) return undefined;
+  if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1)
+    throw new TransferPackageError("transfer_target_invalid", "Choose a regular file outside the project.");
+  return fileIdentity(info);
 }
 
 async function readLayoutVersion(root: string): Promise<number | undefined> {
@@ -149,6 +225,11 @@ async function readLayoutVersion(root: string): Promise<number | undefined> {
 }
 
 export async function packProject(root: string, destination: string, options: PackOptions): Promise<TransferManifest> {
+  const folder = await fs.realpath(path.dirname(destination));
+  if (within(await fs.realpath(root), folder) || within(path.resolve(root), path.resolve(destination)))
+    throw new TransferPackageError("transfer_target_invalid", "Choose a location outside the project.");
+  const output = path.join(folder, path.basename(destination));
+  const existing = await outputIdentity(output);
   const blockers = await projectTransferBlockers(root);
   if (blockers.length) throw new TransferPackageError(blockers[0]!, "The project is not ready to transfer.");
   // Optimistic snapshot: no long registry lock or pausing unrelated work. Any
@@ -156,13 +237,14 @@ export async function packProject(root: string, destination: string, options: Pa
   // SQLite backup includes committed WAL data; WAL/SHM never travel separately.
   const inventory = await walkProject(root, true);
   const entries = inventory.filter(entry => !isExcludedPath(entry.relative.replace(/\/$/, "")));
-  if (entries.length > maximumTransferFiles || entries.reduce((sum, item) => sum + item.size, 0) > maximumExpandedBytes)
-    throw new TransferPackageError("transfer_expansion_limit", "The project exceeds the safe package limits.");
-  const snapshot = await fs.mkdtemp(path.join(tmpdir(), "editorlm-transfer-snapshot-"));
+  const snapshot = await snapshotDirectory(root);
   const content = new ContentDigest();
   const progress: PackProgress = { files: 0, bytes: 0 };
-  let writer: ZipWriter | undefined;
+  let writer: ZipWriter | undefined, packaging: string | undefined;
   try {
+    const token = await snapshotTags(root, snapshot, entries);
+    if (entries.length > maximumTransferFiles || entries.reduce((sum, item) => sum + item.size, 0) > maximumExpandedBytes)
+      throw new TransferPackageError("transfer_expansion_limit", "The project exceeds the safe package limits.");
     const index = entries.find(entry => entry.relative === ".editorlm/index.sqlite");
     let indexBackup: string | undefined;
     if (index) {
@@ -170,7 +252,10 @@ export async function packProject(root: string, destination: string, options: Pa
       const database = new DatabaseSync(index.absolute, { readOnly: true });
       try { await backup(database, indexBackup); } finally { database.close(); }
     }
-    writer = await ZipWriter.create(destination);
+    // Never truncate an existing backup on failure, cancellation or a changed source.
+    packaging = await fs.mkdtemp(path.join(folder, ".editorlm-export-"));
+    const archive = path.join(packaging, "project.zip");
+    writer = await ZipWriter.create(archive);
     for (const entry of entries) {
       if (entry.directory) {
         await writer.addDirectory(entry.relative, entry.mtime);
@@ -190,10 +275,6 @@ export async function packProject(root: string, destination: string, options: Pa
       progress.files += 1;
       options.progress?.({ ...progress });
     }
-    const after = await walkProject(root, true);
-    if (after.length !== inventory.length || after.some((entry, i) => entry.relative !== inventory[i]!.relative || entry.identity !== inventory[i]!.identity)
-      || (await projectTransferBlockers(root)).length > 0)
-      throw new TransferPackageError("transfer_project_changed", "The project changed during packaging. Wait for processing and editing to finish, then retry.");
     const layoutVersion = await readLayoutVersion(root);
     const manifest: TransferManifest = {
       format: transferFormat, formatVersion: transferFormatVersion, projectName: options.projectName,
@@ -202,19 +283,32 @@ export async function packProject(root: string, destination: string, options: Pa
       ...(options.senderUserId ? { senderUserId: options.senderUserId } : {}),
       files: progress.files, bytes: progress.bytes, excluded: [...excludedPaths], contentSha256: content.hex(),
     };
-    const manifestFile = `${destination}.manifest-${randomBytes(4).toString("hex")}`;
+    const manifestFile = path.join(snapshot, "manifest.json");
     const encoded = Buffer.from(JSON.stringify(manifest, null, 2) + "\n", "utf8");
     await fs.writeFile(manifestFile, encoded);
     try { await writer.addFile(manifestEntryName, manifestFile, encoded.length, new Date(manifest.createdAt), { level: 6 }); }
     finally { await fs.rm(manifestFile, { force: true }); }
     await writer.finish();
+    if (options.beforePublish) await verifyProjectBackup(archive, manifest);
+    const changed = () => new TransferPackageError("transfer_project_changed", "The project changed during packaging. Wait for processing and editing to finish, then retry.");
+    if ((await projectTransferBlockers(root)).length > 0) throw changed();
+    await options.beforePublish?.();
+    const after = await walkProject(root, true);
+    if (after.length !== inventory.length || after.some((entry, i) =>
+      entry.relative !== inventory[i]!.relative || entry.identity !== inventory[i]!.identity)) throw changed();
+    if (existing !== await outputIdentity(output) || await fs.realpath(path.dirname(destination)) !== folder)
+      throw new TransferPackageError("transfer_target_invalid", "The destination changed during packaging.");
+    let current: string;
+    try { current = tagToken(root); } catch (error) { snapshotError(error); }
+    if (token !== current) throw changed();
+    await fs.rename(archive, output);
     return manifest;
   } catch (error) {
     await writer?.abort();
-    if (writer) await fs.rm(destination, { force: true });
     throw error;
   } finally {
-    await fs.rm(snapshot, { recursive: true, force: true });
+    try { if (packaging) await fs.rm(packaging, { recursive: true, force: true }); }
+    finally { await fs.rm(snapshot, { recursive: true, force: true }); }
   }
 }
 
@@ -283,8 +377,7 @@ async function projectArchiveFromReader(reader: ZipReader, file: string): Promis
     && !(entry.directory && rootPrefix.startsWith(entry.name))))
     throw new TransferPackageError("transfer_format_unknown", "The ZIP contains material outside the selected project.");
   const entries = reader.entries.filter(entry => entry.name.startsWith(rootPrefix) && entry.name !== rootPrefix)
-    .filter(entry => !isExcludedPath(entry.name.slice(rootPrefix.length).replace(/\/$/, ""))
-      || entry.name.slice(rootPrefix.length) === ".editorlm/index.sqlite-wal");
+    .filter(entry => archiveContent(entry.name.slice(rootPrefix.length), true));
   const bytes = entries.reduce((sum, entry) => sum + entry.uncompressed, 0);
   if (entries.length > maximumTransferFiles || bytes > maximumExpandedBytes)
     throw new TransferPackageError("transfer_expansion_limit", "The package exceeds the safe expansion limits.");
@@ -329,7 +422,116 @@ async function settleImportedIndex(root: string): Promise<void> {
   await fs.rm(`${index}-shm`, { force: true });
 }
 
+function checkedEntries(reader: ZipReader, manifest: ProjectArchive) {
+  const plain = manifest.format === "editorlm-folder-zip";
+  const prefix = plain ? manifest.rootPrefix : "";
+  const entries = reader.entries.filter(entry => entry.name.startsWith(prefix) && entry.name !== prefix)
+    .map(entry => ({ entry, name: entry.name.slice(prefix.length) }))
+    .filter(({ name }) => name !== manifestEntryName && archiveContent(name, plain))
+    .map(({ entry, name }) => ({ ...entry, name, archiveEntry: entry }));
+  const total = entries.reduce((sum, entry) => sum + entry.uncompressed, 0);
+  if (entries.length > maximumTransferFiles || total > maximumExpandedBytes)
+    throw new TransferPackageError("transfer_expansion_limit", "The package exceeds the safe expansion limits.");
+  if (entries.filter(entry => !entry.directory).length !== manifest.files || total !== manifest.bytes)
+    throw new TransferPackageError("transfer_content_mismatch", "The package counts do not match its manifest.");
+  if (entries.some(item => item.directory && tagStoragePath(item.name)))
+    throw new TransferPackageError("transfer_tagging_identity", "Tagging data must be stored in ordinary files.");
+  if (!plain && entries.length + 1 !== reader.entries.length)
+    throw new TransferPackageError("transfer_content_mismatch", "Unexpected package entries.");
+  entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return {entries, total};
+}
+
+/** Verify every entry after writing a desktop backup, before replacing a previous one. */
+export async function verifyProjectBackup(file: string, expected: TransferManifest): Promise<void> {
+  const reader = await ZipReader.open(file);
+  try {
+    const manifest = await manifestFromReader(reader);
+    if (!isDeepStrictEqual(manifest, expected))
+      throw new TransferPackageError("transfer_content_mismatch", "The saved manifest differs from the verified source.");
+    const {entries} = checkedEntries(reader, manifest);
+    const content = new ContentDigest();
+    for (const entry of entries) {
+      if (entry.directory) { content.directory(entry.name); continue; }
+      const hash = createHash("sha256");
+      await reader.verify(entry.archiveEntry, chunk => hash.update(chunk));
+      content.file(entry.name, hash.digest("hex"));
+    }
+    if (content.hex() !== expected.contentSha256)
+      throw new TransferPackageError("transfer_content_mismatch", "The saved archive differs from the verified source.");
+  } finally { await reader.close(); }
+}
+
+interface TagRecovery {
+  /** Private application storage outside the active project, never a path in the ZIP. */
+  directory: string;
+  confirmWithoutTags(): Promise<boolean>;
+  saved(directory: string): void;
+  /** A downloaded archive would otherwise be removed after the transfer finishes. */
+  downloadedSha256?: string;
+}
+
+type TagMaterial = { name: string; entry: ZipEntry; hash: string };
+
+async function digestFile(file: string) {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+async function keepRecovery(reader: ZipReader, archive: string, staging: string, target: string,
+    originals: TagMaterial[], recovery: TagRecovery): Promise<void> {
+  let folder: string | undefined;
+  try {
+    const base = path.resolve(recovery.directory);
+    if (within(staging, base) || within(target, base)) throw Error();
+    await fs.mkdir(base, { recursive: true, mode: 0o700 });
+    const parent = await fs.realpath(base);
+    if (!(await fs.lstat(base)).isDirectory() || within(await fs.realpath(staging), parent)
+        || within(path.join(await fs.realpath(path.dirname(target)), path.basename(target)), parent)) throw Error();
+    folder = await fs.mkdtemp(path.join(parent, "tagging-"));
+    for (const {name, entry, hash} of originals) {
+      // Re-read the original bytes. SQLite may already have recovered a hot
+      // journal inside staging, so a copy from there could lose evidence.
+      const output = path.join(folder, path.basename(name));
+      await reader.extract(entry, output);
+      if (await digestFile(output) !== hash) throw Error();
+    }
+    if (recovery.downloadedSha256 !== undefined) {
+      const copy = path.join(folder, "original" + packageSuffix);
+      await fs.copyFile(archive, copy, constants.COPYFILE_EXCL);
+      await fs.chmod(copy, 0o600);
+      if (await digestFile(copy) !== recovery.downloadedSha256) throw Error();
+    }
+  } catch {
+    if (folder) await fs.rm(folder, { recursive: true, force: true });
+    throw new TransferPackageError("transfer_tagging_backup_failed", "The damaged tagging files could not be preserved.");
+  }
+  recovery.saved(folder);
+}
+
+async function settleImportedTags(reader: ZipReader, archive: string, staging: string, target: string,
+    originals: TagMaterial[], recovery?: TagRecovery) {
+  if (!originals.length) return;
+  const foreign = () => new TransferPackageError("transfer_tagging_identity", "Unsafe tagging path or mismatched project identity.");
+  try { readProjectIdentity(staging); } catch { throw foreign(); }
+  try {
+    settleStagedTags(staging);
+  } catch (error) {
+    if (error instanceof TagError && error.code === "outside_project") throw foreign();
+    if (!(error instanceof TagError) || error.code !== "recovery_required" || !recovery)
+      throw new TransferPackageError("transfer_tagging_invalid", "The archived tagging data failed verification.");
+    if (await recovery.confirmWithoutTags() !== true)
+      throw new TransferPackageError("transfer_import_cancelled", "Import cancelled.");
+    await keepRecovery(reader, archive, staging, target, originals, recovery);
+    for (const name of [tagDatabase, ...tagSidecars]) await fs.rm(path.join(staging, name), { force: true });
+  }
+  if ((await fs.readdir(path.join(staging, ".editorlm"))).some(file => privateTagPath(".editorlm/" + file)))
+    throw new TransferPackageError("transfer_tagging_invalid", "Unexpected private tagging data in staging.");
+}
+
 export interface UnpackOptions {
+  tagRecovery?: TagRecovery;
   progress?: (done: PackProgress) => void;
   now?: () => Date;
   /** Appended to the project work log after a verified import, when a log exists. */
@@ -357,24 +559,14 @@ async function unpackArchive(file: string, target: string, options: UnpackOption
   try {
     const manifest = allowFolderZip ? await projectArchiveFromReader(reader, file) : await manifestFromReader(reader);
     const plain = manifest.format === "editorlm-folder-zip";
-    const prefix = plain ? manifest.rootPrefix : "";
-    const entries = reader.entries.filter(entry => entry.name.startsWith(prefix) && entry.name !== prefix)
-      .map(entry => ({ entry, name: entry.name.slice(prefix.length) }))
-      .filter(({ entry, name }) => name !== manifestEntryName && (!isExcludedPath(name.replace(/\/$/, ""))
-        || plain && name === ".editorlm/index.sqlite-wal"))
-      .map(({ entry, name }) => ({ ...entry, name, archiveEntry: entry }));
-    const total = entries.reduce((sum, entry) => sum + entry.uncompressed, 0);
-    if (entries.length > maximumTransferFiles || total > maximumExpandedBytes)
-      throw new TransferPackageError("transfer_expansion_limit", "The package exceeds the safe expansion limits.");
-    if (entries.filter(entry => !entry.directory).length !== manifest.files || total !== manifest.bytes)
-      throw new TransferPackageError("transfer_content_mismatch", "The package counts do not match its manifest.");
+    const {entries, total} = checkedEntries(reader, manifest);
+    const originals: TagMaterial[] = [];
     const space = await fs.statfs(parent);
     if (total + 64 * 1024 * 1024 > space.bavail * space.bsize)
       throw new TransferPackageError("transfer_disk_space", "There is not enough free disk space to import this project.");
-    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     const content = new ContentDigest();
     const progress: PackProgress = { files: 0, bytes: 0 };
-    await fs.mkdir(staging);
+    await fs.mkdir(staging, { mode: 0o700 });
     try {
       for (const entry of entries) {
         const destination = path.join(staging, ...entry.name.replace(/\/$/, "").split("/"));
@@ -388,16 +580,22 @@ async function unpackArchive(file: string, target: string, options: UnpackOption
         const hash = createHash("sha256");
         await reader.extract(entry.archiveEntry, destination, chunk => { hash.update(chunk); progress.bytes += chunk.length; });
         await fs.utimes(destination, entry.mtime, entry.mtime).catch(() => undefined);
-        content.file(entry.name, hash.digest("hex"));
+        const digest = hash.digest("hex");
+        content.file(entry.name, digest);
+        if (entry.name === tagDatabase || tagSidecars.includes(entry.name))
+          originals.push({name: entry.name, entry: entry.archiveEntry, hash: digest});
         progress.files += 1;
         options.progress?.({ ...progress });
       }
       if (manifest.format === transferFormat && content.hex() !== manifest.contentSha256)
         throw new TransferPackageError("transfer_content_mismatch", "The package content does not match its manifest.");
-      if (plain) {
+      // Resolve the rest of the project first. An invalid manifest, ZIP,
+      // registry or index must never enter the optional tag-recovery flow.
+      if (plain || originals.length) {
         await settleImportedIndex(staging);
         const blockers = await projectTransferBlockers(staging);
         if (blockers.length) throw new TransferPackageError(blockers[0]!, "The archived project is not ready to import.");
+        await settleImportedTags(reader, file, staging, target, originals, options.tagRecovery);
       }
       if (options.logEntry) await appendWorkLog(staging, options.logEntry, (options.now ?? (() => new Date()))());
       await fs.rename(staging, target);

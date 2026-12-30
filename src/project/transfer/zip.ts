@@ -336,6 +336,15 @@ export class ZipReader {
 
   /** Extract to `destination`, verifying size and CRC. `onData` observes decompressed bytes. */
   async extract(entry: ZipEntry, destination: string, onData?: (chunk: Buffer) => void): Promise<void> {
+    return this.stream(entry, destination, onData);
+  }
+
+  /** Read and verify the same bytes without writing an extracted copy. */
+  async verify(entry: ZipEntry, onData?: (chunk: Buffer) => void): Promise<void> {
+    return this.stream(entry, undefined, onData);
+  }
+
+  private async stream(entry: ZipEntry, destination?: string, onData?: (chunk: Buffer) => void): Promise<void> {
     if (entry.directory) throw new ZipFormatError("zip_invalid", "Cannot extract a directory entry as a file.");
     const { start, end } = await this.dataRange(entry);
     let crc = 0, produced = 0;
@@ -346,7 +355,10 @@ export class ZipReader {
         crc = crc32(chunk, crc); onData?.(chunk); callback(null, chunk);
       },
     });
-    const output = createWriteStream(destination, { flags: "wx" });
+    let created = false;
+    const output = destination === undefined
+      ? new Writable({ write: (_chunk, _encoding, callback) => callback() })
+      : createWriteStream(destination, { flags: "wx", mode: 0o600 }).once("open", () => { created = true; });
     try {
       if (entry.compressed === 0) {
         await pipeline(async function* () { /* empty entry */ }, verify, output);
@@ -356,7 +368,7 @@ export class ZipReader {
       }
       if (produced !== entry.uncompressed || crc !== entry.crc) throw new ZipFormatError("zip_entry_corrupt", `Entry failed verification: ${entry.name}`);
     } catch (error) {
-      await fs.rm(destination, { force: true });
+      if (created && destination !== undefined) await fs.rm(destination, { force: true });
       throw corruptEntry(error, entry.name);
     }
   }
@@ -364,22 +376,8 @@ export class ZipReader {
   /** Read a small entry fully (manifest-sized), bounded by `maxBytes`. */
   async readBuffer(entry: ZipEntry, maxBytes: number): Promise<Buffer> {
     if (entry.directory || entry.uncompressed > maxBytes) throw new ZipFormatError("zip_entry_too_large", `Entry exceeds ${maxBytes} bytes: ${entry.name}`);
-    const { start, end } = await this.dataRange(entry);
     const chunks: Buffer[] = [];
-    let crc = 0, produced = 0;
-    const collect = new Writable({
-      write: (chunk: Buffer, _encoding, callback) => {
-        produced += chunk.length;
-        if (produced > entry.uncompressed) { callback(new ZipFormatError("zip_entry_corrupt", `Entry is larger than declared: ${entry.name}`)); return; }
-        crc = crc32(chunk, crc); chunks.push(chunk); callback();
-      },
-    });
-    if (entry.compressed > 0) {
-      const source = createReadStream(this.file, { start, end: end - 1 });
-      try { await (entry.method === 8 ? pipeline(source, createInflateRaw(), collect) : pipeline(source, collect)); }
-      catch (error) { throw corruptEntry(error, entry.name); }
-    }
-    if (produced !== entry.uncompressed || crc !== entry.crc) throw new ZipFormatError("zip_entry_corrupt", `Entry failed verification: ${entry.name}`);
+    await this.verify(entry, chunk => chunks.push(chunk));
     return Buffer.concat(chunks);
   }
 
