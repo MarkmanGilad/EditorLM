@@ -3,6 +3,12 @@ import { test } from "node:test";
 import * as path from "node:path";
 import * as fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { writeProjectSettings } from "../src/core/projectSettings.js";
+import { workDocumentPaths } from "../src/core/workDocumentPaths.js";
+import { processBasicTextSource } from "../src/sources/basicProcessing.js";
+import { checkReferences } from "../src/sources/referenceChecker.js";
+import { registryRelative } from "../src/sources/sourceRegistry.js";
+import { readSourceText } from "../src/sources/sourceText.js";
 import { responseFitsBudget } from "../src/shared/responseBudget.js";
 import { readTagQuery } from "../src/tagging/query.js";
 import { readTags, tagDatabase, tagToken, writeTags } from "../src/tagging/store.js";
@@ -108,6 +114,54 @@ test("agent result separates document and passage tags, sources and drafts, addi
   assert.equal(refreshed.pendingReview, 1);
   assert.equal(refreshed.excludedDocuments, 1);
   assert.deepEqual(await fs.readFile(path.join(root, tagDatabase)), before);
+});
+
+test("tagging a synthetic impairment never changes medical evidence, progress, summary or source readiness", async t => {
+  for (const artifact of ["English","Hebrew"] as const) {
+    const root = await sandbox(t);
+    const source = artifact === "English" ? "sources/test.md" : "sources/בדיקה.md";
+    const { medicalEvidence, medicalSummary } = workDocumentPaths(artifact);
+    await writeProjectSettings(root, {layoutVersion:2, conversation:"Hebrew", artifact});
+    await fs.writeFile(path.join(root,source), "כותרת\nקטע סינתטי לסימון\nסיום\n");
+    await processBasicTextSource(root,source);
+    const {version} = await readSourceText(root,source);
+    const progress = artifact === "Hebrew"
+      ? "<!-- editorlm-medical-progress: " + JSON.stringify({source,version,throughLine:1}) + " -->"
+      : "<!-- editorlm-source-versions: " + JSON.stringify({schemaVersion:1,sources:{[source]:version}}) + " -->";
+    const evidence = ["## Approved scope","", "- `" + source + "`","",progress,"## ליקוי לדוגמה","[" + source + "#L2]"].join("\n");
+    await fs.writeFile(path.join(root,medicalEvidence),evidence);
+    if (artifact === "Hebrew") await fs.writeFile(path.join(root,medicalSummary),"סיכום לדוגמה שנכתב בנפרד");
+    await fs.writeFile(path.join(root,".gitignore"),"# custom project rules\n");
+    const snapshot = async () => {
+      const files = (await fs.readdir(path.join(root,"work"))).sort().map(name => "work/" + name);
+      const protectedFiles = [source,registryRelative,".gitignore",...files];
+      const hashes = await Promise.all(protectedFiles.map(async file => sha(await fs.readFile(path.join(root,file),"utf8"))));
+      const {findings} = await checkReferences(root,[medicalEvidence]);
+      return {files,hashes,status:findings.map(item => item.status)};
+    };
+    const before = await snapshot();
+    assert.deepEqual(before.status,["valid"]);
+    const saved = await saveExample(root,source,"קטע סינתטי לסימון");
+    const add = new TagEdit(readTags(root));
+    const tag = add.editTag("ליקוי לדוגמה");
+    add.link("passages",[saved.id],[{id:tag.id}]);
+    add.link("documents",[saved.doc],[{id:tag.id}]);
+    await writeTags(root,add.data.token,add.changes());
+    const query = (name: string) => run(root,{scope:"passages",passage_tags:[name],document_tags:[name]});
+    assert.equal((await query(tag.name)).records[0].row.quote,"קטע סינתטי לסימון");
+    assert.deepEqual(await snapshot(),before);
+    const rename = new TagEdit(readTags(root));
+    const updated = rename.editTag("נושא מחקר",tag.color,tag.definition,tag.id);
+    await writeTags(root,rename.data.token,rename.changes());
+    assert.equal((await query(updated.name)).count,1);
+    assert.deepEqual(await snapshot(),before);
+    const remove = new TagEdit(readTags(root));
+    remove.deleteTag(tag.id);
+    await writeTags(root,remove.data.token,remove.changes());
+    assert.equal((await list(root,{prefix:updated.name})).count,0);
+    assert.equal(readTags(root).passages.get(saved.id)?.anchor.text,"קטע סינתטי לסימון");
+    assert.deepEqual(await snapshot(),before);
+  }
 });
 
 test("cursor bound to exact filters, current source versions and database revision", async t => {
