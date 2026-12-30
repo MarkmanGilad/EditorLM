@@ -193,7 +193,11 @@ async function run(browser, lab, origin, format) {
     await act(page);
     await waitFor(() => selected.length, 'real drag selection');
     assert.deepEqual([selected[0].start, selected[0].quote], [pos, quote]);
-    assert.equal(selected[0].sourceSha256, snap.canonical.version.sourceSha256);
+    for (const key of ['sourceId','versionId','canonicalRevision','canonicalTextSha256','sourceSha256']) {
+      assert.notEqual(snap.canonical.version[key], undefined);
+      assert.equal(selected[0][key], snap.canonical.version[key]);
+    }
+    assert.equal(selected[0].locationMapSha256, snap.canonical.record.lastProcessed.locationMapSha256);
     const [part] = selected[0].fragments;
     assert.equal(part.start, pos);
     assert.equal(part.end, pos + quote.length);
