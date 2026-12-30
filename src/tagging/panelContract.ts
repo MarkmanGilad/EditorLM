@@ -24,6 +24,7 @@ export interface PanelPassage {
   text: string;
   location: string;
   caveat?: string;
+  canOpenOriginal?: boolean;
   before: string;
   after: string;
   note: string;
@@ -36,6 +37,7 @@ export interface PanelState {
   locale: "he" | "en";
   // Pass this back with actions. An out-of-date selection is never applied silently.
   token: string;
+  scopeId: string; // transient per open window and project root, never a filesystem path
   tags: PanelTag[]; // recent first, otherwise alphabetical
   documents: PanelDocument[];
   passages: PanelPassage[]; // in reading order
