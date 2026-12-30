@@ -101,6 +101,7 @@ import { registerAgentNavigation, selectedProjectAgents, focusSelectedAgent } fr
 import { accountPageHtml } from "./ui/accountPage.js";
 import { attachAccountBilling } from "./ui/accountBilling.js";
 import { attachAccountUsage, isUsageStoragePath, startUsageBackground } from "./usage/usageService.js";
+import { tagStoragePath } from "./tagging/storagePath.js";
 import { SignInFormController } from "./ui/signInForm.js";
 import { closeMicrosoftWelcomeTabs, isMicrosoftWelcomeTab, suppressMicrosoftWelcome } from "./ui/microsoftWelcome.js";
 import { installationProfileSetting, isEditorLmOwnedProfile, chatSettingOwnerKey, initializeEditorLmChatSetting, reconcileChatSettingOwner, type ChatSettingOwner } from "./ui/copilotDefault.js";
@@ -707,6 +708,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   reconcileOpenedProject();
   context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(reconcileOpenedProject));
   const sourceWatcher = vscode.workspace.createFileSystemWatcher("**/*");
+  // Tagging belongs to the authorized Desktop workspace. Never delay initial agent readiness or
+  // start source processing when this separate, user-owned database changes.
+  if (desktopSessionFile()) {
+    void import("./tagging/registration.js").then(({ registerTagging }) => {
+      if (!sourceReconciliation.disposed) context.subscriptions.push(registerTagging(context, sourceWatcher,
+        async root => (await getInitializationSnapshot(root)).initialized && await projectMigrationReady(root.fsPath)));
+    }).catch(() => { void vscode.commands.executeCommand("setContext", "editorlm.tagsReady", false); });
+  }
+  const localStateOnly = (uri: vscode.Uri) => {
+    const relative = vscode.workspace.asRelativePath(uri, false);
+    return isUsageStoragePath(relative) || migrationStoragePath(relative) || tagStoragePath(relative);
+  };
   let panelRefreshTimer: NodeJS.Timeout | undefined;
   const refreshAfterChange = (uri: vscode.Uri) => {
     const file = vscode.workspace.asRelativePath(uri, false).replaceAll("\\", "/");
@@ -733,7 +746,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     sourceWatcher,
     sourceWatcher.onDidCreate((uri) => {
       scheduleWorkRegister(uri);
-      if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false)) || migrationStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
+      if (localStateOnly(uri)) return;
       sourceFeedback.changed(uri, "create");
       refreshAfterChange(uri);
       scheduleUserSkillSynchronization(uri);
@@ -741,7 +754,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       scheduleSourceReconciliation(uri, "upsert", provider, sourceReconciliation);
     }),
     sourceWatcher.onDidChange((uri) => {
-      if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false)) || migrationStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
+      if (localStateOnly(uri)) return;
       sourceFeedback.changed(uri, "change");
       refreshAfterChange(uri);
       scheduleUserSkillSynchronization(uri);
@@ -750,7 +763,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     sourceWatcher.onDidDelete((uri) => {
       scheduleWorkRegister(uri);
-      if (isUsageStoragePath(vscode.workspace.asRelativePath(uri, false)) || migrationStoragePath(vscode.workspace.asRelativePath(uri, false))) return;
+      if (localStateOnly(uri)) return;
       sourceFeedback.changed(uri, "delete");
       refreshAfterChange(uri);
       scheduleUserSkillSynchronization(uri);

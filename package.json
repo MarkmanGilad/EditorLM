@@ -48,6 +48,9 @@
       "workbench.editorAssociations": {
         "*.md": "vscode.markdown.preview.editor",
         "*.markdown": "vscode.markdown.preview.editor"
+      },
+      "[editorlm-tag-text]": {
+        "editor.wordWrap": "on"
       }
     },
     "customEditors": [
@@ -302,13 +305,13 @@
         "command": "editorlm.project.export",
         "title": "Export Project to File…",
         "icon": "$(export)",
-        "enablement": "editorlm.projectTransfer"
+        "enablement": "editorlm.projectTransfer || editorlm.desktopProjectExport"
       },
       {
         "command": "editorlm.project.exportHe",
         "title": "‫ייצוא פרויקט לקובץ…‬",
         "icon": "$(export)",
-        "enablement": "editorlm.projectTransfer"
+        "enablement": "editorlm.projectTransfer || editorlm.desktopProjectExport"
       },
       {
         "command": "editorlm.project.import",
@@ -421,6 +424,154 @@
       {
         "command": "editorlm.openMediaRangeLink",
         "title": "EditorLM: Open recording link"
+      },
+      {
+        "command": "editorlm.tags.show",
+        "title": "Show Tags",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.open",
+        "title": "Open for Tagging",
+        "category": "EditorLM",
+        "icon": "$(tag)",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.text",
+        "title": "Open Text for Tagging",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.passage",
+        "title": "Tag Passage",
+        "category": "EditorLM",
+        "icon": "$(tag)",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.documents",
+        "title": "Tag Documents…",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.quick",
+        "title": "Apply Last Tag",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.details",
+        "title": "Show Tags at Cursor",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.back",
+        "title": "Return to Passage in Text",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.preview",
+        "title": "Return to Markdown Preview",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.undo",
+        "title": "Undo Tag Edit",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.redo",
+        "title": "Redo Tag Edit",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.toggle",
+        "title": "Show or Hide Highlights",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.showHe",
+        "title": "‫הצג תגיות‬",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.openHe",
+        "title": "‫פתח לתיוג‬",
+        "category": "EditorLM",
+        "icon": "$(tag)",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.textHe",
+        "title": "‫פתח טקסט לתיוג‬",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.passageHe",
+        "title": "‫תייג קטע‬",
+        "category": "EditorLM",
+        "icon": "$(tag)",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.documentsHe",
+        "title": "‫תייג מסמכים…‬",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.quickHe",
+        "title": "‫החל תגית אחרונה‬",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.detailsHe",
+        "title": "‫הצג תגיות במיקום הסמן‬",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.backHe",
+        "title": "‫חזור לקטע בטקסט‬",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.previewHe",
+        "title": "‫חזור לתצוגה המקדימה‬",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.undoHe",
+        "title": "‫בטל שינוי תיוג‬",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.redoHe",
+        "title": "‫בצע שוב שינוי תיוג‬",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.toggleHe",
+        "title": "‫הצג או הסתר הדגשות‬",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
       }
     ],
     "menus": {
@@ -499,6 +650,26 @@
           "submenu": "editorlm.newOfficeHe",
           "when": "isWorkspaceTrusted && explorerResourceIsFolder && resourcePath =~ /[\\\\/]work([\\\\/].*)?$/i && editorlm.interfaceLocale == he",
           "group": "navigation@9"
+        },
+        {
+          "command": "editorlm.tags.open",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && !explorerResourceIsFolder && resourceScheme == file && (resourceExtname =~ /^\\.(md|markdown)$/i || resourcePath =~ /[\\\\/]sources[\\\\/]/i)",
+          "group": "editorlm@6"
+        },
+        {
+          "command": "editorlm.tags.documents",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && resourceScheme == file && (explorerResourceIsFolder || resourceExtname =~ /^\\.(md|markdown)$/i || resourcePath =~ /[\\\\/]sources[\\\\/]/i)",
+          "group": "editorlm@7"
+        },
+        {
+          "command": "editorlm.tags.openHe",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he && !explorerResourceIsFolder && resourceScheme == file && (resourceExtname =~ /^\\.(md|markdown)$/i || resourcePath =~ /[\\\\/]sources[\\\\/]/i)",
+          "group": "editorlm@6"
+        },
+        {
+          "command": "editorlm.tags.documentsHe",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he && resourceScheme == file && (explorerResourceIsFolder || resourceExtname =~ /^\\.(md|markdown)$/i || resourcePath =~ /[\\\\/]sources[\\\\/]/i)",
+          "group": "editorlm@7"
         }
       ],
       "commandPalette": [
@@ -608,11 +779,11 @@
         },
         {
           "command": "editorlm.project.export",
-          "when": "false"
+          "when": "editorlm.desktopProjectExport && editorlm.interfaceLocale != he"
         },
         {
           "command": "editorlm.project.exportHe",
-          "when": "false"
+          "when": "editorlm.desktopProjectExport && editorlm.interfaceLocale == he"
         },
         {
           "command": "editorlm.project.import",
@@ -697,6 +868,102 @@
         {
           "command": "editorlm.openMediaRangeLink",
           "when": "false"
+        },
+        {
+          "command": "editorlm.tags.show",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.tags.open",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.tags.text",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.tags.passage",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.tags.documents",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.tags.quick",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.tags.details",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.tags.back",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.tags.preview",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.tags.undo",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.tags.redo",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.tags.toggle",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.tags.showHe",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.tags.openHe",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.tags.textHe",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.tags.passageHe",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.tags.documentsHe",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.tags.quickHe",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.tags.detailsHe",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.tags.backHe",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.tags.previewHe",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.tags.undoHe",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.tags.redoHe",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.tags.toggleHe",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he"
         }
       ],
       "view/title": [
@@ -886,6 +1153,46 @@
           "command": "editorlm.openInPowerPointHe",
           "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(pptx|ppt|potx)$/i && editorlm.interfaceLocale == he",
           "group": "navigation"
+        },
+        {
+          "command": "editorlm.tags.open",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i && activeCustomEditorId == vscode.markdown.preview.editor",
+          "group": "navigation@3"
+        },
+        {
+          "command": "editorlm.tags.text",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && resourceScheme == file && resourcePath =~ /[\\\\/]sources[\\\\/]/i && !(resourceExtname =~ /^\\.(md|markdown)$/i)",
+          "group": "editorlm@2"
+        },
+        {
+          "command": "editorlm.tags.passage",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (((resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i)) && editorHasSelection) || (resourceScheme == file && resourceExtname =~ /^\\.(pdf|docx)$/i))",
+          "group": "navigation@3"
+        },
+        {
+          "command": "editorlm.tags.preview",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i && activeCustomEditorId != vscode.markdown.preview.editor",
+          "group": "editorlm@2"
+        },
+        {
+          "command": "editorlm.tags.openHe",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he && resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i && activeCustomEditorId == vscode.markdown.preview.editor",
+          "group": "navigation@3"
+        },
+        {
+          "command": "editorlm.tags.textHe",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he && resourceScheme == file && resourcePath =~ /[\\\\/]sources[\\\\/]/i && !(resourceExtname =~ /^\\.(md|markdown)$/i)",
+          "group": "editorlm@2"
+        },
+        {
+          "command": "editorlm.tags.passageHe",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he && (((resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i)) && editorHasSelection) || (resourceScheme == file && resourceExtname =~ /^\\.(pdf|docx)$/i))",
+          "group": "navigation@3"
+        },
+        {
+          "command": "editorlm.tags.previewHe",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he && resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i && activeCustomEditorId != vscode.markdown.preview.editor",
+          "group": "editorlm@2"
         }
       ],
       "editor/context": [
@@ -893,6 +1200,26 @@
           "command": "editorlm.saveTranscriptClip",
           "when": "resourcePath =~ /[\\/]work[\\/]transcripts[\\/].*.md$/i",
           "group": "navigation@9"
+        },
+        {
+          "command": "editorlm.tags.passage",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i)) && editorHasSelection",
+          "group": "navigation@3"
+        },
+        {
+          "command": "editorlm.tags.details",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i))",
+          "group": "editorlm@4"
+        },
+        {
+          "command": "editorlm.tags.passageHe",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he && (resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i)) && editorHasSelection",
+          "group": "navigation@3"
+        },
+        {
+          "command": "editorlm.tags.detailsHe",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he && (resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i))",
+          "group": "editorlm@4"
         }
       ]
     },
@@ -919,6 +1246,13 @@
           "id": "editorlm.projects",
           "name": "Projects",
           "when": "editorlm.cloudProjectFolders && editorlm.projectListVisible"
+        },
+        {
+          "id": "editorlm.tags",
+          "name": "תגיות · Tags",
+          "type": "webview",
+          "visibility": "collapsed",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady"
         }
       ]
     },
@@ -1068,6 +1402,66 @@
           "highContrast": "#F48771",
           "highContrastLight": "#B52025"
         }
+      },
+      {
+        "id": "editorlm.tagColor0",
+        "description": "EditorLM tag picker color 1.",
+        "defaults": {
+          "light": "#e8b439",
+          "dark": "#e8b439",
+          "highContrast": "#e8b439",
+          "highContrastLight": "#e8b439"
+        }
+      },
+      {
+        "id": "editorlm.tagColor1",
+        "description": "EditorLM tag picker color 2.",
+        "defaults": {
+          "light": "#28a395",
+          "dark": "#28a395",
+          "highContrast": "#28a395",
+          "highContrastLight": "#28a395"
+        }
+      },
+      {
+        "id": "editorlm.tagColor2",
+        "description": "EditorLM tag picker color 3.",
+        "defaults": {
+          "light": "#5595e5",
+          "dark": "#5595e5",
+          "highContrast": "#5595e5",
+          "highContrastLight": "#5595e5"
+        }
+      },
+      {
+        "id": "editorlm.tagColor3",
+        "description": "EditorLM tag picker color 4.",
+        "defaults": {
+          "light": "#c97ee0",
+          "dark": "#c97ee0",
+          "highContrast": "#c97ee0",
+          "highContrastLight": "#c97ee0"
+        }
+      },
+      {
+        "id": "editorlm.tagColor4",
+        "description": "EditorLM tag picker color 5.",
+        "defaults": {
+          "light": "#d97887",
+          "dark": "#d97887",
+          "highContrast": "#d97887",
+          "highContrastLight": "#d97887"
+        }
+      },
+      {
+        "id": "editorlm.tagColor5",
+        "description": "EditorLM tag picker color 6.",
+        "defaults": {
+          "light": "#86b547",
+          "dark": "#86b547",
+          "highContrast": "#86b547",
+          "highContrastLight": "#86b547"
+        }
       }
     ],
     "keybindings": [
@@ -1085,6 +1479,18 @@
         "command": "editorlm.project.delete",
         "key": "delete",
         "when": "view == editorlm.projects && listFocus && !inputFocus"
+      },
+      {
+        "command": "editorlm.tags.passage",
+        "key": "ctrl+k ctrl+alt+t",
+        "mac": "cmd+k cmd+alt+t",
+        "when": "isWorkspaceTrusted && editorlm.tagsReady && editorTextFocus && editorHasSelection && (resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i))"
+      },
+      {
+        "command": "editorlm.tags.quick",
+        "key": "ctrl+k ctrl+shift+alt+t",
+        "mac": "cmd+k cmd+shift+alt+t",
+        "when": "isWorkspaceTrusted && editorlm.tagsReady && editorTextFocus && editorHasSelection && (resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i))"
       }
     ],
     "submenus": [
@@ -1095,6 +1501,14 @@
       {
         "id": "editorlm.newOfficeHe",
         "label": "‫מסמך Office חדש‬"
+      }
+    ],
+    "languages": [
+      {
+        "id": "editorlm-tag-text",
+        "aliases": [
+          "EditorLM Text"
+        ]
       }
     ]
   },
