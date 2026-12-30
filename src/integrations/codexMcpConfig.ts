@@ -60,6 +60,8 @@ export const editorLmMcpTools = [
   "semantic_search_sources",
   "editorlm_open_project_file",
   "editorlm_get_source_processing_status",
+  "editorlm_list_tags",
+  "editorlm_find_tagged",
   "editorlm_read_source_text",
   "editorlm_get_source_line_metadata",
   "editorlm_check_references",

@@ -43,7 +43,7 @@ function localCitationProject(root: string) {
   return process.env.EDITORLM_DESKTOP_RUNTIME ? ensureProjectIdentity(root).id : undefined;
 }
 
-function linkFor(projectId: string | undefined, source: string, version: SourceVersion, entry: MappingEntry, line: number, slideCount?: number): string {
+export function mappedSourceLink(projectId: string | undefined, source: string, version: SourceVersion, entry: MappingEntry, line: number, slideCount?: number): string {
   if (slideCount && /\.pptx$/i.test(source) && entry.unitKind === "slide" && entry.unitIndex <= slideCount) {
     return buildSlideLink({ sourceId: version.sourceId!, versionId: version.versionId!, canonicalRevision: version.canonicalRevision!,
       slide: entry.unitIndex, line }, projectId);
@@ -78,7 +78,7 @@ function mappingLocation(projectId: string | undefined, source: string, version:
   const location = {
     requestedRanges, sourceLocation: entry.sourceLocation,
     ...(warnings.length ? { readingOrderWarnings: compactReadingWarnings(warnings) } : {}),
-    link: linkFor(projectId, source, version, entry, requestedRanges[0]!.start, slideCount),
+    link: mappedSourceLink(projectId, source, version, entry, requestedRanges[0]!.start, slideCount),
   };
   if (detail === "links") return location;
   return {

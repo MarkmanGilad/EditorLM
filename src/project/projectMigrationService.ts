@@ -35,6 +35,9 @@ export async function upgradeExistingProject(root: string, options: MigrationOpt
   setMigrationRunning(root, true);
   try {
     await fs.mkdir(directory, { recursive: true });
+    // Tags remain user data in place. The active upgrade marker now prevents new writes in other windows.
+    const { settleTagsBeforeUpgrade } = await import("../tagging/store.js");
+    await settleTagsBeforeUpgrade(root);
     const indexSnapshot = path.join(directory, "sqlite-backup/index.sqlite");
     const indexExists = await fs.stat(path.join(root, ".editorlm/index.sqlite")).then(() => true, error => { if (error.code === "ENOENT") return false; throw error; });
     if (indexExists) await snapshotSqlite(root, indexSnapshot);

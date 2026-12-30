@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as path from "node:path";
+import * as fs from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { responseFitsBudget } from "../src/shared/responseBudget.js";
+import { readTagQuery } from "../src/tagging/query.js";
+import { readTags, tagDatabase, tagToken, writeTags } from "../src/tagging/store.js";
+import { TagEdit } from "../src/tagging/model.js";
+import { sandbox, publishTestMap, saveExample } from "./taggingFixture.js";
+
+const run = (root: string, args: unknown): Promise<any> => readTagQuery(root, "find_tagged", args);
+const list = (root: string, args: unknown = {}): Promise<any> => readTagQuery(root, "list_tags", args);
+const byTag = { scope: "passages", document_tags: ["שנת הלימודים הראשונה"], passage_tags: ["תמיכה מקצועית"] };
+
+test("empty read-only calls create nothing and reject unknown fields, raw paths and an implied current selection", async t => {
+  const root = await sandbox(t);
+  assert.equal((await list(root)).count, 0);
+  assert.deepEqual(await fs.readdir(path.join(root, ".editorlm")), []);
+  for (const args of [{}, { scope: "passages" }, { ...byTag, sql: "not allowed" }, { ...byTag, path: "/private" },
+    { ...byTag, include_notes: "yes" }, { ...byTag, scope: "documents" }, { ...byTag, limit: 123 },
+    { ...byTag, contains: "" }, { ...byTag, all_tagged: true }, { scope: "passages", document_ids: [randomUUID()] }]) {
+    await assert.rejects(run(root, args));
+  }
+});
+
+test("agent result separates document and passage tags, sources and drafts, additions and private notes", async t => {
+  const root = await sandbox(t), source = "sources/לימודים.pdf", work = "work/פרק.md";
+  const raw = "הקדמה מטעם המקור\nתמיכה\nמקצועית\nפרשנות פרטית";
+  await publishTestMap(root, source, raw, [
+    { kind: "pdf-page", sourceLocation: "page[2]", parsedTextLineStart: 1, parsedTextLineEnd: 3 },
+    { kind: "pdf-appearance-review", textOrigin: "visual_description", sourceLocation: "page[2]", parsedTextLineStart: 4, parsedTextLineEnd: 4 },
+  ]);
+  const a = await saveExample(root, source, "תמיכה\nמקצועית");
+  await saveExample(root, source, "פרשנות פרטית");
+  await fs.writeFile(path.join(root, work), "טיוטה מסומנת");
+  await saveExample(root, work, "טיוטה מסומנת");
+  const before = await fs.readFile(path.join(root, tagDatabase));
+  const inventory = await list(root, { prefix: "תְּמ" });
+  assert.equal(inventory.count, 1);
+  assert.deepEqual(inventory.records[0], { id: a.theme, name: "תמיכה מקצועית", definition: "", color: "#e8b439", documents: 0,
+    passages: 2, additions: 1, containingDocuments: 2, pending: 0, uncertain: 0 });
+  const result = await run(root, byTag);
+  assert.equal(result.count, 2);
+  assert.equal(result.containingDocuments, 2);
+  assert.equal(result.agentAdditions, 0);
+  assert.doesNotMatch(JSON.stringify(result), /פרשנות פרטית|הקדמה מטעם|הערה פנימית|userNote|unitHash|relativeStart/);
+  const matches = result.records.map((r: any) => r.row);
+  assert.equal(matches.find((p: any) => p.id === a.id).quote, "תמיכה\nמקצועית");
+  assert.match(matches.find((p: any) => p.id === a.id).locations[0].link, /page=2/);
+  assert.equal(matches.find((p: any) => p.path === work).quote, undefined);
+  assert.equal(matches.find((p: any) => p.path === work).role, "working");
+  const full = await run(root, { ...byTag, include_notes: true, include_agent_additions: true });
+  assert.equal(full.count, 2);
+  assert.equal(full.agentAdditions, 1);
+  const extra = full.records.find((r: any) => r.group === "agent_additions").row;
+  assert.equal(extra.quote, undefined);
+  assert.equal(extra.text, "פרשנות פרטית");
+  assert.equal(extra.userNote, "הערה פנימית");
+  assert.equal((await run(root, { ...byTag, contains: "תמיכה מקצועית" })).count, 1);
+  assert.equal((await run(root, { ...byTag, contains: "מקצועית פרשנות", include_agent_additions: true })).count, 0);
+  assert.equal((await run(root, { ...byTag, contains: "הקדמה" })).documentsWithoutMatches, 2);
+  assert.equal((await run(root, { scope: "documents", document_tags: [a.group] })).count, 2);
+  assert.equal((await run(root, { scope: "documents", document_tags: [a.theme] })).count, 0);
+  assert.equal((await run(root, { scope: "passages", passage_tags: [a.theme, a.group], passage_match: "all" })).count, 0);
+  assert.deepEqual(await fs.readFile(path.join(root, tagDatabase)), before);
+  await fs.writeFile(path.join(root, work), "עודכן");
+  const refreshed = await run(root, byTag);
+  assert.equal(refreshed.count, 1);
+  assert.equal(refreshed.pendingReview, 1);
+  assert.equal(refreshed.excludedDocuments, 1);
+  assert.deepEqual(await fs.readFile(path.join(root, tagDatabase)), before);
+});
+
+test("cursor bound to exact filters, current source versions and database revision", async t => {
+  const root = await sandbox(t);
+  for (const file of ["work/א.md", "work/ב.md"]) {
+    await fs.writeFile(path.join(root, file), file);
+    await saveExample(root, file, file);
+  }
+  const q = { ...byTag, limit: 1 };
+  const first = await run(root, q);
+  assert.ok(first.nextCursor);
+  const second = await run(root, { ...q, cursor: first.nextCursor });
+  assert.equal(second.nextCursor, null);
+  assert.notEqual(first.records[0].row.path, second.records[0].row.path);
+  await assert.rejects(run(root, { ...q, include_notes: true, cursor: first.nextCursor }), { code: "tag_selection_changed" });
+  const op = new TagEdit(readTags(root));
+  op.editTag("טרי");
+  await writeTags(root, tagToken(root), op.changes());
+  await assert.rejects(run(root, { ...q, cursor: first.nextCursor }), { code: "tag_selection_changed" });
+  const newer = await run(root, q);
+  await fs.writeFile(path.join(root, "work/א.md"), "חדש");
+  await assert.rejects(run(root, { ...q, cursor: newer.nextCursor }), { code: "tag_selection_changed" });
+  await fs.writeFile(path.join(root, tagDatabase), "broken fixture");
+  await assert.rejects(list(root), { code: "tagging_recovery_required" });
+});
+
+test("a long saved passage is paged losslessly with explicit fragment boundaries, never silently truncated", async t => {
+  const root = await sandbox(t), file = "work/large.md";
+  const text = "עברית ✦ טקסט 😀 מאומת ".repeat(1300);
+  await fs.writeFile(path.join(root, file), text);
+  await saveExample(root, file, text);
+  let cursor: string | undefined, data = "", count = 0;
+  do {
+    const response = await run(root, { ...byTag, ...(cursor ? { cursor } : {}) });
+    assert.ok(responseFitsBudget(response));
+    assert.equal(response.recordFragment.start, data.length);
+    data += response.recordFragment.json;
+    cursor = response.nextCursor;
+    assert.ok(++count < 30);
+  } while (cursor);
+  assert.equal(JSON.parse(data).row.text, text);
+});

@@ -1,3 +1,4 @@
+import { tagLock, tagStoragePath } from "../tagging/storagePath.js";
 import { atomicReplace } from "../shared/atomicReplace.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -34,6 +35,7 @@ export async function migrationSnapshot(root: string): Promise<Record<string, st
     for (const entry of await fs.readdir(relative ? migrationPath(root, relative) : root, { withFileTypes: true })) {
       const key = relative ? `${relative}/${entry.name}` : entry.name;
       if (key === migrationDirectory || key === ".git" || key === "node_modules") continue;
+      if (key === tagLock || key.startsWith(tagLock + ".")) continue;
       if (entry.isSymbolicLink()) throw new Error(`Migration does not follow symbolic links: ${key}`);
       if (entry.isDirectory()) await visit(key);
       else if (entry.isFile()) result[key] = await fileSha256(migrationPath(root, key));
@@ -43,6 +45,7 @@ export async function migrationSnapshot(root: string): Promise<Record<string, st
   await visit(""); return result;
 }
 export function shellFile(file: string): boolean {
+  if (tagStoragePath(file)) return false;
   if (/^\.editorlm\/(?:usage\.sqlite(?:-wal|-shm|-journal)?|query-usage\.jsonl|project-identity\.json)$/.test(file)) return false;
   return ["AGENTS.md", "CLAUDE.md", ".gitignore"].includes(file)
     || [".agents/", ".claude/", ".github/", ".vscode/", ".editorlm/state/", ".editorlm/tools/", ".editorlm/skills/"].some(prefix => file.startsWith(prefix))

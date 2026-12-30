@@ -63,6 +63,37 @@ for (const schema of [1, 2]) test(`schema ${schema} upgrade retains source and o
     assert.equal((await inspectProjectMigration(root)).state, "current");
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
+test("the approved project upgrade preserves tags in-place and blocks competing edits and retention", async () => {
+  const root = await fixture();
+  try {
+    const tags = await import("../src/tagging/store.js");
+    const { TagEdit } = await import("../src/tagging/model.js");
+    const { shellFile } = await import("../src/project/projectMigrationTransaction.js");
+    for (const file of [tags.tagDatabase, tags.tagDatabase + "-journal", tags.tagDatabase + "-wal", tags.tagDatabase + "-shm",
+      tags.tagBackups + "/fixture.sqlite", ".editorlm/.new-tags-copy", ".editorlm/.tagging-write.lock"]) assert.equal(shellFile(file), false);
+    const edit = new TagEdit(tags.readTags(root));
+    edit.editTag("מידע שמור");
+    const token = await tags.writeTags(root, "", edit.changes());
+    await tags.backupTags(root, token);
+    const before = await fs.readFile(path.join(root, tags.tagDatabase));
+    const copies = tags.availableBackups(root);
+    const result = await upgradeExistingProject(root, { prepareShell: async stage => {
+      await assert.rejects(fs.stat(path.join(stage, tags.tagDatabase)), { code: "ENOENT" });
+      await assert.rejects(tags.writeTags(root, token, "undo"), { code: "busy" });
+      await assert.rejects(tags.maintainTags(root), { code: "busy" });
+      await assert.rejects(tags.backupTags(root, token), { code: "busy" });
+      await shell(stage);
+    } });
+    assert.equal(result.state, "completed");
+    assert.ok(result.baseline[tags.tagDatabase]);
+    assert.ok(!result.changes.some(change => change.path.includes("tagging")));
+    assert.deepEqual(await fs.readFile(path.join(root, tags.tagDatabase)), before);
+    assert.deepEqual(tags.availableBackups(root), copies);
+    await tags.writeTags(root, token, "undo");
+    assert.equal(tags.readTags(root).tags.size, 0);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
 test("crash after deletion restores exact bytes and retains later user conflicts", async () => {
   const root = await fixture();
   try {
