@@ -4,7 +4,8 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type { PanelState } from "../src/tagging/panelContract.js";
-import { readTags, tagDatabase } from "../src/tagging/store.js";
+import { TagEdit } from "../src/tagging/model.js";
+import { readTags, tagDatabase, writeTags } from "../src/tagging/store.js";
 import { sandbox, saveExample } from "./taggingFixture.js";
 
 // The provider, editor decorations, watcher handling, file reads and SQLite store are real.
@@ -104,5 +105,40 @@ test("a project marker next to an already open tagged file clears highlights and
     assert.equal(states.at(-1)?.passages[0]?.note, "הערה פנימית");
     assert.deepEqual(readTags(root).passages.get(item.id)?.anchor.text, "hidden");
     assert.deepEqual(await fs.readFile(db), before);
+
+    await t.test("a delayed local database event cannot swallow the changed viewer in a burst", async () => {
+      const edit = new TagEdit(host.rows.read());
+      edit.editTag("הערה חדשה");
+      const saved = await writeTags(root, edit.data.token, edit.changes());
+      host.rows.saved(edit.data, saved);
+      assert.ok(host.rows.currentLocalWrite());
+      const views: Array<string | undefined> = [];
+      host["viewers"].refresh = target => { views.push(target?.fsPath); };
+      const target = uri(path.join(root, "sources", "מצגת # 1.pdf"));
+      const local = uri(db);
+      host.invalidate(target as any);
+      host.invalidate(target as any);
+      host.invalidate(local as any);
+      await until(() => views.length > 0);
+      assert.deepEqual(views, [target.fsPath]);
+
+      // A second window's write invalidates all readers. A repeated notification
+      // for our own write must never request a second drawing of the same page.
+      host.invalidate(local as any);
+      await delay(520);
+      assert.deepEqual(views, [target.fsPath]);
+      const peer = new TagEdit(readTags(root));
+      peer.editTag("מעבר לחלון נוסף");
+      await writeTags(root, saved, peer.changes());
+      host.invalidate(local as any);
+      host.invalidate(target as any);
+      await until(() => views.length > 1);
+      assert.deepEqual(views, [target.fsPath, undefined]);
+      host.invalidate(target as any);
+      host.invalidate(uri(path.join(root, "sources", "דוגמה.docx")) as any);
+      host.invalidate(target as any);
+      await until(() => views.length > 2);
+      assert.deepEqual(views, [target.fsPath, undefined, undefined]);
+    });
   } finally { host.dispose(); }
 });

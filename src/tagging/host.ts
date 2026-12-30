@@ -32,7 +32,7 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
   private uiTimer?: NodeJS.Timeout;
   private maintenance?: NodeJS.Timeout;
   private maintenanceAt = 0;
-  private changed = new Set<string>();
+  private changed?: { file: string; uri: vscode.Uri };
   private global = false;
   private databaseEvent = false;
 
@@ -132,8 +132,11 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
       return;
     }
     if (pathKey(file) === pathKey(tagDatabase)) this.databaseEvent = true;
-    else if (!file || /^\.editorlm\//i.test(file)) this.global = true;
-    else this.changed.add(file);
+    else if (!uri || !file || /^\.editorlm\//i.test(file) ||
+      (this.changed && pathKey(this.changed.file) !== pathKey(file))) this.global = true;
+    // A local SQLite event can be the last notification in the burst. Keep the
+    // actual document URI, including its original filesystem spelling.
+    else if (!this.global) this.changed = { file, uri };
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       if (this.disposed || !this.available()) return;
@@ -141,12 +144,12 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
         this.databaseEvent = false;
         if (!this.rows.currentLocalWrite()) this.global = true;
       }
-      if (!this.global && !this.changed.size) return;
-      const single = !this.global && this.changed.size === 1 ? [...this.changed][0] : undefined;
+      if (!this.global && !this.changed) return;
+      const single = this.global ? undefined : this.changed;
       this.global = false;
-      this.changed.clear();
-      this.editor.refresh(single, true);
-      this.viewers.refresh(single && uri ? uri : undefined);
+      this.changed = undefined;
+      this.editor.refresh(single?.file, true);
+      this.viewers.refresh(single?.uri);
       this.view.refresh();
     }, 450);
   }
