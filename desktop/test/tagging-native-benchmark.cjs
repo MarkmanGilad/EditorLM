@@ -158,6 +158,57 @@ const bench = {
     fs.writeFileSync(p.join(report,'response.json'),JSON.stringify({stats,samples},null,2));
     console.log('Verified native picks and Explorer results (ms)',JSON.stringify(stats));
     assert.equal(stats.visible,count,'Every saved tag should remain in the visible part of the panel');
+    // Keep a real native picker open across a fixture identity replacement.
+    // Leave the original SQLite file intact: the temporary owner must never
+    // be given the previous owner's tags, even though the path did not move.
+    const marker = p.join(test.root,'.editorlm','project-identity.json');
+    const original = fs.readFileSync(marker,'utf8');
+    const dbPath = p.join(test.root,'.editorlm','tagging.sqlite');
+    const initialDigest = digest(dbPath);
+    await chord(page,'F11');
+    await until('uncommitted selection',() => fs.readFileSync(p.join(report,'tabs.jsonl'),'utf8').includes(JSON.stringify({selected:count+1})));
+    await chord(page,'k');
+    await chord(page,'t',true);
+    await page.waitForSelector(input,{visible:true,timeout:8000});
+    await page.keyboard.sendCharacter(tag);
+    await page.waitForFunction(name => [...document.querySelectorAll('.quick-input-widget .monaco-list-row')]
+      .some(row => row.getClientRects().length && row.textContent.includes(name)),{timeout:7000},tag);
+    const screen = async () => {
+      const rows = [];
+      for (const f of page.frames()) {
+        if (f === page.mainFrame() || f.parentFrame() === page.mainFrame()) continue;
+        const state = await f.evaluate(() => {
+          const main = document.getElementById('panel');
+          if (!main) return;
+          return {ready:main.getAttribute('aria-busy') === 'false', rows:main.querySelectorAll('article.passage').length,
+            count:main.querySelector('[data-key="tab:passages"]')?.textContent || '',labels:main.querySelectorAll('.option').length,
+            text:main.textContent.includes('שורת מחקר') || main.textContent.includes('תגית 499')};
+        }).catch(() => undefined);
+        if (state) rows.push(state);
+      }
+      return rows;
+    };
+    assert.ok((await screen()).some(s => s.rows && s.text && s.count.includes('10000')));
+    try {
+      fs.writeFileSync(marker,JSON.stringify({...JSON.parse(original),id:require('node:crypto').randomUUID()})+'\n');
+      await page.waitForSelector(input,{hidden:true,timeout:8000});
+      await until('cleared previous Explorer contents',async () =>
+        (await screen()).every(s => !s.rows && !s.labels && !s.text),7000);
+      await page.screenshot({path:p.join(report,'changed-owner.png')});
+      assert.equal(digest(dbPath),initialDigest);
+      const exposed = (await screen()).some(s => s.rows || s.labels || s.text);
+      assert.equal(exposed,false);
+    } finally {
+      fs.writeFileSync(marker,original);
+    }
+    await chord(page,'F8');
+    await until('authorized restored project',async () =>
+      (await screen()).some(s => s.ready && s.rows && s.count.includes('10000')),12500);
+    assert.equal(digest(dbPath),initialDigest);
+    assert.equal(digest(test.doc),test.hash);
+    assert.equal(readTags(test.root).token,db.token);
+    await page.screenshot({path:p.join(report,'restored-owner.png')});
+    console.log('PASS identity replacement closed the picker and cleared Explorer. Restoring the owner brought back the verified rows.');
   },
 };
 

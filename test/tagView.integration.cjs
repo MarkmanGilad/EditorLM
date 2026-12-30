@@ -23,6 +23,11 @@ function workbench(root, page) {
     ThemeIcon:class {}, TabInputText:class {}, TabInputCustom:class {},
     Disposable:class { constructor(dispose) { this.dispose = dispose; } },
     EventEmitter:class { event = noop; dispose() {} },
+    CancellationTokenSource:class {
+      token = { isCancellationRequested: false, onCancellationRequested: noop };
+      cancel() { this.token.isCancellationRequested = true; }
+      dispose() {}
+    },
     workspace:{
       isTrusted:true, workspaceFolders:[{uri:uri("")}], textDocuments:[],
       registerTextDocumentContentProvider:noop, onDidChangeTextDocument:noop, onDidSaveTextDocument:noop,
