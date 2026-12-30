@@ -1,5 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { anchorFor } from "./anchors.js";
+import { checkViewerSelection } from "./checkViewerSelection.js";
+import type { ViewerFragment } from "./viewerContract.js";
 import { added } from "./content.js";
 import { selectOpened, TagFiles, type OpenedText } from "./files.js";
 import { documentFor, sameTarget, sha, TagEdit, TagError, type Anchor, type DocumentIdentity,
@@ -9,7 +11,7 @@ import { readTags, writeTags } from "./store.js";
 
 export type Selection =
   | { type: "text"; source: string; start: number; end: number; normalizedHash: string }
-  | { type: "viewer"; source: string; start: number; end: number; sourceSha256: string; canonicalTextSha256: string; quote: string };
+  | { type: "viewer"; source: string; start: number; end: number; sourceSha256: string; canonicalTextSha256: string; quote: string; fragments?: ViewerFragment[] };
 
 export interface Capture {
   selection: Selection;
@@ -29,7 +31,9 @@ function extract(opened: OpenedText, selection: Selection) {
   if (!opened.doc.canonical || content.version.sourceSha256 !== selection.sourceSha256 ||
     content.version.canonicalTextSha256 !== selection.canonicalTextSha256 ||
     content.positions.raw.slice(selection.start, selection.end) !== selection.quote) throw new TagError("changed");
-  return anchorFor(content, content.positions.normalizedOffset(selection.start), content.positions.normalizedOffset(selection.end));
+  const anchor = anchorFor(content, content.positions.normalizedOffset(selection.start), content.positions.normalizedOffset(selection.end));
+  checkViewerSelection(opened.doc, anchor, selection.fragments);
+  return anchor;
 }
 
 export async function capture(root: string, selection: Selection): Promise<Capture> {
