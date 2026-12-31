@@ -103,14 +103,118 @@ test('reserve once across windows; block an uncertain save with no visible match
   }
 });
 
+// Report only the public failure code, never a row, path or account.
+function transferOutcome(result) {
+  if(result.status==='fulfilled') return result.value.stopped ? result.value.problem : 'completed';
+  return /^batch_[a-z_]+$/.test(result.reason?.message) ? result.reason.message : 'unexpected_failure';
+}
+
 test('simultaneous attempts by two sessions can reserve at most one copy of each event',async t=>{
   const s=school(),dir=temp(t),a=await session(s,dir),b=await session(s,dir);
   await a.open();await b.open();
   const [p,q]=await Promise.all([a.plan(),b.plan()]);
   const results=await Promise.allSettled([a.apply(p),b.apply(q)]);
-  assert.equal(results.filter(r=>r.status==='fulfilled' && !r.value.stopped).length,1);
+  assert.equal(results.filter(r=>r.status==='fulfilled' && !r.value.stopped).length,1,results.map(transferOutcome).join(', '));
   assert.equal(s.book.events.length,3);
   assert.equal(s.history.length,14);
+});
+
+test('a temporarily busy receipt is replaced without a second save or extra approval',async t=>{
+  const s=school(),dir=temp(t),a=await session(s,dir);
+  await a.open();
+  const old=fs.promises.rename;
+  const locks=process.platform==='win32' ? ['EPERM','EACCES','EBUSY'] : ['EBUSY','EBUSY','EBUSY'];
+  let saved=0;
+  const stub=t.mock.method(fs.promises,'rename',async function(file,dest){
+    if(!file.startsWith(dir+path.sep) || !file.endsWith('.tmp')) return old.call(this,file,dest);
+    if(locks.length) throw Object.assign(Error('brief lock'),{code:locks.shift()});
+    await old.call(this,file,dest);
+    saved++;
+  });
+  try {
+    const result=await a.apply(await a.plan());
+    assert.equal(result.stopped,false);
+    assert.equal(locks.length,0);
+    assert.equal(saved,6);
+    assert.equal(s.history.length,14);
+    assert.equal(s.book.events.length,3);
+    assert.equal((await a.plan()).ticket,undefined);
+  } finally {
+    stub.mock.restore();
+    await a.close();
+  }
+});
+
+test('a modified receipt is never replaced after a sharing violation',async t=>{
+  const s=school(),dir=temp(t),a=await session(s,dir);
+  await a.open();
+  const old=fs.promises.rename;
+  let calls=0,other,saved;
+  const stub=t.mock.method(fs.promises,'rename',async function(file,dest){
+    if(file.startsWith(dir+path.sep) && file.endsWith('.tmp') && ++calls===1) {
+      other=dest;
+      saved=await fs.promises.readFile(dest,'utf8')+'\n';
+      await fs.promises.writeFile(dest,saved);
+      throw Object.assign(Error('changed during lock'),{code:'EBUSY'});
+    }
+    return old.call(this,file,dest);
+  });
+  try {
+    const result=await a.apply(await a.plan());
+    assert.equal(result.stopped,true);
+    assert.equal(result.problem,'batch_store');
+    assert.equal(calls,1);
+    assert.equal(await fs.promises.readFile(other,'utf8'),saved);
+    assert.equal(s.history.length,1);
+  } finally {
+    stub.mock.restore();
+    await a.close();
+  }
+});
+
+test('a receipt write failure stops concurrent transfers and a fresh preview only fills missing changes',async t=>{
+  // Before reservation, after creating an event, after saving a set of
+  // grades, and after the very last save. No writes go to a real service.
+  for(const [operation,n,code] of [
+    ['writeFile',1,'EACCES'],['link',1,'ENOSPC'],['rename',1,'EBUSY'],
+    ['rename',2,'ENOSPC'],['rename',6,'ENOSPC']
+  ]) {
+    const s=school(),dir=temp(t),a=await session(s,dir),b=await session(s,dir);
+    await a.open();await b.open();
+    const [p,q]=await Promise.all([a.plan(),b.plan()]);
+    let count=0;
+    const original=fs.promises[operation];
+    const stub=t.mock.method(fs.promises,operation,async function(file,...args){
+      if(typeof file==='string' && file.startsWith(dir+path.sep) && file.endsWith('.tmp') && ++count>=n)
+        throw Object.assign(Error('receipt failed'),{code});
+      return original.call(this,file,...args);
+    });
+    try {
+      const attempts=await Promise.allSettled([a.apply(p),b.apply(q)]);
+      assert.deepEqual(attempts.map(transferOutcome).sort(),['batch_busy','batch_store']);
+      if(code==='EBUSY') assert.ok(count>n && count<=n+8);
+      else assert.equal(count,n);
+    } finally {
+      stub.mock.restore();
+      await a.close();await b.close();
+    }
+    const fresh=await session(s,dir);
+    try {
+      await fresh.open();
+      const next=await fresh.plan();
+      if(next.ticket) assert.equal((await fresh.apply(next)).stopped,false);
+      assert.equal(s.book.events.length,3);
+      assert.equal(s.history.length,14);
+      assert.deepEqual(s.book.students.map(row=>row.grades),[[50,80,90],[80,90,100],[null,0,50],[90,100,70]]);
+      assert.equal((await fresh.plan()).ticket,undefined);
+      s.grades[1][0]=82;
+      const delta=await fresh.plan();
+      assert.equal(delta.creates,0);
+      assert.equal(delta.count,1);
+      assert.equal((await fresh.apply(delta)).updated,1);
+      assert.deepEqual(s.history.slice(14),[{mode:'grade',title:'לולאות',row:0,grade:82}]);
+    } finally { await fresh.close(); }
+  }
 });
 
 test('preview is one-use, exact, local and bound to the source, destination and teacher selection',async t=>{
@@ -319,7 +423,7 @@ test('parallel sessions cannot apply the same change to an existing event twice'
   s.grades[0][0]=8;
   const [p,q]=await Promise.all([a.plan(),b.plan()]);
   const results=await Promise.allSettled([a.apply(p),b.apply(q)]);
-  assert.equal(results.filter(r=>r.status==='fulfilled' && !r.value.stopped).length,1);
+  assert.equal(results.filter(r=>r.status==='fulfilled' && !r.value.stopped).length,1,results.map(transferOutcome).join(', '));
   assert.equal(s.history.length,15);
   assert.equal((await b.plan()).ticket,undefined);
 });

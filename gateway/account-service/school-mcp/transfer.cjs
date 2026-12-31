@@ -91,6 +91,7 @@ function gradeEditor(origin, plan, root = document) {
 // Google identifiers, credentials, submissions or an instruction from the agent.
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
+const {setTimeout:delay} = require('node:timers/promises');
 const path = require('node:path');
 const os = require('node:os');
 const hash = (...parts) => crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex');
@@ -176,17 +177,55 @@ function assessmentStore(directory,context) {
       if (published) await fs.unlink(path.join(root,own)).catch(()=>{});
     }
   }
+  async function identity(name) {
+    const st=await fs.lstat(name,{bigint:true});
+    if (!st.isFile()) throw Error('batch_store');
+    return [st.dev,st.ino,st.size,st.mtimeNs,st.ctimeNs,st.nlink];
+  }
+  // Some Windows readers briefly deny replacing an existing receipt. Keep
+  // the scope lock and retry only the atomic rename, never a browser action.
+  async function replaceReceipt(tmp,dest,source) {
+    const target=await identity(dest);
+    const delays=[50,120,230,400,800,1600];
+    for (let i=0;;i++) {
+      try { return await fs.rename(tmp,dest); }
+      catch (error) {
+        const busy=error.code==='EBUSY' ||
+          (process.platform==='win32' && ['EPERM','EACCES'].includes(error.code));
+        if (!busy || i>=delays.length) throw error;
+        await delay(delays[i]);
+        await check(false);
+        if (!same(source,await identity(tmp)) || !same(target,await identity(dest)))
+          throw Error('batch_store');
+      }
+    }
+  }
   async function write(key,record,first) {
     await check(true);
     const dest=file(key);
     const tmp=path.join(root,crypto.randomUUID()+'.tmp');
+    let source,cleanup=true,written=false;
     try {
       await fs.writeFile(tmp,JSON.stringify(record),{flag:'wx',mode:0o600,flush:true});
+      written=true;
       // link never replaces an existing reservation from another teacher window.
       if (first) await fs.link(tmp,dest);
-      else await fs.rename(tmp,dest);
-    } catch (err) { throw Error(err.code==='EEXIST'?'batch_stale':'batch_store'); }
-    finally { await fs.unlink(tmp).catch(()=>{}); }
+      else {
+        source=await identity(tmp);
+        await replaceReceipt(tmp,dest,source);
+        cleanup=false;
+      }
+    } catch (err) {
+      if (err.code==='EEXIST' && !written) cleanup=false;
+      throw Error(err.code==='EEXIST'?'batch_stale':'batch_store');
+    } finally {
+      if (cleanup) {
+        try {
+          await check(false);
+          if (!source || same(source,await identity(tmp))) await fs.unlink(tmp);
+        } catch { /* Leave unverifiable files alone. */ }
+      }
+    }
   }
   return {records,write,exclusive,async release(key,reservation){
     if (same(await read(key),reservation)) await fs.unlink(file(key));
