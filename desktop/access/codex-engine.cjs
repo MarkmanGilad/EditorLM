@@ -32,14 +32,44 @@ function isolatedEnvironment(root, windows) {
     HOME:root, USERPROFILE:root, APPDATA:root, LOCALAPPDATA:root, CODEX_HOME:root, TEMP:root, TMP:root};
 }
 
-if (require.main === module) {
-  (async () => {
-    if (process.platform !== 'win32' || process.argv.length !== 6) throw Error('agent_registration');
-    const engine = await verifiedEngine(...process.argv.slice(2));
-    const version = execFileSync(engine, ['--version'], {encoding:'utf8', windowsHide:true,
-      timeout:10000, maxBuffer:16384, stdio:['ignore','pipe','ignore'],
-      env:isolatedEnvironment(process.cwd(),process.env.SystemRoot)});
-    if (!/^codex-cli \d+\.\d+\.\d+\b/.test(version)) throw Error('agent_registration');
-  })().catch(() => { process.exitCode=1; });
+// The outer worker has a 75 s deadline. Leave time for process startup and
+// cleanup. A cold Windows version check can take more than ten seconds.
+const ENGINE_TIMEOUT_EXIT = 72;
+function stopped(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); }
+  catch (error) { return error.code === 'ESRCH'; }
+  return false;
 }
-module.exports = {verifiedEngine, isolatedEnvironment};
+
+async function probeEngine(args, {launch = execFileSync, now = () => performance.now(), exited = stopped} = {}) {
+  const deadline = now() + 60000;
+  for (let attempt = 0; ; attempt++) {
+    // Revalidate both the path and the bytes after a timeout.
+    const engine = await verifiedEngine(...args);
+    const timeout = Math.min(30000, Math.floor(deadline - now()));
+    if (timeout < 1000) throw Error('agent_engine_timeout');
+    let version;
+    try {
+      version = launch(engine, ['--version'], {encoding:'utf8', windowsHide:true,
+        timeout, maxBuffer:16384, stdio:['ignore','pipe','ignore'],
+        env:isolatedEnvironment(process.cwd(),process.env.SystemRoot || 'C:\\Windows')});
+    } catch (error) {
+      if (error.code !== 'ETIMEDOUT') throw Error('agent_registration');
+      // A kill request alone does not prove that the previous process ended.
+      if (attempt || !exited(error.pid)) throw Error('agent_engine_timeout');
+      continue;
+    }
+    if (!/^codex-cli \d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?\r?\n?$/.test(version))
+      throw Error('agent_registration');
+    return;
+  }
+}
+
+if (require.main === module) {
+  if (process.platform !== 'win32' || process.argv.length !== 6) process.exitCode=1;
+  else probeEngine(process.argv.slice(2)).catch(error => {
+    process.exitCode = error.message === 'agent_engine_timeout' ? ENGINE_TIMEOUT_EXIT : 1;
+  });
+}
+module.exports = {verifiedEngine, isolatedEnvironment, probeEngine, ENGINE_TIMEOUT_EXIT};

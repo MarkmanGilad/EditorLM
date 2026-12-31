@@ -195,6 +195,7 @@ async function unlock() {
     events.push({code, time: Math.floor(Date.now() / 1000)});
     if (events.length > 12) events.shift();
   }
+  const recordAgentFailure = reason => record(diagnostics.agentFailureCode(reason));
   record('startup');
   const showDiagnostics = diagnostics.diagnosticAction({
     dialog,
@@ -719,7 +720,7 @@ async function unlock() {
               // New windows and extension hosts must inherit the confirmed
               // choice even if the main process stays alive.
               process.env.EDITORLM_DESKTOP_SELECTED_AGENTS = session.agentSelection;
-            }, () => record('agent_install_failed'), async () => {
+            }, recordAgentFailure, async () => {
               if (!copilotVersion || await checkCopilot() !== copilotVersion) throw Error('bundled_copilot_missing');
             });
           }
@@ -734,7 +735,7 @@ async function unlock() {
                 if (step === 'extracting') startup?.mark('agentFiles');
                 progress.report(name, step, bytes, total);
               }});
-            if (plan.deferred.length) background = backgroundAgents(options, plan.deferred, () => record('agent_install_failed'));
+            if (plan.deferred.length) background = backgroundAgents(options, plan.deferred, recordAgentFailure);
             else await fs.promises.rm(path.join(privateRoot, 'agent-preparation-failure.json'), {force:true}).catch(()=>{});
           }
           startup?.mark('agents');
@@ -746,7 +747,7 @@ async function unlock() {
               !plan.foreground.length && !plan.deferred.length && !process.argv.some(evidenceUrl) && !waitingEvidence.length)
             process.env.EDITORLM_DESKTOP_RESUME_AGENT = plan.first;
         } catch (error) {
-          record('agent_install_failed');
+          recordAgentFailure(error?.preparation?.reason);
           for (const task of tasks || []) if ((agentNames.includes(task.name) || task.name === 'Copilot') && task.state !== 'done')
             Object.assign(task, {state:'failed', detail:undefined, percent:undefined});
           startup?.mark('failed');

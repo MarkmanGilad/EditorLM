@@ -183,6 +183,115 @@ test('only the pinned Windows engine can run the isolated version probe',async t
   await assert.rejects(verify(),/agent_registration/);
 });
 
+async function probeFixture(t) {
+  const {probeEngine}=require('../access/codex-engine.cjs');
+  const {opts}=await stagedFixture(t);
+  const folder='openai.chatgpt-1.2.3';
+  const bin=path.join(opts.extensions,folder,'bin','windows-x86_64'), file=path.join(bin,'codex.exe');
+  const bytes=Buffer.from('inert fixture, never executed');
+  await fs.mkdir(bin,{recursive:true}); await fs.writeFile(file,bytes);
+  const args=[opts.extensions,folder,'1.2.3',createHash('sha256').update(bytes).digest('hex')];
+  return {file,run:options=>probeEngine(args,options)};
+}
+
+test('a cold Codex probe can finish after 10 s, without delaying fast checks or retrying a success',async t=>{
+  const {run,file}=await probeFixture(t);
+  let time=0,calls=0;
+  for(const duration of [20482,75])await run({now:()=>time,launch:(engine,args,options)=>{
+    assert.equal(engine,file); assert.deepEqual(args,['--version']);
+    assert.equal(options.timeout,30000); assert.equal(options.windowsHide,true);
+    assert.equal(options.maxBuffer,16384); assert.deepEqual(options.stdio,['ignore','pipe','ignore']);
+    assert.equal(options.env.CODEX_HOME,process.cwd()); assert.equal(options.env.OPENAI_API_KEY,undefined);
+    calls++; time+=duration;
+    return 'codex-cli 0.180.0-alpha.5.1\r\n';
+  }});
+  assert.equal(calls,2);
+});
+
+test('Codex retries only one confirmed timeout, only after exit and within the total deadline',async t=>{
+  const {run}=await probeFixture(t);
+  const timeout=Object.assign(Error('private provider output'),{code:'ETIMEDOUT',pid:9876});
+  let time=0;
+  const limits=[];
+  await run({now:()=>time,exited:pid=>pid===9876,launch:(_engine,_args,{timeout:limit})=>{
+    limits.push(limit);
+    if(!time){ time=37500;throw timeout; }
+    return 'codex-cli 1.2.3';
+  }});
+  assert.deepEqual(limits,[30000,22500]);
+  for(const [duration,expected] of [[30000,2],[60001,1]]){
+    let calls=0,elapsed=0;
+    await assert.rejects(run({now:()=>elapsed,exited:()=>true,launch:()=>{
+      calls++;elapsed+=duration;throw timeout;
+    }}),/agent_engine_timeout/);
+    assert.equal(calls,expected);
+  }
+  // PID zero would refer to a process group. A live PID is not confirmation of exit.
+  for(const pid of [undefined,0,-1,process.pid]){
+    let calls=0;
+    await assert.rejects(run({launch:()=>{calls++;throw Object.assign(Error(),{code:'ETIMEDOUT',pid});}}),/agent_engine_timeout/);
+    assert.equal(calls,1);
+  }
+});
+
+test('a real timed-out helper supplies the exited PID before the one permitted retry',async t=>{
+  const {run,file}=await probeFixture(t);
+  const {execFileSync}=require('node:child_process');
+  let calls=0;
+  await run({launch:()=>{
+    if(++calls===2)return 'codex-cli 1.2.3';
+    return execFileSync(process.execPath,['-e','setTimeout(()=>{},3000)'],{
+      timeout:150,windowsHide:true,cwd:path.dirname(file),stdio:'ignore'});
+  }});
+  assert.equal(calls,2);
+});
+
+test('Codex rechecks the digest before retry and never retries cancellation, launch errors or invalid output',async t=>{
+  const {run,file}=await probeFixture(t);
+  for(const value of ['','other 1.2.3','codex-cli 1.2.3\nprivate','codex-cli invalid',
+    Object.assign(Error('not a timeout'),{code:'ENOENT'}),Object.assign(Error('cancelled'),{code:'ABORT_ERR'})]){
+    let calls=0;
+    await assert.rejects(run({launch:()=>{calls++;if(value instanceof Error)throw value;return value;}}),/agent_registration/);
+    assert.equal(calls,1);
+  }
+  let calls=0;
+  await assert.rejects(run({exited:()=>true,launch:()=>{
+    calls++;require('node:fs').appendFileSync(file,'replaced');
+    throw Object.assign(Error(),{code:'ETIMEDOUT',pid:123});
+  }}),/agent_registration/);
+  assert.equal(calls,1);
+});
+
+test('an exhausted engine timeout is distinct locally and leaves the installation ready for a verification-only retry',async t=>{
+  const {opts,requests,ids,installs}=await stagedFixture(t);
+  const root=opts.appRoot,rows=JSON.parse(await fs.readFile(opts.catalog,'utf8'));
+  rows[0].windowsEngineSha256='a'.repeat(64);
+  await fs.writeFile(opts.catalog,JSON.stringify(rows));
+  for(const f of ['prepare-agents.cjs','agent-selection.cjs','codex-audio.json'])
+    await fs.copyFile(path.join(__dirname,'../access',f),path.join(root,f));
+  const helper=require.resolve('../access/codex-engine.cjs');
+  await fs.writeFile(path.join(root,'codex-engine.cjs'),[
+    'module.exports=require('+JSON.stringify(helper)+');',
+    'if(require.main===module&&!require("node:fs").existsSync(require("node:path").join(__dirname,"resume"))){',
+    'console.error("sensitive provider output");process.exitCode=module.exports.ENGINE_TIMEOUT_EXIT;}'
+  ].join('\n'));
+  const installer=require(path.join(root,'prepare-agents.cjs'));
+  const install=()=>installer.prepareAgents({...opts,ids:[ids[0]]});
+  await assert.rejects(install(),e=>e.preparation?.reason==='agent_engine_timeout');
+  const file=path.join(opts.userData,'agent-preparation-failure.json');
+  const evidence=JSON.parse(await fs.readFile(file,'utf8'));
+  assert.equal(evidence.reason,'agent_engine_timeout');
+  assert.equal(evidence.stage,'registration');
+  assert.doesNotMatch(JSON.stringify(evidence),/sensitive|provider|\.exe|\.vsix/);
+  assert.match(installer.preparationMessage({preparation:evidence}),/בדיקת ההפעלה של Codex/);
+  assert.deepEqual((await installer.planAgents(opts,ids[0])).foreground,[ids[0]]);
+  await fs.writeFile(path.join(root,'resume'),'ok');
+  await install();
+  assert.deepEqual((await installer.planAgents(opts,ids[0])).foreground,[]);
+  assert.equal(requests.length,1);
+  assert.deepEqual(await installs(),[ids[0]]);
+});
+
 test('an interrupted version check is retried without accepting the registration or downloading and extracting again',async t=>{
   const {opts,requests,events,ids,installs}=await stagedFixture(t);
   const rows=JSON.parse(await fs.readFile(opts.catalog,'utf8'));

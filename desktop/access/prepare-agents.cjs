@@ -7,7 +7,7 @@ const {setTimeout:delay} = require('node:timers/promises');
 const path = require('node:path');
 const audio = require('./codex-audio.json');
 const {wantsPackage} = require('./agent-selection.cjs');
-const {isolatedEnvironment} = require('./codex-engine.cjs');
+const {isolatedEnvironment, ENGINE_TIMEOUT_EXIT} = require('./codex-engine.cjs');
 const {createReadStream} = require('node:fs');
 const primaryIds = ['openai.chatgpt','anthropic.claude-code'];
 const bundledId = 'github.copilot-chat';
@@ -34,6 +34,7 @@ function preparationMessage(error) {
     case 'agent_store': return 'חנות ההרחבות לא סיפקה את הקובץ. אפשר לנסות שוב בעוד כמה דקות.';
     case 'agent_download_network': case 'agent_download_timeout': case 'agent_incomplete':
       return 'ההורדה נקטעה. יש לבדוק את החיבור לאינטרנט וללחוץ על ״נסה שוב״.';
+    case 'agent_engine_timeout': return 'בדיקת ההפעלה של Codex ארכה יותר מהצפוי. לחיצה על ״נסה שוב״ תבדוק את הקבצים שכבר הותקנו.';
     case 'agent_install_timeout': return 'התקנת הסוכן לא הסתיימה בזמן. אפשר לנסות שוב.';
     case 'agent_install_exit': case 'agent_registration': return 'ההתקנה לא הושלמה. אם ניסיון נוסף נכשל, אפשר לשלוח דוח אבחון.';
     default: return 'הכנת הסוכנים לא הושלמה. אם התקלה חוזרת, אפשר לשלוח דוח אבחון.';
@@ -182,7 +183,11 @@ async function checkEngine({agent, location, executable, extensions, report, sig
     const env = isolatedEnvironment(temp,process.env.SystemRoot || 'C:\\Windows');
     await execute(executable, [path.join(__dirname, 'codex-engine.cjs'),extensions,location,agent.version,agent.windowsEngineSha256],
       {cwd:temp, windowsHide:true, env:{...env,ELECTRON_RUN_AS_NODE:'1'}, timeout:75000, signal, maxBuffer:16384});
-  } catch { throw Error('agent_registration'); }
+  } catch (error) {
+    if (!signal?.aborted && (error.code === ENGINE_TIMEOUT_EXIT || (error.killed && error.signal === 'SIGTERM')))
+      throw Error('agent_engine_timeout');
+    throw Error('agent_registration');
+  }
   finally { await fs.rm(temp,{recursive:true,force:true,maxRetries:3}).catch(()=>{}); }
 }
 
@@ -414,7 +419,7 @@ async function prepareAgents({appRoot, executable, extensions, userData, catalog
       await install;
     } catch (error) {
       // Never persist provider output, request URLs, local paths or credentials.
-      const known = new Set(['agent_store','agent_size','agent_checksum','agent_registration','agent_manifest_invalid','agent_registry_invalid','agent_incomplete','agent_write_denied']);
+      const known = new Set(['agent_store','agent_size','agent_checksum','agent_registration','agent_engine_timeout','agent_manifest_invalid','agent_registry_invalid','agent_incomplete','agent_write_denied']);
       const reason = storageFailure(error) || (known.has(error.message) ? error.message : stage === 'install'
         ? (error.killed ? 'agent_install_timeout' : 'agent_install_exit')
         : stage === 'registration' ? 'agent_registration'
@@ -478,7 +483,7 @@ function backgroundAgents(options, deferred, onFailure) {
       } catch (error) {
         if (signal.aborted) return;
         state.set(id,{id,phase:'failed',reason:error.preparation?.reason});
-        onFailure();
+        onFailure(error?.preparation?.reason);
       }
     }
     if (status().every(item => item.phase === 'ready')) {

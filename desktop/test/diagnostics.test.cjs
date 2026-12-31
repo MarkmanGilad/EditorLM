@@ -33,6 +33,24 @@ test('support distinguishes a Windows wait from an install failure and falls bac
   assert.equal(invalid,1);
 });
 
+test('Codex timeout and registration stay distinct locally, with only the existing generic code sent on the first request', async () => {
+  const {agentFailureCode,sendReport,summary,issueCode}=require('../access/diagnostics.cjs');
+  const codes=['agent_engine_timeout','agent_registration'];
+  const report={platform:'windows',components:'2.7.65',events:codes.map((code,i)=>({time:i,code:agentFailureCode(code)}))};
+  assert.match(summary(report),/בדיקת הפעלת Codex/);
+  assert.match(summary(report),/רישום הסוכן/);
+  for(const code of codes)assert.equal(issueCode('/issue-'+code),undefined);
+  for(const invalid of [undefined,{},'__proto__','private.docx','agent_engine_timeout/private'])
+    assert.equal(agentFailureCode(invalid),'agent_install_failed');
+  let requests=0;
+  await sendReport(report,async body=>{
+    requests++;
+    assert.deepEqual(body.events,[{code:'agent_install_failed',time:0},{code:'agent_install_failed',time:1}]);
+  });
+  assert.equal(requests,1);
+  assert.deepEqual(report.events.map(e=>e.code),codes);
+});
+
 test('issue routes accept only fixed classifications without filenames, messages or parameters', () => {
   const {issueCode,summary} = require('../access/diagnostics.cjs');
   assert.equal(issueCode('/issue-source_pdf_failed'),'source_pdf_failed');
