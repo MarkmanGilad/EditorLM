@@ -1,0 +1,262 @@
+'use strict';
+
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {createHash} = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const {
+  release, verifySource, summarize, registration, registrationEvidence, gateSteps, installSteps
+} = require('./unattended-desktop.cjs');
+const source = '1'.repeat(40), revision = '2'.repeat(40);
+const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+function tmp(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'qa-fixture-'));
+  t.after(() => fs.rmSync(dir,{recursive:true,force:true}));
+  return dir;
+}
+function candidate(dir, version) {
+  const name = 'EditorLM-Setup-' + version + '.exe', packageName = 'editorlm-' + version + '.vsix';
+  const root = path.join(dir,version + '-' + source.slice(0,8));
+  for (const folder of ['receipts','windows','shared']) fs.mkdirSync(path.join(root,folder),{recursive:true});
+  const exe = path.join(root,'windows',name), vsix = path.join(root,'shared',packageName);
+  fs.writeFileSync(exe,name); fs.writeFileSync(vsix,packageName);
+  const record = {version,platform:'windows',sourceCommit:source,
+    artifacts:{[name]:{sha256:hash(name), bytes:name.length}}};
+  const azure = JSON.stringify({...record, vsixSha256:hash(packageName)});
+  const github = JSON.stringify({...record, container:'desktop-internal-builds',prefix:version + '/windows/' + source});
+  const proof = {
+    source,version,status:'completed',conclusion:'success',localWindowsSha256:hash(name),vsixBytes:packageName.length,
+    windows:{...record, vsixSha256:hash(packageName),ghReceiptSha256:hash(github),receipt:{sha256:hash(azure)}},
+    macos:{vsixSha256:hash(packageName)},
+    cleanWindows:{success:true,locked:true,version,checksum:hash(name).toUpperCase()}
+  };
+  const evidence = n => path.join(root,'receipts',n+'.json');
+  fs.writeFileSync(evidence('windows-azure-candidate-receipt'),azure);
+  fs.writeFileSync(evidence('windows-github-storage-receipt'),github);
+  fs.writeFileSync(evidence('release-verified-primary'),JSON.stringify(proof));
+  return {exe,vsix,evidence,proof};
+}
+
+test('bind each native pair to its own VSIX and match both EXEs, including a same-size change', t => {
+  const dir = tmp(t), a = candidate(dir,'2.7.65'), b = candidate(dir,'2.7.60065');
+  const before = release(dir,'2.7.65'), after = release(dir,'2.7.60065');
+  assert.equal(before.source,after.source);
+  assert.notEqual(before.vsixSha256,after.vsixSha256);
+  fs.copyFileSync(a.vsix,b.vsix);
+  assert.throws(() => release(dir,'2.7.60065'),/content-mismatch/);
+  fs.writeFileSync(a.exe,Buffer.alloc(fs.statSync(a.exe).size));
+  assert.throws(() => release(dir,'2.7.65'),/content-mismatch/);
+});
+
+test('a second candidate or a second verification report is ambiguous, regardless of timestamps', t => {
+  const dir = tmp(t), {evidence} = candidate(dir,'2.7.65');
+  fs.copyFileSync(evidence('release-verified-primary'),evidence('release-verified-secondary'));
+  assert.throws(() => release(dir,'2.7.65'),/ambiguous-release-proof/);
+  fs.mkdirSync(path.join(dir,'2.7.65-abcdef00'));
+  assert.throws(() => release(dir,'2.7.65'),/ambiguous-candidate/);
+});
+
+test('do not use a receipt with a replaced source, different Mac input or failed clean install', t => {
+  const dir = tmp(t), {evidence,proof} = candidate(dir,'2.7.65');
+  for (const bad of [{source:revision},{macos:{vsixSha256:hash('other')}},{cleanWindows:{success:false}}]) {
+    fs.writeFileSync(evidence('release-verified-primary'),JSON.stringify({...proof,...bad}));
+    assert.throws(() => release(dir,'2.7.65'),/mismatch|invalid/);
+  }
+  fs.writeFileSync(evidence('release-verified-primary'),JSON.stringify(proof));
+  fs.appendFileSync(evidence('windows-azure-candidate-receipt'),' ');
+  assert.throws(() => release(dir,'2.7.65'),/receipt-changed/);
+});
+
+test('allow committed QA changes, reject unrelated history, product changes and dirty Offline sources', () => {
+  const git = ({history='',untracked='',staged='',working='',ancestor=source} = {}) => args => {
+    if (args[0] === 'diff') return args.includes(source) ? history : args.includes('--cached') ? staged : working;
+    return {'rev-parse':revision,'merge-base':ancestor,'ls-files':untracked}[args[0]];
+  };
+  const history = 'desktop/test/windows-update-lab.cjs\0scripts/test-desktop-registration-qa-wsl.py\0' +
+    'desktop/test/Windows-UpdateLabGuest.ps1\0scripts/Test-DesktopUnattended.ps1\0';
+  verifySource(source,revision,git({history}));
+  for (const kind of ['staged','working','untracked']) {
+    assert.throws(() => verifySource(source,revision,git({[kind]:history})),/uncommitted-tests/);
+    verifySource(source,revision,git({[kind]:history}),false);
+    assert.throws(() => verifySource(source,revision,git({[kind]:'src/main.ts\0'}),false),/product-change/);
+  }
+  assert.throws(() => verifySource(source,revision,git({history:history+'desktop/access/gate.cjs\0'})),/product-change/);
+  assert.throws(() => verifySource(source,revision,git({ancestor:revision})),/source-history/);
+});
+
+test('reject imported checkboxes, stale registration runs and a database left behind', t => {
+  const dir = tmp(t), file = path.join(dir,'registration-evidence.json');
+  const runId = path.basename(path.dirname(dir)) + '/' + path.basename(dir);
+  const auth = {runId,revision,cleanSource:true,result:'passed',localAuthChecks:4,serviceTests:12,
+    localMail:true,httpForms:true,browserUi:false,nativeCallbackDispatch:false,realWindowsInstaller:false,
+    disposableDatabaseRemoved:true,trialMonths:1,trialAssignments:1,initialCredits:200,repeatedLoginCredits:200};
+  for (const bad of [{runId:'unrelated'},{revision:source},{cleanSource:false},{serviceTests:0},
+    {disposableDatabaseRemoved:false},{repeatedLoginCredits:400}]) {
+    fs.writeFileSync(file,JSON.stringify({...auth,...bad}));
+    assert.throws(() => registrationEvidence(dir,revision),/incomplete-registration-evidence/);
+  }
+  fs.writeFileSync(file,JSON.stringify(auth));
+  assert.throws(() => registrationEvidence(dir,revision),/incomplete-registration-evidence/);
+  fs.writeFileSync(path.join(dir,'registration-contract.json'),JSON.stringify({registration:true}));
+  assert.throws(() => registration(dir,revision,'offline'),/no-external-proofs/);
+});
+
+test('recalculate the registration contract from the named cases and measured responses', t => {
+  const {authNames,required,proof} = require('../../scripts/test-desktop-registration-qa.cjs');
+  const dir = tmp(t), file = path.join(dir,'registration-evidence.json');
+  const serviceCases = Object.keys(required).flatMap(module => {
+    const file = path.resolve(__dirname,'../../gateway/account-service',module+'.py');
+    return [...fs.readFileSync(file,'utf8').matchAll(/^    def (test_\w+)\(/gm)].map(m => module+'.Fixture.'+m[1]);
+  });
+  const trial = {entries:1,units:200000000,allowance:200000000,assignments:1,months:1};
+  const observed = {newAccount:true,emailAccepted:303,callback:'editorlm://account/sign-in',stateMatched:true,
+    wrongVerifier:410,redeemed:200,replayed:410,initial:trial,repeatedConsent:trial,registrationEmails:1,
+    signedLeaseValid:true,download:{resumed:1000,grants:2,storageRequests:2,verifiedTransfers:2},
+    returningUser:trial,returnEmails:1};
+  const runId = path.basename(path.dirname(dir)) + '/' + path.basename(dir);
+  const auth = {runId,revision,cleanSource:true,result:'passed',localAuthChecks:4,serviceTests:serviceCases.length,
+    authCases:authNames,serviceCases,observed,creditSource:'synthetic-desktop-policy',liveOfferVerified:false,
+    syntheticRangeResume:true,dependencyPreparation:false,localMail:true,httpForms:true,browserUi:false,
+    nativeCallbackDispatch:false,realWindowsInstaller:false,disposableDatabaseRemoved:true,
+    trialMonths:1,trialAssignments:1,initialCredits:200,repeatedLoginCredits:200};
+  const contract = proof(revision,{revision,stage:'complete',reset:true,auth:authNames,service:serviceCases,observed});
+  const issued = path.join(dir,'registration-contract.json');
+  fs.writeFileSync(file,JSON.stringify(auth));fs.writeFileSync(issued,JSON.stringify(contract));
+  assert.equal(registrationEvidence(dir,revision),file);
+  fs.writeFileSync(issued,JSON.stringify({...contract,entitlement:false}));
+  assert.throws(()=>registrationEvidence(dir,revision),/registration-proof-mismatch/);
+  fs.writeFileSync(issued,JSON.stringify(contract));
+  for (const invalid of [{observed:{...observed,replayed:200}},{serviceCases:serviceCases.slice(1)},
+    {disposableDatabaseRemoved:false},{dependencyPreparation:true},{cleanSource:false},{runId:'other'}]) {
+    fs.writeFileSync(file,JSON.stringify({...auth,...invalid}));
+    assert.throws(()=>registrationEvidence(dir,revision),/incomplete-registration-evidence/);
+  }
+});
+
+// Synthetic data only. Exercise the public validator with all three receipts,
+// including the real checked-out gate file digests and both readiness events.
+function pair() {
+  const runId = '2026-12-31/180000-desktop-qa-local-abc123';
+  const before = {version:'2.7.65',source,sha256:hash('first'),vsixSha256:hash('first-vsix')};
+  const after = {version:'2.7.60065',source,sha256:hash('second'),bytes:1200,vsixSha256:hash('second-vsix')};
+  const host = {schema:'editorlm.qa.unattended.v1',mode:'offline',revision,runId,cleanSource:true,
+    artifacts:'passed',registration:{state:'passed'},inputs:{before,after}};
+  const access = path.resolve(__dirname,'../access'), sourceDigests = {};
+  for (const name of fs.readdirSync(access).filter(n => /\.(?:js|cjs|html|css|json)$/.test(n))) {
+    sourceDigests[name] = hash(fs.readFileSync(path.join(access,name),'utf8').replace(/^\uFEFF/,'').replace(/\r\n/g,'\n'));
+  }
+  const runs = ['before','after'].map((phase,i) => ({
+    phase, version:host.inputs[phase].version, exitCode:0, startup:{ready:502,core:480},
+    events:[{event:'present-request'},{event:'editor-visible'},{event:'editor-usable',login:true},
+      {event:'/ready',status:200},{event:'/workspace-ready',status:200},{event:'active-core-agent'},
+      ...(i ? [{event:'verified-saved-document'}] : [
+        {event:'checksum-rejected',bytes:after.bytes,expectedSha256:after.sha256},
+        {event:'callback-child-exit',ok:true},{event:'progress',number:1,phase:'downloading'},
+        {event:'progress',number:2,phase:'failed'},{event:'progress',number:4,phase:'windowsStopped'},
+        ...['qa-browser-return','dirty-markdown-with-preview','verified-cancel','verified-bad','fixture-later',
+          'verified-later','fixture-save','verified-stopped','inert-handoff'].map(event=>({event}))
+      ])]
+  }));
+  const ids = [require('../access/agents.json').find(a=>a.id === 'openai.chatgpt'),require('../access/codex-audio.json')];
+  const agentBefore = Object.fromEntries(ids.map((a,index)=>[a.id,{version:a.version,created:'12345',inode:String(index),manifest:hash(a.id)}]));
+  const lab = {revision,runId,agentBefore,agentAfter:structuredClone(agentBefore),stage:'complete',installMs:600,installerSha256:after.sha256,sourceDigests,runs,
+    passed:true,registration:'loopback-test-double',confirmation:'application-test-double',
+    handoff:'inert',installSource:'independent-local-media',privateValue:'do-not-emit',
+    checks:Object.fromEntries([...gateSteps,...installSteps].map(k => [k,true])),
+    provider:{fixtureRejectedByInstalledKey:true,browserReturns:1,redemptions:1,challenges:1,
+      grants:3,downloads:3,disconnections:1,corruption:{complete:true,bytes:after.bytes,sha256:hash('bad')},
+      verifiedStream:{complete:true,bytes:after.bytes,sha256:after.sha256}}};
+  const guest = {schema:'editorlm.qa.windows.update.v1',result:'passed',base:before.version,target:after.version,
+    revision,runId,localOnly:true,installerSha256:after.sha256,registrationEvidence:'verified-independent',
+    liveRegistration:false,liveUpdate:false,windowsPromptTested:false,details:lab};
+  const evidence = {lab,lifecycle:'cleaned',
+    setup:{runId,schema:'editorlm.qa.windows.setup.v1',base:before.version,installerSha256:before.sha256,exitCode:0,isolated:true,fresh:true},
+    cleanup:{runId,schema:'editorlm.qa.windows.cleanup.v1',attempted:true,removedVM:true,removedDisk:true,removedTemporaryFiles:true}};
+  return {host,guest,evidence,lab,result:() => summarize(host,'returned',guest,revision,evidence)};
+}
+
+test('local success never counts as live acceptance, implicit restoration or OS permission', () => {
+  const {lab,result} = pair(), report = result();
+  assert.equal(report.result,'passed-local');
+  assert.equal(report.releaseEligible,false);
+  assert.equal(report.stages.visibleEditor,'observed');
+  assert.equal(report.stages.savedContentAfterExplicitOpen,'passed');
+  for (const key of ['windowRestore','previewRestore','liveRegistration','liveUpdate','onlineDownload','windowsPrompt']) {
+    assert.equal(report.stages[key],'not-run');
+  }
+  assert(!JSON.stringify(report).includes('do-not-emit'));
+  lab.windowRestore = 'observed'; lab.previewRestore = 'observed';
+  assert.equal(result().stages.windowRestore,'not-run');
+  lab.runs[1].events.push({event:'restored-source'});
+  assert.equal(result().stages.windowRestore,'observed');
+  assert.equal(result().stages.previewRestore,'not-run');
+});
+
+test('no success with aggregate booleans alone or missing setup / teardown proof', () => {
+  const {host,guest} = pair();
+  assert.equal(summarize(host,'returned',guest,revision).result,'failed');
+  for (const remove of [
+    e => {e.setup.runId='wrong';}, e => {e.cleanup.runId='wrong';}, e => {delete e.lab;}, e => {delete e.setup;}, e => {delete e.cleanup;},
+    e => {e.setup.installerSha256 = hash('other');}, e => {e.lifecycle = 'cleanup-failed';},
+    ...['removedVM','removedDisk','removedTemporaryFiles'].map(k => e => {e.cleanup[k] = false;})
+  ]) {
+    const {result,evidence} = pair();
+    remove(evidence);assert.equal(result().result,'failed');
+  }
+  for (const key of [...gateSteps,...installSteps]) {
+    const {result,lab} = pair(); delete lab.checks[key];
+    assert.equal(result().result,'failed');
+  }
+});
+
+test('network faults and generic failures are never checksum proof', () => {
+  for (const change of [
+    l => {l.provider.corruption.complete=false;}, l => {l.provider.corruption.bytes--;},
+    l => {l.provider.corruption.sha256=l.installerSha256;},l => {l.provider.verifiedStream.sha256=hash('bad');},
+    l => {l.runs[0].events.find(e => e.event==='checksum-rejected').event='error-download';}
+  ]) {
+    const {lab,result} = pair();change(lab);
+    assert.equal(result().reason,'checksum-not-demonstrated');
+  }
+});
+
+test('bind both guest runs to revision, source hashes, versions, expected UI sequence and readiness', () => {
+  for (const change of [
+    l => {l.runId = 'another';}, l => {l.stage = 'starting';},l => {l.passed=false;},
+    l => {l.agentAfter['openai.chatgpt'].created='98765';},l => {delete l.agentAfter;},
+    l => {l.runs[0].events.find(e=>e.event==='callback-child-exit').ok=false;},
+    l => {l.runs[0].events.find(e=>e.event==='progress').phase='failed';},
+    l => {l.revision=source;},l => {l.sourceDigests['gate.cjs']=hash('other');},
+    l => {l.runs[0].version='2.6.5';},l => {l.runs.pop();},l => {l.runs[0].events.reverse();},
+    l => {l.runs[1].events.find(e=>e.event==='editor-usable').login=false;},
+    ...['/workspace-trust','/workspace-agent-recovery','/workspace-consent','/workspace-failed','probe-error-bad','recovery']
+      .map(event=>l=>l.runs[1].events.push({event}))
+  ]) {
+    const {lab,result} = pair();change(lab);assert.equal(result().result,'failed');
+  }
+  const {guest,result} = pair();
+  guest.details = structuredClone(guest.details); guest.details.provider.downloads = 0;
+  assert.equal(result().result,'failed');
+});
+
+test('check-only, aborted preparation, guest failure and denied live claims stay separate', () => {
+  for (const replacement of [{base:'2.7.56'},{target:'2.7.66'},{installerSha256:hash('bad')},
+    {liveRegistration:true},{liveUpdate:true},{windowsPromptTested:true},{localOnly:false},
+    {revision:source},{registrationEvidence:'missing'}]) {
+    const {guest,result} = pair();Object.assign(guest,replacement);assert.equal(result().result,'failed');
+  }
+  const {host} = pair();
+  assert.equal(summarize(host,'failed',null,revision).result,'failed');
+  host.registration = {state:'blocked',missing:['runtime-dependency']};
+  assert.equal(summarize(host,'not-run',null,revision).result,'blocked');
+  host.mode='check';host.registration={state:'ready'};
+  const pre = summarize(host,'not-run',null,revision);
+  assert.equal(pre.result,'ready');
+  for (const k of ['guestIdentity','guestPrerequisites','freshGuest','localRegistration','separateInstaller']) {
+    assert.equal(pre.stages[k],'not-run');
+  }
+  assert.equal(summarize(host,'blocked',null,revision).result,'blocked');
+  assert.equal(summarize(host,'returned',null,revision).result,'failed');
+});

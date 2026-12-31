@@ -1,0 +1,397 @@
+'use strict';
+
+// Two independent QA receipts. This is never promotion evidence. Secret-bearing
+// VM operations belong to the PowerShell owner and do not run in Node.
+const fs = require('node:fs');
+const path = require('node:path');
+const { isDeepStrictEqual } = require('node:util');
+const { createHash } = require('node:crypto');
+const { execFileSync, spawnSync } = require('node:child_process');
+const { forwardVersion } = require('./forward-version.cjs');
+const { verifyRegistration } = require('./offline-update-contract.cjs');
+const root = path.resolve(__dirname, '../..');
+const hex = /^[a-f0-9]{64}$/;
+const revisionPattern = /^[a-f0-9]{40}$/;
+const schema = 'editorlm.qa.unattended.v1';
+const localLabel = 'desktop-qa-local';
+const proofName = 'registration-contract.json';
+const summaryFile = 'unattended-desktop.json';
+const untested = {
+  windowsPrompt: 'not-run', liveRegistration: 'not-run', liveUpdate: 'not-run',
+  windowRestore:'not-run', previewRestore:'not-run', workspaceTrust:'not-run', recovery:'not-run',
+  visibleEditor:'not-run', onlineDownload:'not-run', publisherApproval:'not-applicable',
+};
+
+class LabError extends Error {}
+function must(ok, code) { if (!ok) throw new LabError(code); }
+
+// Every descent starts at a previously checked directory. Do not resolve
+// unknown junctions, follow symlinks, or accept a filename from a receipt.
+function child(dir, name, folder = false) {
+  must(/^[a-z\d][a-z\d@._-]*$/i.test(name), 'invalid-input-name');
+  const file = path.join(dir, name);
+  const stat = fs.lstatSync(file);
+  must(folder ? stat.isDirectory() : stat.isFile(), 'invalid-input-type');
+  return file;
+}
+function json(file) {
+  must(fs.statSync(file).size <= 256 * 1024, 'oversized-record');
+  return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+}
+function sha(file) {
+  const fd = fs.openSync(file, 'r');
+  const hash = createHash('sha256'), block = Buffer.alloc(1024 * 1024);
+  try {
+    let n;
+    while ((n = fs.readSync(fd, block, 0, block.length, null))) hash.update(block.subarray(0, n));
+    return hash.digest('hex');
+  } finally { fs.closeSync(fd); }
+}
+function pinned(file, size, digest) {
+  must(Number.isSafeInteger(size) && size > 0 && fs.statSync(file).size === size &&
+    hex.test(digest) && sha(file) === digest, 'content-mismatch');
+}
+function one(dir, filter, code) {
+  const names = fs.readdirSync(dir).filter(filter);
+  must(names.length === 1, names.length ? 'ambiguous-' + code : 'missing-' + code);
+  return names[0];
+}
+function git(args) {
+  return execFileSync('git', args, {cwd:root, encoding:'utf8', windowsHide:true, stdio:['ignore','pipe','pipe']});
+}
+function allowedChange(file) {
+  return file === 'Docs/Implementation_Plans/Desktop_Package_Upgrade_Checks_HE.md' ||
+    /^scripts\/(?:Test-DesktopUnattended\.ps1|test-desktop-registration(?:-qa(?:\.test)?)?\.cjs)$/.test(file) ||
+    /^desktop\/test\/(?:unattended-desktop|offline-update-contract|windows-update-lab(?:-(?:provider|main|probe|isolation))?)(?:\.test)?\.cjs$/.test(file) ||
+    file === 'desktop/test/windows-isolated-update.ps1' || file === 'desktop/test/Windows-UpdateLabGuest.ps1' || file === 'scripts/test-desktop-registration-qa-wsl.py';
+}
+function verifySource(source, revision, run = git, requireClean = true) {
+  must(revisionPattern.test(source) && revisionPattern.test(revision), 'invalid-revision');
+  must(run(['rev-parse','HEAD']).trim() === revision &&
+    run(['merge-base', source, revision]).trim() === source, 'source-history-mismatch');
+  const files = run(['diff','--name-only','--no-renames','-z',source,revision,'--']);
+  const local = run(['diff','--name-only','--no-renames','-z','--cached',revision,'--']) +
+    run(['diff','--name-only','--no-renames','-z','--']) + run(['ls-files','--others','--exclude-standard','-z']);
+  must((files + local).split('\0').filter(Boolean).every(allowedChange), 'product-change');
+  must(!requireClean || !local, 'uncommitted-tests');
+}
+function release(dir, version) {
+  const name = one(dir, n => n.startsWith(version + '-'), 'candidate');
+  const candidate = child(dir, name, true), receipts = child(candidate, 'receipts', true);
+  const proof = json(child(receipts, one(receipts, n => /^release-verified-[\w-]+\.json$/.test(n), 'release-proof')));
+  const source = proof.source, exe = 'EditorLM-Setup-' + version + '.exe';
+  must(revisionPattern.test(source) && name === version + '-' + source.slice(0,8) && proof.version === version &&
+    proof.status === 'completed' && proof.conclusion === 'success', 'invalid-release-proof');
+  const github = child(receipts, 'windows-github-storage-receipt.json');
+  const azure = child(receipts, 'windows-azure-candidate-receipt.json');
+  must(sha(github) === proof.windows.ghReceiptSha256 && sha(azure) === proof.windows.receipt.sha256, 'receipt-changed');
+  const a = json(azure), g = json(github);
+  must([a,g].every(r => r.version === version && r.platform === 'windows' && r.sourceCommit === source) &&
+    g.container === 'desktop-internal-builds' && g.prefix === version + '/windows/' + source, 'wrong-build');
+  const record = a.artifacts[exe], clean = proof.cleanWindows;
+  must([g,proof.windows].every(r => r.artifacts[exe].sha256 === record.sha256 && r.artifacts[exe].bytes === record.bytes) &&
+    clean.success === true && clean.locked === true && clean.version === version &&
+    clean.checksum.toLowerCase() === record.sha256 && proof.localWindowsSha256 === record.sha256, 'installer-receipt-mismatch');
+  pinned(child(child(candidate, 'windows', true), exe), record.bytes, record.sha256);
+  // Each version has its own VSIX. Pair only native platforms of THE SAME build.
+  must(a.vsixSha256 === proof.windows.vsixSha256 && a.vsixSha256 === proof.macos.vsixSha256, 'vsix-receipt-mismatch');
+  pinned(child(child(candidate, 'shared', true), 'editorlm-' + version + '.vsix'), proof.vsixBytes, a.vsixSha256);
+  return {version, source, bytes:record.bytes, sha256:record.sha256, vsixSha256:a.vsixSha256};
+}
+function bundle(development, revision, requireClean) {
+  const pkg = json(path.join(root,'package.json')), base = pkg.version;
+  const target = forwardVersion(pkg, json(path.join(root,'package-lock.json')));
+  const dir = child(development,'Candidates',true);
+  const before = release(dir,base), after = release(dir,target);
+  must(before.source === after.source && before.vsixSha256 !== after.vsixSha256, 'mixed-builds');
+  verifySource(before.source, revision, git, requireClean);
+  const inputs = child(development,'AgentTestInputs',true);
+  const agents = one(inputs, n => n.startsWith(base + '-') && /^[a-f0-9]{8}$/.test(n.slice(base.length+1)), 'agent-input');
+  const folder = child(inputs,agents,true);
+  const catalog = path.join(root,'desktop/access');
+  const codex = json(path.join(catalog,'agents.json')).find(r => r.id === 'openai.chatgpt');
+  const audio = json(path.join(catalog,'codex-audio.json'));
+  must(audio.id === 'openai.codex-audio' &&
+    sha(child(folder, codex.id + '-' + codex.version + '@win32-x64.vsix')) === codex.windows &&
+    sha(child(folder, audio.id + '-' + audio.version + '.vsix')) === audio.sha256, 'agent-mismatch');
+  return {before, after, agents};
+}
+
+function registrationEvidence(dir, revision) {
+  const file = child(dir,'registration-evidence.json');
+  const r = json(file);
+  const runId = path.basename(path.dirname(dir)) + '/' + path.basename(dir);
+  must(r.runId === runId && r.cleanSource === true && r.result === 'passed' && r.revision === revision && r.localAuthChecks === 4 &&
+    Number.isSafeInteger(r.serviceTests) && r.serviceTests > 0 && r.localMail === true &&
+    r.httpForms === true && r.browserUi === false && r.nativeCallbackDispatch === false &&
+    r.realWindowsInstaller === false && r.disposableDatabaseRemoved === true &&
+    r.trialMonths === 1 && r.trialAssignments === 1 && r.initialCredits === r.repeatedLoginCredits &&
+    r.initialCredits === 200, 'incomplete-registration-evidence');
+  // Rebuild the handoff from the recorded cases and observed responses, just
+  // as the local service runner did. A list of success flags is insufficient.
+  const { proof } = require('../../scripts/test-desktop-registration-qa.cjs');
+  let observedContract;
+  try {
+    must(r.localAuthChecks === r.authCases.length && r.serviceTests === r.serviceCases.length &&
+      r.creditSource === 'synthetic-desktop-policy' && r.liveOfferVerified === false &&
+      r.syntheticRangeResume === true && r.dependencyPreparation === false, 'incomplete-registration-evidence');
+    observedContract = proof(revision, {revision:r.revision, stage:'complete', reset:r.disposableDatabaseRemoved,
+      auth:r.authCases, service:r.serviceCases, observed:r.observed});
+  } catch { throw new LabError('incomplete-registration-evidence'); }
+  must(isDeepStrictEqual(observedContract,json(child(dir,proofName))), 'registration-proof-mismatch');
+  return file;
+}
+function registration(report, revision, mode) {
+  const proof = path.join(report, proofName);
+  must(!fs.existsSync(proof) && !fs.existsSync(path.join(report, 'registration-evidence.json')), 'no-external-proofs');
+  const script = path.join(root,'scripts/test-desktop-registration-qa.cjs');
+  if (!fs.existsSync(script)) return {state:'blocked', missing:['registration-test']};
+  // Only consume the dedicated, sanitized receipts. No server logs, process
+  // environment or service user identifiers belong in the operator's log.
+  const result = spawnSync(process.execPath,[script,...(mode === 'check' ? ['--check'] : [])],
+    {cwd:root,windowsHide:true,stdio:'ignore'});
+  const pre = json(child(report,'registration-preflight.json'));
+  must(pre.schema === 'editorlm.qa.desktop.registration.preflight.v1' && Array.isArray(pre.missing), 'invalid-preflight');
+  if (result.status === 2 && pre.ready === false && pre.missing.length) {
+    const names = pre.missing.map(s => /^EDITORLM_TEST_[A-Z_]{2,45}$/.test(s) ? s : 'runtime-dependency');
+    return {state:'blocked', missing:[...new Set(names)]};
+  }
+  must(result.status === 0 && pre.ready === true && !pre.missing.length, 'registration-failure');
+  if (mode === 'check') {
+    must(!fs.existsSync(proof), 'unexpected-proof');
+    return {state:'ready'};
+  }
+  const digest = sha(child(report, proofName));
+  must(verifyRegistration(proof,digest,revision).state === 'verified-independent','invalid-registration');
+  return {state:'passed', sha256:digest, evidenceSha256:sha(registrationEvidence(report,revision))};
+}
+function prepare(report, mode, revision, development) {
+  must(['check','offline'].includes(mode) && revisionPattern.test(revision), 'invalid-mode');
+  const out = {schema, mode, revision, runId:path.basename(path.dirname(report)) + '/' + path.basename(report), artifacts:'not-run', registration:{state:'not-run'}};
+  try {
+    out.cleanSource = git(['--no-optional-locks','status','--porcelain=v1','--untracked-files=all','-z']) === '';
+    must(out.cleanSource || mode === 'check', 'uncommitted-tests');
+    const local = path.resolve(process.env.LOCALAPPDATA);
+    must(development === path.join(local, 'EditorLM', 'Development'), 'invalid-lab-root');
+    child(child(local, 'EditorLM', true), 'Development', true);
+    out.inputs = bundle(development,revision,mode === 'offline');
+    out.artifacts = 'passed';
+  } catch (error) {
+    const reason = error instanceof LabError ? error.message : error.code === 'ENOENT' ? 'missing-input' : 'invalid-artifacts';
+    out.artifacts = reason.startsWith('missing-') ? 'blocked' : 'failed';
+    out.reason = reason;
+  }
+  if (out.artifacts !== 'failed') {
+    try { out.registration = registration(report,revision,mode); }
+    catch { out.registration = {state:'failed'}; }
+  }
+  return out;
+}
+const gateSteps = ['baseVerified','browserCallback','editorReady','cancel','corruptionRejected',
+  'verifiedDownload','deferred','saved','handoffStopped'];
+const installSteps = ['fullInstall','targetVerified','reopened','savedContentAfterExplicitOpen','agentReused'];
+// The guest adapter verifies the copied evidence in transit. Independently
+// bind the probe to this checkout and to the two observed app executions.
+function verifyTransfer(target, stats, before) {
+  const {corruption:bad, verifiedStream:good} = stats;
+  must([bad,good].every(item => item?.complete === true && item.bytes === target.bytes) &&
+    hex.test(bad.sha256) && bad.sha256 !== target.sha256 && good.sha256 === target.sha256 &&
+    before.events.some(e => e.event === 'checksum-rejected' && e.bytes === target.bytes &&
+      e.expectedSha256 === target.sha256), 'checksum-not-demonstrated');
+}
+function labTimings(host, guest, lab) {
+  const access = path.join(root,'desktop/access');
+  const digests = {};
+  for (const name of fs.readdirSync(access).filter(n => /\.(?:js|cjs|html|json|css)$/.test(n))) {
+    const text = fs.readFileSync(child(access,name),'utf8').replace(/^\uFEFF/,'').replace(/\r\n/g,'\n');
+    digests[name] = createHash('sha256').update(text).digest('hex');
+  }
+  must(lab.runId === host.runId && guest.runId === host.runId && lab.installerSha256 === host.inputs.after.sha256 &&
+    lab.passed === true && lab.stage === 'complete' && lab.revision === host.revision &&
+    lab.handoff === 'inert' && lab.installSource === 'independent-local-media' &&
+    lab.confirmation === 'application-test-double' && lab.registration === 'loopback-test-double' &&
+    isDeepStrictEqual(lab.sourceDigests,digests) && isDeepStrictEqual(guest.details?.sourceDigests,digests) &&
+    isDeepStrictEqual(guest.details,lab), 'wrong-guest-probe');
+  const stats = lab.provider;
+  must(stats.fixtureRejectedByInstalledKey === true && stats.browserReturns === 1 && stats.redemptions === 1 &&
+    stats.challenges === 1 && stats.grants === 3 && stats.downloads === 3 && stats.disconnections === 1, 'provider-mismatch');
+  must(lab.runs?.length === 2 && Number.isSafeInteger(lab.installMs) && lab.installMs > 0, 'missing-guest-runs');
+  verifyTransfer(host.inputs.after,stats,lab.runs[0]);
+  const catalog = json(child(access, 'agents.json')).find(item => item.id === 'openai.chatgpt');
+  const voice = json(child(access,'codex-audio.json'));
+  must(isDeepStrictEqual(lab.agentBefore, lab.agentAfter) &&
+    Object.keys(lab.agentBefore || {}).length === 2 && [catalog,voice].every(a => {
+      const item = lab.agentBefore[a.id];
+      return item?.version === a.version && hex.test(item.manifest) &&
+        /^\d+$/.test(item.created) && /^\d+$/.test(item.inode);
+    }), 'unverified-agent-reuse');
+  const timings = {separateInstaller:lab.installMs};
+  for (const [i, phase] of ['before','after'].entries()) {
+    const run = lab.runs[i];
+    const seen = (event,status) => run.events.some(e => e.event === event && (!status || e.status === status));
+    must(run.phase === phase && run.version === host.inputs[phase].version && run.exitCode === 0 &&
+      Number.isSafeInteger(run.startup?.ready) && run.startup.ready > 0 && run.startup.core > 0 && !run.startup.failed &&
+      seen('/ready',200) && seen('/workspace-ready',200) && seen('active-core-agent'), 'missing-guest-ready');
+    const requested = run.events.findIndex(e => e.event === 'present-request');
+    const visible = run.events.findIndex(e => e.event === 'editor-visible');
+    const usable = run.events.findIndex(e => e.event === 'editor-usable' && (e.login === true || e.editable === true));
+    must(requested >= 0 && visible > requested && usable > visible, 'chat-not-observed');
+    must(!run.events.some(e => /^(?:recovery$|error$|\/workspace-(?:trust|consent|failed|agent-recovery)$|probe-error-)/.test(e.event)),
+      'intervention-or-error');
+    if (i === 0) {
+      const progress = (n,p) => run.events.some(e => e.event === 'progress' && e.number === n && e.phase === p);
+      must(['qa-browser-return','dirty-markdown-with-preview','verified-cancel','verified-bad','fixture-later',
+        'verified-later','fixture-save','verified-stopped'].every(e => seen(e)) &&
+        run.events.some(e => e.event === 'callback-child-exit' && e.ok === true) &&
+        run.events.filter(e => e.event === 'inert-handoff').length === 1 &&
+        progress(1,'downloading') && progress(2,'failed') && progress(4,'windowsStopped'), 'incomplete-gate');
+    } else must(seen('verified-saved-document') && !run.startup.agentDownload && !run.startup.agentFiles &&
+      !run.startup.componentDownload, 'incomplete-reopen');
+    timings[phase + 'Ready'] = run.startup.ready;
+  }
+  return timings;
+}
+function summarize(host, guestStatus, record, revision, evidence = {}) {
+  must(host.schema === schema && revisionPattern.test(revision) && host.revision === revision &&
+    /^\d{4}-\d\d-\d\d\/\d{6}-desktop-qa-local-[A-Za-z0-9_-]{6}$/.test(host.runId) &&
+    ['check','offline'].includes(host.mode), 'wrong-run');
+  const offline = host.mode === 'offline';
+  const registration = host.registration.state;
+  must(['passed','blocked','not-run','failed'].includes(host.artifacts) &&
+    ['passed','failed','blocked','not-run','ready'].includes(registration) &&
+    ['returned','blocked','not-run','failed','invalid-input'].includes(guestStatus), 'bad-stage');
+  const out = {schema, mode:host.mode, revision, runId:host.runId, localOnly:true, releaseEligible:false,
+    result:'failed', stages:{installerInputs:host.artifacts, registrationTools:registration === 'passed' ? 'ready' : registration,
+      localRegistration:offline ? registration : 'not-run', isolatedGate:'not-run', separateInstaller:'not-run', savedContentAfterExplicitOpen:'not-run', ...untested}};
+  if (host.inputs) {
+    const {before,after} = host.inputs;
+    must([before,after].every(p => revisionPattern.test(p.source) && /^\d+\.\d+\.\d+$/.test(p.version) &&
+      hex.test(p.sha256) && hex.test(p.vsixSha256)) && before.source === after.source, 'invalid-inputs');
+    Object.assign(out, {productRevision:before.source, base:before.version, target:after.version,
+      baseInstallerSha256:before.sha256, baseVsixSha256:before.vsixSha256, targetVsixSha256:after.vsixSha256, installerSha256:after.sha256});
+  }
+  if (host.reason) out.reason = host.reason;
+  if (host.registration.missing) out.missing = host.registration.missing;
+  out.cleanSource = host.cleanSource === true;
+  out.stages.guestIdentity = offline && guestStatus === 'returned' ? 'verified' : 'not-run';
+  out.stages.guestTools = guestStatus === 'blocked' ? 'blocked' : guestStatus === 'invalid-input' ? 'failed' : 'ready';
+  out.stages.guestPrerequisites = offline && guestStatus === 'returned' ? 'verified' : 'not-run';
+  try {
+    if (offline && !out.cleanSource) { out.reason = 'uncommitted-tests'; return out; }
+    if (guestStatus === 'returned') {
+      const r = record;
+      if (!(offline && registration === 'passed' && host.artifacts === 'passed' && r?.schema === 'editorlm.qa.windows.update.v1' &&
+        r.result === 'passed' && r.revision === revision && r.details?.passed === true && r.details.revision === revision &&
+        r.details.handoff === 'inert' && r.details.installSource === 'independent-local-media' && r.base === out.base && r.target === out.target &&
+        r.installerSha256?.toLowerCase() === out.installerSha256 && r.localOnly === true &&
+        r.liveRegistration === false && r.liveUpdate === false && r.windowsPromptTested === false &&
+        r.registrationEvidence === 'verified-independent')) {
+        out.stages.guestIdentity = out.stages.guestPrerequisites = 'unverified';
+        out.reason = 'invalid-guest-evidence';
+        return out;
+      }
+      out.labTimingMs = labTimings(host, r, evidence.lab);
+      out.stages.visibleEditor = 'observed';
+      out.stages.workspaceTrust = out.stages.recovery = 'no-prompt-observed';
+      for (const [name,event] of [['windowRestore','restored-source'],['previewRestore','restored-preview']]) {
+        if (r.details[name] === 'observed' && r.details.runs[1].events.some(e => e.event === event))
+          out.stages[name] = 'observed';
+      }
+      const observed = list => list.every(k => r.details?.checks?.[k] === true) ? 'passed' : 'failed';
+      out.stages.isolatedGate = observed(gateSteps);
+      out.stages.separateInstaller = observed(installSteps);
+      out.stages.savedContentAfterExplicitOpen = observed(['savedContentAfterExplicitOpen']);
+      out.stages.reopenedLabCopy = observed(['reopened']);
+    } else if (guestStatus === 'failed') {
+      out.stages.isolatedGate = out.stages.separateInstaller = out.stages.savedContentAfterExplicitOpen = 'unverified';
+      out.reason = 'guest-run-failed';
+      return out;
+    }
+    if (Object.values(out.stages).includes('failed')) return out;
+    if (!host.inputs || host.artifacts !== 'passed' || guestStatus === 'blocked' ||
+        registration !== (offline ? 'passed' : 'ready')) out.result = 'blocked';
+    else if (!offline && guestStatus === 'not-run') out.result = 'ready';
+    else if (offline && guestStatus === 'returned') out.result = 'passed-local';
+    return out;
+  } catch (error) {
+    out.reason = error instanceof LabError ? error.message : 'incomplete-lab';
+    out.stages.guestIdentity = out.stages.guestPrerequisites = out.stages.isolatedGate = 'unverified';
+    return out;
+  } finally {
+    verifyLifecycle(out, evidence.lifecycle || 'not-run', evidence.setup, evidence.cleanup);
+  }
+}
+
+function save(report, file, obj) {
+  fs.writeFileSync(path.join(report,file), JSON.stringify(obj,null,2)+'\n', {flag:'wx'});
+}
+function hostCode(host) {
+  const states = [host.artifacts,host.registration.state];
+  return states.includes('failed') ? 1 : states.includes('blocked') ? 2 : 0;
+}
+function verifyLifecycle(out, lifecycle, setup, cleanup) {
+  const stages = out.stages;
+  stages.freshGuest = stages.guestCleanup = 'not-run';
+  if (lifecycle === 'not-run' && out.result !== 'passed-local') return;
+  stages.freshGuest = setup?.schema === 'editorlm.qa.windows.setup.v1' &&
+    setup.runId === out.runId && setup.isolated === true && setup.fresh === true && setup.exitCode === 0 &&
+    setup.base === out.base && hex.test(setup.installerSha256) && setup.installerSha256 === out.baseInstallerSha256 ?
+    'passed' : 'failed';
+  stages.guestCleanup = (lifecycle === 'cleaned' || lifecycle === 'preparing') && cleanup?.schema === 'editorlm.qa.windows.cleanup.v1' &&
+    cleanup.runId === out.runId && cleanup.attempted === true && cleanup.removedVM === true && cleanup.removedDisk === true &&
+    cleanup.removedTemporaryFiles === true ? 'passed' : 'failed';
+  if (stages.freshGuest !== 'passed' || stages.guestCleanup !== 'passed') {
+    out.result = 'failed';
+    out.reason = stages.guestCleanup === 'failed' ? 'guest-cleanup-not-confirmed' : 'guest-setup-not-confirmed';
+  }
+}
+function finish(report, previous, revision, guestStatus, lifecycle, omissions) {
+  let out;
+  try {
+    const day = path.dirname(report);
+    must(path.dirname(day) === path.dirname(path.dirname(previous)) &&
+      /^\d{6}-desktop-qa-local-[A-Za-z0-9_-]{6}$/.test(path.basename(previous)) &&
+      fs.lstatSync(previous).isDirectory() && git(['rev-parse','HEAD']).trim() === revision, 'wrong-origin');
+    const run = json(child(previous,'result.json'));
+    const host = json(child(previous,'unattended-host.json'));
+    must(run.test === localLabel && run.revision === revision && !run.signal && run.exitCode === hostCode(host) &&
+      run.outcome === (run.exitCode === 0 ? 'passed' : 'failed'), 'invalid-host-run');
+    if (host.inputs) verifySource(host.inputs.before.source, revision, git, host.mode === 'offline');
+    if (host.registration.state === 'passed') {
+      must(verifyRegistration(child(previous,proofName),host.registration.sha256,revision).state === 'verified-independent' &&
+        sha(registrationEvidence(previous,revision)) === host.registration.evidenceSha256, 'invalid-registration');
+    }
+    must(host.runId === path.basename(path.dirname(previous)) + '/' + path.basename(previous), 'unrelated-run');
+    const optional = name => { try { return json(child(previous,name)); } catch { return null; } };
+    out = summarize(host, guestStatus, optional('windows-isolated-update.json'), revision,
+      {lifecycle,lab:optional('lab-result.json'),setup:optional('guest-setup.json'),cleanup:optional('guest-cleanup.json')});
+    if (host.registration.sha256) out.registrationSha256 = host.registration.sha256;
+    out.evidence = path.basename(path.dirname(previous)) + '/' + path.basename(previous);
+    if (guestStatus === 'blocked' && omissions) {
+      out.missing = [...(out.missing || []), ...omissions.split(',').filter(s => /^[A-Za-z0-9. -]{2,42}$/.test(s))];
+    }
+  } catch (error) {
+    const reason = error instanceof LabError ? error.message : 'invalid-or-missing-evidence';
+    out = {schema, result:'failed', localOnly:true, releaseEligible:false, reason, stages:{...untested,
+      installerInputs:'unverified',localRegistration:'unverified',isolatedGate:'unverified',separateInstaller:'unverified',
+      guestCleanup:lifecycle === 'not-run' ? 'not-run' : 'unverified'}};
+
+  }
+  save(report,summaryFile,out);
+  console.log(JSON.stringify(out));
+  return out.result === 'failed' ? 1 : out.result === 'blocked' ? 2 : 0;
+}
+
+if (require.main === module) {
+  const [action,...args] = process.argv.slice(2);
+  const report = process.env.EDITORLM_TEST_REPORT;
+  if (!report || !['prepare','finish'].includes(action)) throw Error('Use scripts/Test-DesktopUnattended.ps1');
+  if (action === 'prepare') {
+    must(args.length === 3,'unexpected-extra-input');
+    const host = prepare(report,...args);
+    save(report,'unattended-host.json',host);
+    process.exitCode = hostCode(host);
+  }
+  else process.exitCode = finish(report,...args);
+}
+module.exports = {verifyTransfer, registrationEvidence, verifyLifecycle, labTimings, bundle, release, verifySource, allowedChange, summarize, registration, finish, gateSteps, installSteps};
