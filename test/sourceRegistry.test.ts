@@ -447,10 +447,22 @@ test("queued worker timeout waits for process close, releases ownership and perm
   try {
     await mkdir(path.join(root, ".editorlm/tools"), { recursive: true });
     await writeFile(path.join(root, ".editorlm/tools/ocr-source.py"), "fixture; never executed");
-    t.mock.method(require("node:child_process"), "spawn", (_program: unknown, _args: unknown, options: any) => {
-      assert.equal(options.timeout, 15 * 60_000);
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    let deadlines = 0;
+    const launches: AbortSignal[] = [];
+    t.mock.method(AbortSignal, "timeout", (ms: number) => {
+      if (ms !== 15 * 60_000) return timeout(ms);
+      deadlines++;
+      return timeout(250);
+    });
+    t.mock.method(require("node:child_process"), "spawn", (_program: unknown, _args: unknown, options: import("node:child_process").SpawnOptions) => {
+      assert.equal(options.timeout, undefined);
       assert.equal(options.killSignal, "SIGKILL");
-      child = realSpawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { ...options, timeout: 100 });
+      assert.ok(options.signal && !options.signal.aborted);
+      launches.push(options.signal);
+      // Let the real queue deadline terminate the process. The child exits on
+      // its own if the signal isn't forwarded, so a regression cannot hang CI.
+      child = realSpawn(process.execPath, ["-e", "setTimeout(() => {}, 3500)"], options);
       return child;
     });
     const service = new ManagedToolService(root, async () => {});
@@ -462,6 +474,10 @@ test("queued worker timeout waits for process close, releases ownership and perm
         await new Promise(resolve => setTimeout(resolve, 20));
         record = (await readSourceRegistry(root)).sources[source]!;
       }
+      assert.equal(deadlines, attempt + 1);
+      assert.equal(launches.length, attempt + 1);
+      assert.ok(launches[attempt].aborted);
+      assert.equal(launches[attempt].reason.name, "TimeoutError");
       assert.ok(child?.killed);
       assert.ok(child?.exitCode !== null || child?.signalCode !== null);
       assert.equal(record.activeOperations, undefined);
