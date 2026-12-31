@@ -1,0 +1,342 @@
+'use strict';
+// Guest entry point, staged and verified by windows-isolated-update.ps1.
+// The installed product and its security configuration are never patched.
+// Exercise a temporary binary copy, then independently run ONLY the original
+// local lab media. Neither the downloaded file nor a marked copy is executed.
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const {spawn, spawnSync} = require('node:child_process');
+const {setTimeout:wait} = require('node:timers/promises');
+const {startLab,integrityRejected} = require('./windows-update-lab-provider.cjs');
+const join = path.join, real = fs.realpathSync.native;
+const text = f => fs.readFileSync(f,'utf8').replace(/^\ufeff/,'');
+const json = f => JSON.parse(text(f));
+const write = (f,v) => fs.writeFileSync(f,JSON.stringify(v,null,2)+'\n');
+const sha = value => crypto.createHash('sha256').update(value).digest('hex');
+async function digest(file) {
+  const h = crypto.createHash('sha256');
+  for await (const c of fs.createReadStream(file,{highWaterMark:1048576})) h.update(c);
+  return h.digest('hex');
+}
+function check(state, code) {
+  if (!state) throw Object.assign(Error(code),{labError:code});
+}
+const root = real(os.tmpdir()), report = process.env.EDITORLM_TEST_REPORT;
+const guestRoot = path.dirname(__dirname);
+const cfg = json(join(__dirname,'input.json'));
+const {base,target,revision} = cfg;
+const profile = join(root,'profile'), home = join(root,'home'), probe = join(root,'probe');
+const extensions = join(home,'.editorlm-desktop/extensions');
+const install = join(process.env.LOCALAPPDATA,'Programs/EditorLM Desktop');
+const original = join(install,'resources/app');
+const access = join(original,'out/editorlm-access');
+const assets = join(guestRoot,'offline-qa-media');
+const filename = 'EditorLM-Setup-'+target+'.exe', media = join(assets,filename);
+const downloaded = join(home,'Downloads/EditorLM Updates',filename);
+const setup = join(root,'setup.log');
+const codex = 'openai.chatgpt', voice = 'openai.codex-audio';
+const sample = join(home,'Documents/sample/work/sample.md');
+const checks = {};
+const result = {revision,runId:cfg.runId,checks,passed:false,registration:'loopback-test-double',urlDelivery:'second-instance',
+  confirmation:'application-test-double',handoff:'inert',installSource:'independent-local-media',
+  relaunch:'explicit-copy',windowRestore:'not-run',previewRestore:'not-run',runs:[]};
+const save = () => write(join(report,'lab-result.json'),result);
+function stage(name) {result.stage=name;save();console.log(name);}
+function passed(name) {checks[name]=true;save();}
+const copyPath = phase => join(root,'copy-'+phase);
+function offline() {
+  const networks = Object.values(os.networkInterfaces()).flat().filter(x=>!x.internal);
+  check(!networks.length,'network-connected');
+}
+const env = {HOME:home,USERPROFILE:home,APPDATA:join(home,'Roaming'),LOCALAPPDATA:join(home,'Local'),
+  CODEX_HOME:join(home,'.codex'),CLAUDE_CONFIG_DIR:join(home,'.claude'),GIT_CONFIG_GLOBAL:join(home,'empty.gitconfig'),
+  GIT_TERMINAL_PROMPT:'0',HTTP_PROXY:'http://127.0.0.1:1',HTTPS_PROXY:'http://127.0.0.1:1',
+  NO_PROXY:'127.0.0.1,localhost',PYTHONDONTWRITEBYTECODE:'1',TEMP:root,TMP:root,TMPDIR:root,
+  LANG:'en_US.UTF-8',LC_ALL:'en_US.UTF-8'};
+for (const key of ['PATH','SystemRoot','WINDIR','SystemDrive','ComSpec','PATHEXT','PROCESSOR_ARCHITECTURE',
+    'ProgramFiles','ProgramFiles(x86)','ProgramData']) if (process.env[key]) env[key]=process.env[key];
+
+function verifyScope() {
+  check(process.platform === 'win32' && process.env.USERNAME === 'Tester' &&
+    process.env.USERPROFILE === 'C:\\Users\\Tester' &&
+    !path.relative(join(process.env.USERPROFILE,'AppData/Local'), process.env.LOCALAPPDATA) &&
+    /^elm-[a-zA-Z0-9]{6}$/.test(path.basename(root)) &&
+    /^elm-[a-zA-Z0-9]{6}$/.test(path.basename(guestRoot)) &&
+    /^upd-[a-f0-9]{10}$/.test(path.basename(__dirname)) &&
+    !path.relative(path.dirname(root),path.dirname(guestRoot)) &&
+    !path.relative(join(process.env.LOCALAPPDATA,'Temp'),path.dirname(root)) &&
+    !path.relative(real(__dirname),__dirname) && !path.relative(real(assets),assets) &&
+    !path.relative(real(install),install) && !path.relative(real(media),media) &&
+    !path.relative(join(__dirname,'node.exe'),process.execPath) &&
+    !path.relative(join(__dirname,'test-reports'),path.dirname(path.dirname(real(report)))) &&
+    !fs.existsSync(join(process.env.APPDATA,'EditorLM','desktop-account.bin')) &&
+    !/dropbox/i.test(root),'not-guest-lab');
+  const local = join(guestRoot,'new-lab.json');
+  check(fs.lstatSync(local).isFile() && !path.relative(real(local),local),'guest-marker');
+  const marker = json(local);
+  check(/^\d{4}-\d\d-\d\d\/\d{6}-[\w-]+$/.test(cfg.runId) && marker.runId === cfg.runId &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(cfg.vmId) &&
+    marker.id === cfg.vmId && cfg.diskId && marker.diskId === cfg.diskId,'guest-identity');
+  for (const v of [base,target]) check(/^\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(v),'invalid-version');
+  check(/^[a-f0-9]{64}$/.test(cfg.sha256) && /^[a-f0-9]{40}$/.test(revision),'missing-build-identity');
+  check(!fs.existsSync(media+':Zone.Identifier') && fs.lstatSync(media).isFile(),'marked-lab-media');
+  offline();
+}
+
+// The physical URI handler is only read. No invocation or registry rewrite.
+// Inno runs with original lab media after the exercise has stopped completely.
+function windows(shouldInstall = false) {
+  verifyScope();
+  const ps = [
+    "$ErrorActionPreference='Stop'",
+    "$machine=Get-CimInstance -ClassName Win32_ComputerSystem",
+    "if($machine.Model -ne 'Virtual Machine' -or $machine.Manufacturer -ne 'Microsoft Corporation'){throw 'Not VM'}",
+    "if(@(Get-Process -Name EditorLM,VSCodium,setup,'EditorLM-Setup*' -ErrorAction SilentlyContinue).Count){throw 'Busy'}",
+    "$key=Get-Item -LiteralPath 'HKCU:\\Software\\Classes\\editorlm\\shell\\open\\command'",
+    "$quote=[char]34",
+    "$expected=[string]$quote + (Join-Path $env:LOCALAPPDATA 'Programs\\EditorLM Desktop\\EditorLM.exe') + $quote + ' --open-url -- ' + $quote + '%1' + $quote",
+    "if($key.GetValue('') -cne $expected){throw 'Protocol'}",
+    ...(shouldInstall ? [
+      "$f=Get-Item -LiteralPath $env:ELM_LAB_LOCAL_SETUP",
+      "if($f.LinkType -or @(Get-Item -LiteralPath $f.FullName -Stream *|Where-Object Stream -eq 'Zone.Identifier').Count){throw 'Unsafe media'}",
+      "$s=[IO.File]::OpenRead($f.FullName)",
+      "try{",
+      "if((Get-FileHash -LiteralPath $f.FullName).Hash -ne $env:ELM_LAB_PIN){throw 'Wrong media'}",
+      "$log='/LOG='+$quote+$env:ELM_LAB_LOG+$quote",
+      "$proc=Start-Process -FilePath $f.FullName -WindowStyle Hidden -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',$log) -Wait -PassThru",
+      "if($proc.ExitCode -ne 0){throw 'Install failed'}",
+      "}finally{$s.Dispose()}",
+    ] : []),
+  ].join('\n');
+  const response = spawnSync(join(process.env.WINDIR,'System32/WindowsPowerShell/v1.0/powershell.exe'),
+    ['-NoProfile','-NonInteractive','-Command',ps],{windowsHide:true,stdio:'pipe',encoding:'utf8',
+      env:{...process.env,ELM_LAB_LOCAL_SETUP:media,ELM_LAB_PIN:cfg.sha256,ELM_LAB_LOG:setup}});
+  if (response.status !== 0) {
+    result.platformFailure = (response.stderr||'').match(/Wrong media|Unsafe media|Not VM|Busy|Protocol|Install failed/)?.[0] || 'system';
+    check(false,shouldInstall?'silent-install':'platform-verification');
+  }
+}
+
+function verifyApp(version) {
+  check(json(join(access,'product-version.json')).version === version &&
+    json(join(original,'extensions/editorlm/package.json')).version === version,'installed-version');
+  const keys = Object.keys(cfg.source);
+  for (const name of ['gate.cjs','updates.cjs','startup-timing.cjs','session-broker.cjs','lease.cjs',
+      'prepare-agents.cjs','agent-selection.cjs','windows-update.cjs','update-progress.cjs','save-before-lock.cjs',
+      'agents.json','codex-audio.json']) check(keys.includes(name),'missing-source-pin');
+  for (const name of keys) {
+    check(/^[a-z0-9.-]+$/.test(name) && sha(text(join(access,name)).replace(/\r\n/g,'\n')) === cfg.source[name],
+      'source-mismatch-'+name);
+  }
+  const production = json(join(access,'deployment.json'));
+  check(new URL(production.origin).protocol === 'https:' && production.publicKey &&
+    !fs.existsSync(join(access,'native-update-probe.cjs')),'unexpected-production-config');
+  return Object.fromEntries(['package.json','out/main.js','out/mainImpl.js','out/editorlm-access/deployment.json',
+    'out/editorlm-access/component-trust.json','out/editorlm-access/gate.cjs','out/editorlm-access/windows-update.cjs',
+    'out/editorlm-access/updates.cjs','out/vs/workbench/workbench.desktop.main.js'].map(n=>[n,sha(fs.readFileSync(join(original,n)))]));
+}
+
+function makeCopy(phase, deployment, pins) {
+  const dir = copyPath(phase);
+  check(!fs.existsSync(dir),'copy-exists');
+  fs.cpSync(install,dir,{recursive:true,force:false,errorOnExist:true,filter:from => {
+    const rel = path.relative(install,from).replaceAll('\\','/');
+    if (/^resources\/app\/editorlm-runtime\/(?:office|ffmpeg|pandoc)(?:\/|$)/i.test(rel) ||
+        /^(?:unins\d+.*|data)$/i.test(rel)) return false;
+    const st = fs.lstatSync(from);
+    check(st.isFile() || st.isDirectory(),'unsafe-copy-link');
+    return true;
+  }});
+  const app = join(dir,'resources/app'), out = join(app,'out');
+  for (const [name,hash] of Object.entries(pins)) check(sha(fs.readFileSync(join(app,name))) === hash,'copy-drift');
+  const manifest = json(join(app,'package.json'));
+  check(/^\.?\/?out\/main\.js$/.test(manifest.main),'unexpected-entry');
+  manifest.main='./out/lab.mjs';
+  write(join(app,'package.json'),manifest);
+  fs.copyFileSync(join(__dirname,'windows-update-lab-main.cjs'),join(out,'lab.cjs'),fs.constants.COPYFILE_EXCL);
+  fs.writeFileSync(join(out,'lab.mjs'),"import './lab.cjs';\nimport './main.js';\n",{flag:'wx'});
+  write(join(out,'editorlm-access/deployment.json'),deployment);
+}
+
+function registryEvidence(pin, audioVersion) {
+  const entries = json(join(extensions,'extensions.json'));
+  const result = {};
+  for (const [id,version] of [[codex,pin],[voice,audioVersion]]) {
+    const rows = entries.filter(r=>r.identifier?.id === id);
+    check(rows.length === 1 && rows[0].version === version,'extension-registry');
+    const folder = rows[0].relativeLocation || path.basename(rows[0].location.path);
+    check(folder === path.basename(folder) && folder.startsWith(id+'-'),'extension-location');
+    const base = join(extensions,folder);
+    const manifest = join(base,'package.json');
+    const stat = fs.statSync(base,{bigint:true});
+    result[id] = {version,created:stat.birthtimeNs.toString(),inode:stat.ino.toString(),
+      manifest:sha(fs.readFileSync(manifest))};
+  }
+  check(!entries.some(r=>r.identifier?.id === 'anthropic.claude-code'),'unrequested-agent');
+  return result;
+}
+const history = phase => {
+  const file = join(root,phase+'.events');
+  return !fs.existsSync(file) ? [] : text(file).trim().split(/\r?\n/).filter(Boolean).map(x=>JSON.parse(x));
+};
+async function launch(phase, version, deployment, stats) {
+  stage('copy-'+phase);
+  const pins = verifyApp(version);
+  makeCopy(phase,deployment,pins);
+  offline();
+  const run = {phase,version};
+  result.runs.push(run);
+  stage('launch-'+phase);
+  const start = Date.now();
+  const clock = join(profile,'startup-timing.json');
+  const previous = fs.existsSync(clock) ? fs.statSync(clock).mtimeMs : 0;
+  const child = spawn(join(copyPath(phase),'EditorLM.exe'),[
+    '--user-data-dir='+profile,'--extensions-dir='+extensions,'--extensionDevelopmentPath='+probe,
+    '--locale=en',...(phase==='before'?['--new-window']:[]),'--skip-welcome','--skip-release-notes','--disable-telemetry','--disable-updates','--disable-gpu'
+  ],{cwd:home,windowsHide:true,stdio:['ignore','pipe','pipe'],env:{...env,EDITORLM_LAB_STAGE:phase,
+    ...(phase==='before'?{EDITORLM_SETUP_SIGN_IN:'1',EDITORLM_SETUP_AGENTS:codex}:{})}});
+  const tags = new Set();
+  for (const stream of [child.stdout,child.stderr]) stream.on('data',b=>{
+    for (const hit of b.toString().matchAll(/MODULE_NOT_FOUND|ERR_[A-Z_]{2,48}|EACCES|ENOENT|EPERM|SyntaxError|TypeError|ReferenceError/g)) tags.add(hit[0]);
+  });
+  let stopped = false;
+  child.once('error',()=>{stopped=true;});
+  child.once('exit',()=>{stopped=true;});
+  let last = -1;
+  try {
+    while (!stopped && Date.now()-start < 330000) {
+      await wait(750);
+      const lines = history(phase);
+      if (lines.length !== last) {
+        run.events = lines;last=lines.length;save();
+        if (lines.some(r=>r.event.startsWith('probe-error-') || r.event==='error' ||
+            /^\/workspace-(?:failed|trust|consent|agent-recovery)$/.test(r.event))) break;
+      }
+    }
+  } finally {
+    if (!stopped) {
+      const quit = join(root,phase+'-quit');
+      if (!fs.existsSync(quit)) fs.writeFileSync(quit,'1',{flag:'wx'});
+      for(let n=0; !stopped && n<50; n++) await wait(230);
+      if (!stopped && child.pid) {
+        // This PID is our disposable test copy only. Never kill Setup or the installed application.
+        spawnSync('taskkill.exe',['/PID',String(child.pid),'/T','/F'],{windowsHide:true,timeout:20000,stdio:'ignore'});
+        check(false,'lab-copy-did-not-close');
+      }
+    }
+    run.elapsedMs=Date.now()-start;
+    run.events=history(phase);
+    run.exitCode=child.exitCode;
+    run.startup=fs.existsSync(clock) && fs.statSync(clock).mtimeMs>previous ? json(clock) : {};
+    run.errors=[...tags].sort();
+    save();
+  }
+  stage('assert-'+phase);
+  const has = name => run.events.some(e=>e.event===name);
+  const ok = name => run.events.some(e=>e.event===name && e.status === 200);
+  const progress = (number, value) => run.events.some(e=>e.event==='progress' && e.number===number && e.phase===value);
+  check(JSON.stringify(verifyApp(version)) === JSON.stringify(pins),'installed-files-changed');
+  check(run.exitCode === 0 && !has('error') && !run.events.some(e=>e.event.startsWith('probe-error-')),'editor-test-incomplete');
+  check(has('active-core-agent') && ok('/ready') && ok('/workspace-ready') &&
+        run.startup.ready && run.startup.core && !run.startup.failed,'readiness');
+  check(has('present-request') && has('editor-visible') && has('editor-usable') &&
+    run.events.findIndex(e=>e.event==='present-request')<run.events.findIndex(e=>e.event==='editor-visible') &&
+    !run.events.some(e=> /^(recovery|\/workspace-(failed|trust|consent|agent-recovery))$/.test(e.event)),'window-usability');
+  check(stats.redemptions===1 && stats.browserReturns===1 && stats.fixtureRejectedByInstalledKey,'callback-isolation');
+  if (phase === 'before') {
+    check(has('qa-browser-return') && run.events.some(e=>e.event==='callback-child-exit' && e.ok),'no-second-instance');
+    passed('browserCallback');
+    passed('editorReady');
+    check(has('dirty-markdown-with-preview') && has('verified-cancel') && progress(1,'downloading') &&
+          stats.disconnections===1,'cancellation');
+    passed('cancel');
+    check(has('verified-bad') && progress(2,'failed') &&
+      integrityRejected(stats,run.events,json(join(root,'lab.json')).offer),'integrity');
+    passed('corruptionRejected');
+    check(await digest(downloaded)===cfg.sha256 && /^ZoneId=3\s*$/mi.test(text(downloaded+':Zone.Identifier')) &&
+          stats.downloads===3 && stats.grants===3,'download-verification');
+    passed('verifiedDownload');
+    check(has('fixture-later') && has('verified-later'),'defer');passed('deferred');
+    check(has('fixture-save') && has('verified-stopped') && text(sample)==='# QA draft\n\nSaved text.\nPreserved after update.\n','saved-buffer');
+    passed('saved');
+    check(progress(4,'windowsStopped') && run.events.filter(e=>e.event==='inert-handoff').length===1,'handoff');
+    passed('handoffStopped');
+  } else {
+    check(has('verified-saved-document') && !run.startup.agentDownload && !run.startup.agentFiles &&
+      !run.startup.componentDownload && !run.startup.failed,'reopen');
+    if (has('restored-source')) result.windowRestore='observed';
+    if (has('restored-preview')) result.previewRestore='observed';
+    passed('reopened');
+    passed('savedContentAfterExplicitOpen');
+  }
+}
+
+async function exercise() {
+  stage('scope');
+  verifyScope();windows();
+  result.installerSha256 = await digest(media);
+  check(result.installerSha256===cfg.sha256,'lab-media-hash');
+  verifyApp(base);
+  const lease = require(join(access,'lease.cjs'));
+  const {compare} = require(join(access,'updates.cjs'));
+  check(compare(target,base)>0,'not-forward');
+  const production = json(join(access,'deployment.json'));
+  result.sourceDigests = cfg.source;
+  result.protocol = 'quoted-exe --open-url -- quoted-uri';
+  passed('baseVerified');
+  const agent = json(join(access,'agents.json')).find(a=>a.id===codex);
+  const audio = json(join(access,'codex-audio.json'));
+  const pin = agent.version;
+  const offer = {file:filename,version:target,path:'/download?platform=windows',sha256:cfg.sha256,
+    bytes:fs.statSync(media).size,signatureStatus:'unsigned'};
+  for(const d of [join(home,'Documents/sample/work'),join(home,'Downloads'),env.LOCALAPPDATA,env.APPDATA,
+      extensions,probe,join(profile,'User')]) fs.mkdirSync(d,{recursive:true});
+  fs.writeFileSync(sample,'# QA draft\n\nSaved text.\n',{flag:'wx'});
+  write(join(profile,'User/settings.json'),{
+    'workbench.startupEditor':'newUntitledFile','window.restoreWindows':'all','workbench.tips.enabled':false,
+    'files.autoSave':'off','telemetry.telemetryLevel':'off','extensions.autoCheckUpdates':false,'extensions.autoUpdate':false
+  });
+  write(join(probe,'package.json'),{name:'update-observer',publisher:'lab-only',version:'1.0.0',
+    engines:{vscode:'^1.101.0'},activationEvents:['onStartupFinished'],main:'./probe.cjs'});
+  fs.copyFileSync(join(__dirname,'windows-update-lab-probe.cjs'),join(probe,'probe.cjs'));
+  for(const [id,version,hash,platform] of [[codex,pin,agent.windows,'@win32-x64'],[voice,audio.version,audio.sha256,'']]){
+    const vsix=join(assets,id+'-'+version+platform+'.vsix');
+    check(await digest(vsix)===hash,'agent-pin');
+    const folder=join(profile,'agent-cache',id);
+    fs.mkdirSync(folder,{recursive:true});fs.copyFileSync(vsix,join(folder,id+'.vsix'),fs.constants.COPYFILE_EXCL);
+  }
+  const lab=await startLab({media,offer,leaseExpiry:lease.leaseExpiry,installedKey:production.publicKey});
+  result.provider=lab.stats;
+  try {
+    write(join(root,'lab.json'),{base,offer,pin,runId:cfg.runId,origin:lab.deployment.origin});
+    await launch('before',base,lab.deployment,lab.stats);
+    result.agentBefore=registryEvidence(pin,audio.version);
+    stage('independent-local-install');
+    const t = Date.now();
+    check(await digest(media)===cfg.sha256 && path.relative(media,downloaded) !== '','lab-source');
+    windows(true);
+    result.installMs=Date.now()-t;
+    check(fs.existsSync(setup) && fs.statSync(setup).size>0,'missing-install-log');
+    passed('fullInstall');
+    windows();
+    verifyApp(target);
+    check(json(join(access,'deployment.json')).publicKey===production.publicKey,'changed-issuer');
+    passed('targetVerified');
+    await launch('after',target,lab.deployment,lab.stats);
+    result.agentAfter=registryEvidence(pin,audio.version);
+    check(JSON.stringify(result.agentBefore)===JSON.stringify(result.agentAfter),'agent-reinstalled');
+    passed('agentReused');
+    check(lab.stats.redemptions===1 && lab.stats.challenges===1 && lab.stats.downloads===3 &&
+      await digest(media)===cfg.sha256 && /^ZoneId=3\s*$/mi.test(text(downloaded+':Zone.Identifier')),'source-state');
+  } finally {await lab.close();}
+  result.passed=true;
+  stage('complete');
+}
+exercise().catch(error=>{
+  result.failure=error.labError || (/^[A-Z_]{2,30}$/.test(error.code) ? error.code : 'unexpected');
+  save();
+  console.error('Isolated update failed at '+result.stage+' ('+result.failure+')');
+  process.exitCode=1;
+});

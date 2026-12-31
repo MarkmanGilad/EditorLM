@@ -1,0 +1,194 @@
+# Host only. Use scripts/test-report.cjs, a new disconnected differencing-disk
+# guest with a dedicated Tester profile, and a separately pinned local QA setup.
+# Never run against a user's VM, a connected desktop or an on-disk download.
+# The caller owns the disposable VM and its media directory until teardown.
+[CmdletBinding()]
+param(
+ [Parameter(Mandatory)][string]$VmRecord,
+ [Parameter(Mandatory)][string]$VMName,
+ [Parameter(Mandatory)][guid]$VMId,
+ [Parameter(Mandatory)][PSCredential]$Credential,
+ [Parameter(Mandatory)][string]$Base,
+ [Parameter(Mandatory)][string]$Target,
+ [Parameter(Mandatory)][string]$Installer,
+ [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$InstallerSha256,
+ [Parameter(Mandatory)][string]$Agents,
+ [string]$RegistrationContract, [string]$RegistrationSha256, [switch]$StageOnly
+)
+$ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+$repo=(Get-Item -LiteralPath $PSScriptRoot).Parent.Parent.FullName
+$revision=(git -C $repo rev-parse HEAD)
+$report=(Get-Item -LiteralPath $env:EDITORLM_TEST_REPORT)
+if(!$report.PSIsContainer -or $report.LinkType -or $report.FullName -match 'Dropbox' -or
+   $report.FullName -notmatch '\\test-reports\\\d{4}-\d\d-\d\d\\\d{6}-[\w-]+$' -or $revision -notmatch '^[0-9a-f]{40}$'){throw 'Expected an isolated dated report'}
+$outFile=Join-Path $report.FullName 'windows-isolated-update.json'
+if(Test-Path -LiteralPath $outFile){throw 'Report already exists'}
+$runId=$report.Parent.Name+'/'+$report.Name
+$summary=[ordered]@{runId=$runId;schema='editorlm.qa.windows.update.v1';revision=$revision;base=$Base;target=$Target;installerSha256=$InstallerSha256.ToLowerInvariant()
+ result='failed';localOnly=$true;registrationEvidence='missing';liveRegistration=$false;liveUpdate=$false;windowsPromptTested=$false;details=@{checks=@{}}}
+function Assert-LabUpdateVM {
+  $vm=Get-VM -Id $VMId
+  $disk=@(Get-VMHardDiskDrive -VM $vm)
+  $links=@(Get-VMNetworkAdapter -VM $vm)
+  if($vm.Name -cne $VMName -or $vm.Id -ne $VMId -or $vm.State -ne 'Running' -or
+     $vm.ConfigurationLocation -ne (Join-Path $expectedRoot $VMName) -or
+     $disk.Count -ne 1 -or $disk[0].Path -ne $record.disk -or
+     @($links|Where-Object {$_.SwitchName}).Count){throw 'Unexpected VM identity, disk or network'}
+  $d=Get-VHD -Path $record.disk
+  if($d.VhdType -ne 'Differencing' -or $d.ParentPath -ne $record.parent -or $d.Path -ne $record.disk -or [string]$d.DiskIdentifier -cne $record.diskId -or $vm.Notes -cne ('EditorLM offline QA '+$runId) -or @(Get-VMSnapshot -VM $vm).Count){throw 'Requires the nominated disposable disk'}
+}
+function Get-LabSha([string]$file) {
+  $h=[Security.Cryptography.SHA256]::Create()
+  $s=[IO.File]::OpenRead($file)
+  try{[BitConverter]::ToString($h.ComputeHash($s)).Replace('-','').ToLowerInvariant()}finally{$s.Dispose();$h.Dispose()}
+}
+$labSession=$null
+try {
+ if($RegistrationContract -or $RegistrationSha256){
+   $summary.registrationEvidence='invalid'
+   if(!$RegistrationContract -or !$RegistrationSha256){throw 'Incomplete independent evidence'}
+   $verified=node (Join-Path $PSScriptRoot 'offline-update-contract.cjs') $RegistrationContract $RegistrationSha256 $revision
+   if($LASTEXITCODE -ne 0 -or $verified -cne 'verified-independent'){throw 'Invalid or unrelated independent evidence'}
+   $summary.registrationEvidence='verified-independent'
+ }
+ $versionRx='^(0|[1-9][0-9]{0,7})(\.(0|[1-9][0-9]{0,7})){2}$'
+ if($Base -notmatch $versionRx -or $Target -notmatch $versionRx -or [version]$Base -ge [version]$Target){throw 'Expected a forward version pair'}
+ if($VmRecord -cne (Join-Path $report.FullName 'ready.json')){throw 'A new guest record in this run is required'}
+ foreach($name in @('machine.json','ready.json','guest-setup.json')){
+  $item=Get-Item -LiteralPath (Join-Path $report.FullName $name)
+  if($item.LinkType -or $item.PSIsContainer -or $item.Length -gt 8192){throw 'Invalid guest evidence'}
+ }
+ $record=Get-Content -LiteralPath $VmRecord -Raw -Encoding UTF8|ConvertFrom-Json
+ $created=Get-Content -LiteralPath (Join-Path $report.FullName 'machine.json') -Raw -Encoding UTF8|ConvertFrom-Json
+ $prepared=Get-Content -LiteralPath (Join-Path $report.FullName 'guest-setup.json') -Raw -Encoding UTF8|ConvertFrom-Json
+ foreach($key in @('Name','Id','root','disk','diskId','parent','setupSha256','runId')){
+  if(!$created.$key -or $created.$key -cne $record.$key){throw 'New guest and creation record do not match'}
+ }
+ if($record.runId -cne $runId -or $prepared.runId -cne $runId -or
+    $prepared.schema -cne 'editorlm.qa.windows.setup.v1' -or $prepared.base -cne $Base -or
+    $prepared.installerSha256 -cne $record.setupSha256 -or $record.setupSha256 -cnotmatch '^[0-9a-f]{64}$' -or
+    $prepared.isolated -isnot [bool] -or !$prepared.isolated -or $prepared.fresh -isnot [bool] -or !$prepared.fresh -or
+    $prepared.exitCode -isnot [int] -or $prepared.exitCode -ne 0 -or (Test-Path -LiteralPath (Join-Path $report.FullName 'guest-cleanup.json'))){
+    throw 'Only a fresh guest created and verified for this run may be exercised'
+ }
+ $expectedRoot=Join-Path (Join-Path $env:LOCALAPPDATA 'Temp') $VMName
+ if($VMName -cnotmatch '^EditorLM-UpdateQA-[a-f0-9]{12}$' -or
+    $record.Name -cne $VMName -or $record.Id -ne $VMId.Guid -or $Credential.UserName -cne 'Tester' -or
+    $record.root -ne $expectedRoot -or $record.disk -ne (Join-Path $expectedRoot 'profile.vhdx') -or
+    $record.parent -ne 'C:\HyperV\EditorLM-Clean\EditorLM-Clean.vhdx' -or
+    $record.guest -cnotmatch '^C:\\Users\\Tester\\AppData\\Local\\Temp\\elm-[A-Za-z0-9]{6}$' -or
+    (Get-Item -LiteralPath $record.disk).LinkType -or (Get-Item -LiteralPath $expectedRoot).LinkType){throw 'Not a dedicated isolated update guest'}
+ Assert-LabUpdateVM
+ $candidate=Get-Item -LiteralPath $Installer
+ if($candidate.Name -cne ('EditorLM-Setup-'+$Target+'.exe') -or $candidate.LinkType -or
+    $candidate.PSIsContainer -or $candidate.Length -lt 1MB -or $candidate.Length -gt 4GB -or
+    $candidate.FullName -match '\\(Downloads|EditorLM Updates)\\' -or
+    @(Get-Item -LiteralPath $candidate.FullName -Stream *|Where-Object {$_.Stream -eq 'Zone.Identifier'}).Count -or
+    (Get-LabSha $candidate.FullName) -ne $InstallerSha256){throw 'Local pre-authorized QA media only. Refusing a download or digest mismatch.'}
+ $source=Join-Path $repo 'desktop\access'
+ $agent=(Get-Content -Raw -LiteralPath (Join-Path $source 'agents.json')|ConvertFrom-Json)|Where-Object id -eq 'openai.chatgpt'
+ $audio=Get-Content -Raw -LiteralPath (Join-Path $source 'codex-audio.json')|ConvertFrom-Json
+ if($agent.version -notmatch $versionRx -or $audio.version -notmatch $versionRx){throw 'Invalid agent pins'}
+ $media=[ordered]@{}
+ $media[$candidate.Name]=$InstallerSha256.ToLowerInvariant()
+ $media['openai.chatgpt-'+$agent.version+'@win32-x64.vsix']=$agent.windows
+ $media['openai.codex-audio-'+$audio.version+'.vsix']=$audio.sha256
+ $labSession=New-PSSession -VMId $VMId -Credential $Credential
+ $lab=Invoke-Command -Session $labSession -ArgumentList $record.guest,$Base,([bool]$StageOnly),$runId,$VMId.Guid,$record.diskId -ScriptBlock {
+  param($folder,$base,$preflight,$run,$identity,$disk)
+  $ErrorActionPreference='Stop'
+  $machine=Get-CimInstance -ClassName Win32_ComputerSystem
+  if($machine.Model -ne 'Virtual Machine' -or $machine.Manufacturer -ne 'Microsoft Corporation' -or
+     $env:USERNAME -cne 'Tester' -or $env:USERPROFILE -ne 'C:\Users\Tester' -or
+     @(Get-Process -Name EditorLM,VSCodium,node,setup,'EditorLM-Setup*' -ErrorAction SilentlyContinue).Count -or
+     @( [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object { $_.OperationalStatus -eq 'Up' -and $_.NetworkInterfaceType -ne 'Loopback'}).Count){throw 'Disconnected idle Tester guest required'}
+  $folder=Get-Item -LiteralPath $folder
+  if($folder.LinkType -or $folder.Parent.FullName -ne (Join-Path $env:LOCALAPPDATA 'Temp') -or $folder.Parent.LinkType -or
+     [IO.DriveInfo]::new('C:\').AvailableFreeSpace -lt 10GB -or
+     (Test-Path -LiteralPath (Join-Path $env:APPDATA 'EditorLM\desktop-account.bin'))){throw 'Unsafe temporary profile or insufficient space'}
+  $app=Join-Path $env:LOCALAPPDATA 'Programs\EditorLM Desktop\resources\app'
+  if((Get-Content -Raw -LiteralPath (Join-Path $app 'out\editorlm-access\product-version.json')|ConvertFrom-Json).version -ne $base){throw 'Installed base mismatch'}
+  $marker=Get-Item -LiteralPath (Join-Path $folder.FullName 'new-lab.json')
+  if($marker.LinkType -or $marker.Length -gt 1024){throw 'Unexpected isolated guest marker'}
+  $guest=Get-Content -LiteralPath $marker.FullName -Raw -Encoding UTF8|ConvertFrom-Json
+  if($guest.runId -cne $run -or $guest.id -cne $identity -or $guest.diskId -cne $disk){throw 'The guest is not owned by this run'}
+  $assets=Join-Path $folder.FullName 'offline-qa-media'
+  if(!(Test-Path -LiteralPath $assets)){New-Item -ItemType Directory -Path $assets|Out-Null}
+  if((Get-Item -LiteralPath $assets).LinkType){throw 'Invalid media directory'}
+  $unique=if(!$preflight){New-Item -ItemType Directory -Path (Join-Path $folder.FullName ('upd-'+[guid]::NewGuid().ToString('N').Substring(0,10)))}
+  [pscustomobject]@{assets=$assets;dir=$unique.FullName}
+ }
+ foreach($name in $media.Keys){
+  $inputFile=if($name -eq $candidate.Name){$candidate.FullName}else{Join-Path $Agents $name}
+  if((Get-LabSha $inputFile) -ne $media[$name]){throw 'Input does not match the independently pinned hash'}
+  $dest=Join-Path $lab.assets $name
+  $exists=Invoke-Command -Session $labSession -ArgumentList $dest -ScriptBlock {param($f);Test-Path -LiteralPath $f}
+  if(!$exists){Copy-Item -ToSession $labSession -LiteralPath $inputFile -Destination $dest}
+  Invoke-Command -Session $labSession -ArgumentList $dest,$media[$name] -ScriptBlock {
+   param($f,$expected)
+   $ErrorActionPreference='Stop'
+   if((Get-Item -LiteralPath $f).LinkType -or (Get-FileHash -LiteralPath $f).Hash -ne $expected -or
+      ($f.EndsWith('.exe') -and @(Get-Item -LiteralPath $f -Stream *|Where-Object Stream -eq 'Zone.Identifier').Count)){throw 'Unsafe or unmatched guest media'}
+  }
+  Write-Host ('Verified isolated input '+$name)
+ }
+
+ if($StageOnly){$summary.result='prepared';return}
+ if(!$lab.dir -or (Split-Path -Parent $lab.dir) -cne $record.guest -or (Split-Path -Leaf $lab.dir) -cnotmatch '^upd-[a-f0-9]{10}$'){throw 'Stage creation mismatch'}
+ $pins=[ordered]@{}
+ foreach($item in Get-ChildItem -LiteralPath $source -File|Where-Object {$_.Extension -in @('.js','.cjs','.html','.json','.css')}){
+  $hash=[Security.Cryptography.SHA256]::Create()
+  try{$pins[$item.Name]=[BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes([IO.File]::ReadAllText($item.FullName).Replace(([string][char]13+[char]10),[string][char]10)))).Replace('-','').ToLowerInvariant()}
+  finally{$hash.Dispose()}
+ }
+ $config=[ordered]@{runId=$runId;vmId=$VMId.Guid;diskId=$record.diskId;base=$Base;target=$Target;sha256=$InstallerSha256.ToLowerInvariant();source=$pins;revision=$revision}
+ $inputs=$config|ConvertTo-Json -Depth 5 -Compress
+ $runner=Invoke-Command -Session $labSession -ArgumentList $lab.dir,$inputs -ScriptBlock {
+  param($where,$text)
+  $ErrorActionPreference='Stop'
+  if((Get-Item -LiteralPath $where).LinkType){throw 'Invalid stage'}
+  $app=Join-Path $env:LOCALAPPDATA 'Programs\EditorLM Desktop\resources\app'
+  $node=Join-Path $where 'node.exe'
+  $real=Join-Path $app 'editorlm-runtime\node\node.exe'
+  Copy-Item -LiteralPath $real -Destination $node
+  if((Get-FileHash -LiteralPath $node).Hash -ne (Get-FileHash -LiteralPath $real).Hash){throw 'Node mismatch'}
+  New-Item -ItemType Directory -Path (Join-Path $where 'scripts')|Out-Null
+  [IO.File]::WriteAllText((Join-Path $where 'input.json'),$text,[Text.UTF8Encoding]::new($false))
+  $node
+ }
+ $support=@('windows-update-lab.cjs','windows-update-lab-main.cjs','windows-update-lab-provider.cjs','windows-update-lab-probe.cjs','scripts\test-report.cjs')
+ foreach($name in $support){
+  $src=if($name.StartsWith('scripts\')){Join-Path $repo $name}else{Join-Path $PSScriptRoot $name}
+  $dest=Join-Path $lab.dir $name
+  Copy-Item -ToSession $labSession -LiteralPath $src -Destination $dest
+  Invoke-Command -Session $labSession -ArgumentList $dest,(Get-LabSha $src) -ScriptBlock {
+   param($file,$expected)
+   if((Get-FileHash -LiteralPath $file -ErrorAction Stop).Hash -ne $expected){throw 'Test input changed in transfer'}
+  }
+ }
+ Assert-LabUpdateVM
+ $result=Invoke-Command -Session $labSession -ArgumentList $lab.dir,$runner -ScriptBlock {
+  param($where,$exe)
+  $ErrorActionPreference='Stop'
+  Set-Location -LiteralPath $where
+  $log=Join-Path $where 'run.log'
+  $p=Start-Process -WindowStyle Hidden -FilePath $exe -WorkingDirectory $where -ArgumentList @('scripts\test-report.cjs','offline-update','node','windows-update-lab.cjs') -PassThru -Wait -RedirectStandardOutput $log -RedirectStandardError (Join-Path $where 'stderr.log')
+  $files=@(Get-ChildItem -LiteralPath (Join-Path $where 'test-reports') -Recurse -Filter 'lab-result.json' -File)
+  if($files.Count -ne 1){throw ('Isolated run failed before writing evidence in '+$where)}
+  [pscustomobject]@{status=$p.ExitCode;path=$files[0].FullName;digest=(Get-FileHash -LiteralPath $files[0].FullName).Hash}
+ }
+ $evidence=Join-Path $report.FullName 'lab-result.json'
+ Copy-Item -FromSession $labSession -LiteralPath $result.path -Destination $evidence
+ if((Get-LabSha $evidence) -ne $result.digest){throw 'Evidence copy mismatch'}
+ $summary.details=Get-Content -Raw -LiteralPath $evidence|ConvertFrom-Json
+ if($result.status -ne 0 -or $summary.details.passed -ne $true -or $summary.details.revision -ne $revision -or $summary.details.runId -cne $runId -or $summary.details.installerSha256 -ne $InstallerSha256){throw 'Guest test failed. Inspect lab-result.json'}
+ foreach($step in @('baseVerified','browserCallback','editorReady','cancel','corruptionRejected','verifiedDownload','deferred','saved','handoffStopped','fullInstall','targetVerified','reopened','savedContentAfterExplicitOpen','agentReused')){
+   if($summary.details.checks.$step -isnot [bool] -or !$summary.details.checks.$step){throw 'Incomplete guest results'}
+ }
+ Assert-LabUpdateVM
+ $summary.result='passed'
+} finally {
+ if($labSession){Remove-PSSession -Session $labSession}
+ [IO.File]::WriteAllText($outFile,($summary|ConvertTo-Json -Depth 15),[Text.UTF8Encoding]::new($false))
+}
