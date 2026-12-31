@@ -38,6 +38,9 @@ function Assert-LabUpdateVM {
   $d=Get-VHD -Path $record.disk
   if($d.VhdType -ne 'Differencing' -or $d.ParentPath -ne $record.parent -or $d.Path -ne $record.disk -or [string]$d.DiskIdentifier -cne $record.diskId -or $vm.Notes -cne ('EditorLM offline QA '+$runId) -or @(Get-VMSnapshot -VM $vm).Count){throw 'Requires the nominated disposable disk'}
 }
+function Test-LabExitSuccess($code) {
+  return ($code -is [int] -or $code -is [long]) -and $code -eq 0
+}
 function Get-LabSha([string]$file) {
   $h=[Security.Cryptography.SHA256]::Create()
   $s=[IO.File]::OpenRead($file)
@@ -69,7 +72,8 @@ try {
     $prepared.schema -cne 'editorlm.qa.windows.setup.v1' -or $prepared.base -cne $Base -or
     $prepared.installerSha256 -cne $record.setupSha256 -or $record.setupSha256 -cnotmatch '^[0-9a-f]{64}$' -or
     $prepared.isolated -isnot [bool] -or !$prepared.isolated -or $prepared.fresh -isnot [bool] -or !$prepared.fresh -or
-    $prepared.exitCode -isnot [int] -or $prepared.exitCode -ne 0 -or (Test-Path -LiteralPath (Join-Path $report.FullName 'guest-cleanup.json'))){
+    !(Test-LabExitSuccess $prepared.exitCode) -or $prepared.timedOut -isnot [bool] -or $prepared.timedOut -or
+    ($prepared.elapsedMs -isnot [int] -and $prepared.elapsedMs -isnot [long]) -or $prepared.elapsedMs -le 0 -or $prepared.elapsedMs -gt 600000 -or (Test-Path -LiteralPath (Join-Path $report.FullName 'guest-cleanup.json'))){
     throw 'Only a fresh guest created and verified for this run may be exercised'
  }
  $expectedRoot=Join-Path (Join-Path $env:LOCALAPPDATA 'Temp') $VMName
@@ -157,7 +161,7 @@ try {
   [IO.File]::WriteAllText((Join-Path $where 'input.json'),$text,[Text.UTF8Encoding]::new($false))
   $node
  }
- $support=@('windows-update-lab.cjs','windows-update-lab-main.cjs','windows-update-lab-provider.cjs','windows-update-lab-probe.cjs','scripts\test-report.cjs')
+ $support=@('windows-update-lab.cjs','windows-update-lab-main.cjs','windows-update-lab-readiness.cjs','windows-update-lab-provider.cjs','windows-update-lab-probe.cjs','scripts\test-report.cjs')
  foreach($name in $support){
   $src=if($name.StartsWith('scripts\')){Join-Path $repo $name}else{Join-Path $PSScriptRoot $name}
   $dest=Join-Path $lab.dir $name
@@ -173,16 +177,21 @@ try {
   $ErrorActionPreference='Stop'
   Set-Location -LiteralPath $where
   $log=Join-Path $where 'run.log'
-  $p=Start-Process -WindowStyle Hidden -FilePath $exe -WorkingDirectory $where -ArgumentList @('scripts\test-report.cjs','offline-update','node','windows-update-lab.cjs') -PassThru -Wait -RedirectStandardOutput $log -RedirectStandardError (Join-Path $where 'stderr.log')
+  $p=Start-Process -WindowStyle Hidden -FilePath $exe -WorkingDirectory $where -ArgumentList @('scripts\test-report.cjs','offline-update','node','windows-update-lab.cjs') -PassThru -RedirectStandardOutput $log -RedirectStandardError (Join-Path $where 'stderr.log')
+  [void]$p.Handle
+  if(!$p.WaitForExit(1650000)){
+    return [pscustomobject]@{timedOut=$true}
+  }
   $files=@(Get-ChildItem -LiteralPath (Join-Path $where 'test-reports') -Recurse -Filter 'lab-result.json' -File)
   if($files.Count -ne 1){throw ('Isolated run failed before writing evidence in '+$where)}
   [pscustomobject]@{status=$p.ExitCode;path=$files[0].FullName;digest=(Get-FileHash -LiteralPath $files[0].FullName).Hash}
  }
+ if($result.timedOut){$summary['runnerTimedOut']=$true;throw 'Isolated runner timeout. Preserve any active process.'}
  $evidence=Join-Path $report.FullName 'lab-result.json'
  Copy-Item -FromSession $labSession -LiteralPath $result.path -Destination $evidence
  if((Get-LabSha $evidence) -ne $result.digest){throw 'Evidence copy mismatch'}
  $summary.details=Get-Content -Raw -LiteralPath $evidence|ConvertFrom-Json
- if($result.status -ne 0 -or $summary.details.passed -ne $true -or $summary.details.revision -ne $revision -or $summary.details.runId -cne $runId -or $summary.details.installerSha256 -ne $InstallerSha256){throw 'Guest test failed. Inspect lab-result.json'}
+ if(!(Test-LabExitSuccess $result.status) -or $summary.details.passed -ne $true -or $summary.details.revision -ne $revision -or $summary.details.runId -cne $runId -or $summary.details.installerSha256 -ne $InstallerSha256){throw 'Guest test failed. Inspect lab-result.json'}
  foreach($step in @('baseVerified','browserCallback','editorReady','cancel','corruptionRejected','verifiedDownload','deferred','saved','handoffStopped','fullInstall','targetVerified','reopened','savedContentAfterExplicitOpen','agentReused')){
    if($summary.details.checks.$step -isnot [bool] -or !$summary.details.checks.$step){throw 'Incomplete guest results'}
  }

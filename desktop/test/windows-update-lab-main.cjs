@@ -30,6 +30,8 @@ const file = join(home,'Downloads','EditorLM Updates',settings.offer.file);
 const marker = name => fs.writeFileSync(join(root,stage+'-'+name),'1',{flag:'wx'});
 // Intercept the application boundary, not any OS prompt. Neither this adapter
 // nor the simulated confirmation calls a shell, installer or Windows launcher.
+const {observeCodex,isolateProtocol} = require('./lab-observer.cjs');
+isolateProtocol(app,process.execPath,copy,note);
 const updates = require('./editorlm-access/updates.cjs');
 const originalPrepare = updates.prepareInstaller;
 updates.prepareInstaller = async (destination, options) => {
@@ -122,7 +124,7 @@ function observe() {
     win.on('show',() => {
       if (/\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL()) && win.isVisible()) {
         note('editor-visible');
-        if (!inspection) inspection=inspectWorkspace(win).catch(()=>invalid('unusable-editor'));
+        if (!inspection) inspection=observeCodex(win,note,marker).catch(()=>invalid('unusable-editor'));
       }
     });
     win.webContents.on('did-finish-load', () => {
@@ -142,35 +144,6 @@ function observe() {
   });
 }
 
-async function inspectWorkspace(win) {
-  const state = function() {
-    const visible = el => {
-      const r=el.getBoundingClientRect();
-      return r.width>0 && r.height>0 && r.right>0 && r.bottom>0 && r.top<innerHeight && r.left<innerWidth &&
-        getComputedStyle(el).visibility!=='hidden' && !el.closest('[hidden],[inert],[aria-hidden="true"]');
-    };
-    const active = [...document.querySelectorAll('button,[role=button]')].filter(visible)
-      .filter(e=>!e.disabled && e.getAttribute('aria-disabled')!=='true');
-    const has = pattern => active.some(e=>pattern.test((e.innerText||e.getAttribute('aria-label')||'').trim()));
-    return {
-      login:has(/^Sign in with ChatGPT$/i),
-      recovery:has(/^(Try again|Reload window|Go to home)$/i),
-      editable:[...document.querySelectorAll('[contenteditable=true],textarea')].some(el=>visible(el)&&!el.disabled&&!el.readOnly),
-    };
-  };
-  for(let n=0;n<60 && !win.isDestroyed();n++) {
-    const main=win.webContents.mainFrame;
-    const frames=main.framesInSubtree.filter(f=>f!==main);
-    const flags=await Promise.all(frames.map(f=>Promise.race([
-      f.executeJavaScript('('+state.toString()+')()').catch(()=>null),wait(420,null)])));
-    if(flags.some(s=>s?.recovery)) {note('recovery');return;}
-    if(win.isVisible() && flags.some(s=>s?.login || s?.editable)) {
-      marker('usable');note('editor-usable',{login:flags.some(s=>s?.login),editable:flags.some(s=>s?.editable)});
-      return;
-    }
-    await wait(220);
-  }
-}
 async function watchProgress(win,number) {
   let previous;
   while (!win.isDestroyed()) {

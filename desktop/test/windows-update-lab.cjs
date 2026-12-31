@@ -41,7 +41,7 @@ const sample = join(home,'Documents/sample/work/sample.md');
 const checks = {};
 const result = {revision,runId:cfg.runId,checks,passed:false,registration:'loopback-test-double',urlDelivery:'second-instance',
   confirmation:'application-test-double',handoff:'inert',installSource:'independent-local-media',
-  relaunch:'explicit-copy',windowRestore:'not-run',previewRestore:'not-run',runs:[]};
+  protocolChecks:[],protocolRegistration:'validated-inert-copy',relaunch:'explicit-copy',windowRestore:'not-run',previewRestore:'not-run',runs:[]};
 const save = () => write(join(report,'lab-result.json'),result);
 function stage(name) {result.stage=name;save();console.log(name);}
 function passed(name) {checks[name]=true;save();}
@@ -87,7 +87,8 @@ function verifyScope() {
 
 // The physical URI handler is only read. No invocation or registry rewrite.
 // Inno runs with original lab media after the exercise has stopped completely.
-function windows(shouldInstall = false) {
+function windows(checkpoint) {
+  const shouldInstall = checkpoint==='before-install';
   verifyScope();
   const ps = [
     "$ErrorActionPreference='Stop'",
@@ -97,25 +98,47 @@ function windows(shouldInstall = false) {
     "$key=Get-Item -LiteralPath 'HKCU:\\Software\\Classes\\editorlm\\shell\\open\\command'",
     "$quote=[char]34",
     "$expected=[string]$quote + (Join-Path $env:LOCALAPPDATA 'Programs\\EditorLM Desktop\\EditorLM.exe') + $quote + ' --open-url -- ' + $quote + '%1' + $quote",
-    "if($key.GetValue('') -cne $expected){throw 'Protocol'}",
+    "$scheme=Get-Item -LiteralPath 'HKCU:\\Software\\Classes\\editorlm'",
+    "if($key.GetValue('') -cne $expected -or $scheme.GetValueNames() -cnotcontains 'URL Protocol' -or $scheme.GetValue('URL Protocol') -cne ''){throw 'Protocol'}",
+    "[Console]::WriteLine('protocol-verified')",
     ...(shouldInstall ? [
       "$f=Get-Item -LiteralPath $env:ELM_LAB_LOCAL_SETUP",
       "if($f.LinkType -or @(Get-Item -LiteralPath $f.FullName -Stream *|Where-Object Stream -eq 'Zone.Identifier').Count){throw 'Unsafe media'}",
       "$s=[IO.File]::OpenRead($f.FullName)",
       "try{",
-      "if((Get-FileHash -LiteralPath $f.FullName).Hash -ne $env:ELM_LAB_PIN){throw 'Wrong media'}",
+      "$hash=[Security.Cryptography.SHA256]::Create()",
+      "try{if([BitConverter]::ToString($hash.ComputeHash($s)).Replace('-','') -ne $env:ELM_LAB_PIN){throw 'Wrong media'}}finally{$hash.Dispose()}",
       "$log='/LOG='+$quote+$env:ELM_LAB_LOG+$quote",
-      "$proc=Start-Process -FilePath $f.FullName -WindowStyle Hidden -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',$log) -Wait -PassThru",
-      "if($proc.ExitCode -ne 0){throw 'Install failed'}",
+      "$timer=[Diagnostics.Stopwatch]::StartNew()",
+      "$proc=Start-Process -FilePath $f.FullName -WindowStyle Hidden -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',$log) -PassThru",
+      "[void]$proc.Handle",
+      "$finished=$proc.WaitForExit([int][Math]::Max(0L,(600000L-$timer.ElapsedMilliseconds)))",
+      "$code=if($finished){$proc.ExitCode}else{$null}",
+      "$timer.Stop()",
+      "[Console]::WriteLine((@{timedOut=!$finished;elapsedMs=$timer.ElapsedMilliseconds;exitCode=$code}|ConvertTo-Json -Compress))",
+      "if(!$finished){throw 'Install timeout'}",
+      "if($code -isnot [int] -or $code -ne 0){throw 'Install failed'}",
       "}finally{$s.Dispose()}",
     ] : []),
   ].join('\n');
   const response = spawnSync(join(process.env.WINDIR,'System32/WindowsPowerShell/v1.0/powershell.exe'),
     ['-NoProfile','-NonInteractive','-Command',ps],{windowsHide:true,stdio:'pipe',encoding:'utf8',
       env:{...process.env,ELM_LAB_LOCAL_SETUP:media,ELM_LAB_PIN:cfg.sha256,ELM_LAB_LOG:setup}});
+  const output=(response.stdout || '').trim().split(/\r?\n/);
+  if (output[0]==='protocol-verified') result.protocolChecks.push(checkpoint);
+  if (shouldInstall && output[1]) {
+    const {timedOut,elapsedMs,exitCode} = JSON.parse(output[1]);
+    result.installation={timedOut,elapsedMs,exitCode};
+  }
   if (response.status !== 0) {
-    result.platformFailure = (response.stderr||'').match(/Wrong media|Unsafe media|Not VM|Busy|Protocol|Install failed/)?.[0] || 'system';
-    check(false,shouldInstall?'silent-install':'platform-verification');
+    result.platformFailure=(response.stderr||'').match(/Wrong media|Unsafe media|Not VM|Busy|Protocol|Install failed|Install timeout/)?.[0] || 'system';
+    check(false,result.installation?.timedOut ? 'silent-install-timeout' : shouldInstall?'silent-install':'platform-verification');
+  }
+  check(output[0]==='protocol-verified','missing-protocol-check');
+  if (shouldInstall) {
+    const timing = result.installation;
+    check(timing?.timedOut===false && timing.exitCode===0 && Number.isSafeInteger(timing.elapsedMs) &&
+      timing.elapsedMs>0 && timing.elapsedMs<=600000,'missing-install-timing');
   }
 }
 
@@ -156,6 +179,7 @@ function makeCopy(phase, deployment, pins) {
   manifest.main='./out/lab.mjs';
   write(join(app,'package.json'),manifest);
   fs.copyFileSync(join(__dirname,'windows-update-lab-main.cjs'),join(out,'lab.cjs'),fs.constants.COPYFILE_EXCL);
+  fs.copyFileSync(join(__dirname,'windows-update-lab-readiness.cjs'),join(out,'lab-observer.cjs'),fs.constants.COPYFILE_EXCL);
   fs.writeFileSync(join(out,'lab.mjs'),"import './lab.cjs';\nimport './main.js';\n",{flag:'wx'});
   write(join(out,'editorlm-access/deployment.json'),deployment);
 }
@@ -241,7 +265,11 @@ async function launch(phase, version, deployment, stats) {
   check(run.exitCode === 0 && !has('error') && !run.events.some(e=>e.event.startsWith('probe-error-')),'editor-test-incomplete');
   check(has('active-core-agent') && ok('/ready') && ok('/workspace-ready') &&
         run.startup.ready && run.startup.core && !run.startup.failed,'readiness');
-  check(has('present-request') && has('editor-visible') && has('editor-usable') &&
+  const registrations=run.events.filter(e=>e.event==='protocol-registration-isolated');
+  check(registrations.length===1 && registrations[0].exactArguments===true,'unexpected-registration-arguments');
+  check(has('present-request') && has('editor-visible') &&
+    run.events.some(e=>e.event==='editor-usable' && e.extensionId===codex && e.assistant===true &&
+      e.activeFrame===true && e.unobscured===true && e.width>0 && e.height>0 && e.login===true) &&
     run.events.findIndex(e=>e.event==='present-request')<run.events.findIndex(e=>e.event==='editor-visible') &&
     !run.events.some(e=> /^(recovery|\/workspace-(failed|trust|consent|agent-recovery))$/.test(e.event)),'window-usability');
   check(stats.redemptions===1 && stats.browserReturns===1 && stats.fixtureRejectedByInstalledKey,'callback-isolation');
@@ -275,7 +303,7 @@ async function launch(phase, version, deployment, stats) {
 
 async function exercise() {
   stage('scope');
-  verifyScope();windows();
+  verifyScope();windows('before-base');
   result.installerSha256 = await digest(media);
   check(result.installerSha256===cfg.sha256,'lab-media-hash');
   verifyApp(base);
@@ -316,15 +344,16 @@ async function exercise() {
     stage('independent-local-install');
     const t = Date.now();
     check(await digest(media)===cfg.sha256 && path.relative(media,downloaded) !== '','lab-source');
-    windows(true);
+    windows('before-install');
     result.installMs=Date.now()-t;
     check(fs.existsSync(setup) && fs.statSync(setup).size>0,'missing-install-log');
     passed('fullInstall');
-    windows();
+    windows('after-install');
     verifyApp(target);
     check(json(join(access,'deployment.json')).publicKey===production.publicKey,'changed-issuer');
     passed('targetVerified');
     await launch('after',target,lab.deployment,lab.stats);
+    windows('after-reopen');
     result.agentAfter=registryEvidence(pin,audio.version);
     check(JSON.stringify(result.agentBefore)===JSON.stringify(result.agentAfter),'agent-reinstalled');
     passed('agentReused');

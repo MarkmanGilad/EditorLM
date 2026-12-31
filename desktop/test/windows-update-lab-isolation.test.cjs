@@ -8,7 +8,7 @@ const path = require('node:path');
 const {randomUUID} = require('node:crypto');
 const {spawnSync} = require('node:child_process');
 
-test('a lost Direct session preserves the guest, wrong ownership is refused, and cleanup can retry without ready.json',
+test('cleanup handles a lost Direct session, a locked disk after removal and a claimed name without ready.json',
   {skip:process.platform !== 'win32'}, t => {
   const tmp = fs.realpathSync.native(require('node:os').tmpdir());
   const local = fs.realpathSync.native(path.join(process.env.LOCALAPPDATA,'Temp'));
@@ -44,6 +44,8 @@ $global:off=$false
 $global:removed=$false
 $global:attach=$false
 $global:failures=0
+$global:claimed=$false
+$global:held=$null
 function Get-VM([guid]$Id){
  if($Id -ne [guid]$global:mock.Id){throw 'Wrong mock ID'}
  if(!$global:removed){
@@ -55,6 +57,11 @@ function Get-VHD([string]$Path){
  [pscustomobject]@{Path=$global:mock.disk;VhdType='Differencing';ParentPath=$global:mock.parent
   DiskIdentifier=$global:mock.diskId;Attached=$global:attach}
 }
+function Get-CimInstance($Namespace,$ClassName,$Filter) {
+ if($Namespace -cne 'root\virtualization\v2' -or $ClassName -cne 'Msvm_ComputerSystem' -or
+    $Filter -cne "Name='$($global:mock.Id)' OR ElementName='$($global:mock.Name)'"){throw 'Unscoped query'}
+ if(!$global:removed -or $global:claimed){[pscustomobject]@{ElementName=$global:mock.Name}}
+}
 function Get-VMHardDiskDrive($VM){[pscustomobject]@{Path=$global:mock.disk}}
 function Get-VMSnapshot($VM){}
 function Get-VMNetworkAdapter($VM){}
@@ -62,6 +69,7 @@ function New-PSSession($VMId,$Credential){throw 'simulated-session-failure'}
 function Remove-VM($VM,[switch]$Force,[switch]$Confirm){
  if($VM.Id -ne $global:mock.Id -or !$global:off -or $global:attach){throw 'Unsafe operation attempted'}
  $global:removed=$true
+ $global:held=[IO.File]::Open($global:mock.disk,'Open','Read','None')
 }
 $credential=[pscredential]::new('Tester',[Security.SecureString]::new())
 $opt=@{Action='Cleanup';ReportDirectory=$env:ELM_MOCK;Credential=$credential;VMId=[guid]::NewGuid()}
@@ -73,8 +81,20 @@ $global:attach=$true
 try{& $env:ELM_HELPER @opt}catch{if($_.Exception.Message -notmatch 'detached disk required'){throw};$global:failures++}
 if($global:removed -or $global:failures -ne 3 -or !(Test-Path -LiteralPath $global:mock.disk)){throw 'Premature removal'}
 $global:attach=$false
+try{& $env:ELM_HELPER @opt}catch{
+ if(!$global:removed -or !$global:held -or !(Test-Path -LiteralPath (Join-Path $env:ELM_MOCK 'guest-unregistered.json'))){throw}
+ $global:failures++
+}finally{if($global:held){$global:held.Dispose()}}
+$global:claimed=$true
+try{& $env:ELM_HELPER @opt}catch{if($_.Exception.Message -notmatch 'still registered'){throw};$global:failures++}
+$global:claimed=$false
+$source=Join-Path $env:ELM_MOCK 'machine.json'
+$original=[IO.File]::ReadAllBytes($source)
+[IO.File]::AppendAllText($source,' ')
+try{& $env:ELM_HELPER @opt}catch{if($_.Exception.Message -notmatch 'prior removal proof'){throw};$global:failures++}
+finally{[IO.File]::WriteAllBytes($source,$original)}
+if(!$global:removed -or $global:failures -ne 6 -or !(Test-Path -LiteralPath $global:mock.disk)){throw 'Missing preservation'}
 & $env:ELM_HELPER @opt
-if(!$global:removed){throw 'Missing removal'}
 `;
   const ps=path.join(process.env.WINDIR,'System32/WindowsPowerShell/v1.0/powershell.exe');
   const r=spawnSync(ps,['-NoProfile','-NonInteractive','-Command',source],{
@@ -83,7 +103,94 @@ if(!$global:removed){throw 'Missing removal'}
   });
   assert.equal(r.status,0,r.stderr);
   const attempts=fs.readdirSync(report).filter(f=>f.startsWith('guest-cleanup')).map(f=>JSON.parse(fs.readFileSync(path.join(report,f))));
-  assert.equal(attempts.length,4);
+  assert.equal(attempts.length,7);
   assert.equal(attempts.filter(a=>a.attempted && a.removedDisk && a.removedVM && a.removedTemporaryFiles).length,1);
   assert.equal(fs.existsSync(folder),false);
+});
+
+test('setup receipts accept a numeric zero on both Windows PowerShell and PowerShell 7', {skip:process.platform!=='win32'}, () => {
+  const source=String.raw`
+$ErrorActionPreference='Stop'
+$tokens=$null;$errors=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile($env:ELM_HELPER,[ref]$tokens,[ref]$errors)
+if($errors){throw 'Syntax error'}
+$f=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Test-LabExitSuccess'},$false)
+if(!$f){throw 'Required helper missing'}
+$function=[scriptblock]::Create($f.Extent.Text)
+. $function
+$record=[pscustomobject]@{exitCode=0}|ConvertTo-Json|ConvertFrom-Json
+foreach($v in @($record.exitCode,[int]0,[long]0)){
+ if(!(Test-LabExitSuccess $v)){throw 'Numeric zero rejected'}
+}
+foreach($v in @('0',$false,$true,$null,1,-1,[double]0)){
+ if(Test-LabExitSuccess $v){throw 'Incorrect exit code accepted'}
+}
+`;
+  const env={...process.env,ELM_HELPER:path.join(__dirname,'windows-isolated-update.ps1')};
+  for(const exe of [path.join(process.env.WINDIR,'System32/WindowsPowerShell/v1.0/powershell.exe'),'pwsh.exe']){
+    const r=spawnSync(exe,['-NoProfile','-NonInteractive','-Command',source],{windowsHide:true,encoding:'utf8',env});
+    if(exe==='pwsh.exe' && r.error?.code==='ENOENT')continue;
+    assert.equal(r.status,0,r.stderr);
+  }
+});
+
+const {codexFrame,inspectLayer,observeCodex,isolateProtocol}=require('./windows-update-lab-readiness.cjs');
+
+test('a test-copy registration is observed but cannot overwrite the installed protocol',()=>{
+  const events=[];
+  const app={setAsDefaultProtocolClient(){assert.fail('unexpected write to registry');}};
+  const scratch=path.resolve('copy-before'), exe=path.join(scratch,'EditorLM.exe');
+  assert.throws(()=>isolateProtocol(app,path.join('elsewhere','EditorLM.exe'),scratch,()=>{}));
+  isolateProtocol(app,exe,scratch,(key,entry)=>events.push({key,...entry}));
+  assert.equal(app.setAsDefaultProtocolClient('editorlm',exe,['--open-url','--']),true);
+  assert.equal(app.setAsDefaultProtocolClient('editorlm',exe,[]),false);
+  assert.equal(app.setAsDefaultProtocolClient('other',exe,['--open-url','--']),false);
+  assert.equal(app.setAsDefaultProtocolClient('editorlm','unrelated',['--open-url','--']),false);
+  assert.deepEqual(events.map(e=>e.exactArguments),[true,false,false,false]);
+  assert.ok(events.every(e=>e.key==='protocol-registration-isolated'));
+});
+
+test('only an unobstructed signed-out Codex sidebar qualifies, never a text editor or a covered frame',async()=>{
+  const url='vscode-webview://lab/index.html?id=lab&extensionId=openai.chatgpt&editorlmAssistant=1';
+  for(const invalid of [url.replace('chatgpt','other'),url.replace('=1','=0'),url.replace('vscode-webview','https'),
+      url.replace('/index','/fake'),'about:blank'])assert.equal(codexFrame(invalid),false);
+  assert.equal(codexFrame(url),true);
+  const element=()=>({isConnected:true,checkVisibility:()=>true,closest:()=>null,getAttribute:()=>null,
+    clientTop:0,clientLeft:0,offsetWidth:320,offsetHeight:200,
+    getBoundingClientRect(){return {left:12,top:8,width:this.offsetWidth,height:this.offsetHeight};},
+    contains(item){return item===this;}});
+  const button=Object.assign(element(),{innerText:'Sign in with ChatGPT',click(){assert.fail('sign-in input');}});
+  const body={querySelectorAll:()=>[button],elementFromPoint:()=>button};
+  const active=Object.assign(element(),{contentDocument:body});
+  const wrapper={location:{href:url},getElementById:id=>id==='active-frame'?active:null,elementFromPoint:()=>active};
+  const outer=Object.assign(element(),{src:url});
+  const workbench={querySelectorAll:()=>[outer],elementFromPoint:()=>outer};
+  const point=inspectLayer(wrapper,url,null);
+  assert.deepEqual(inspectLayer(workbench,url,point),{width:320,height:200});
+  for(const layer of [body,wrapper,workbench]){
+    const old=layer.elementFromPoint;
+    layer.elementFromPoint=()=>element();
+    assert.equal(layer===workbench ? inspectLayer(workbench,url,point) : inspectLayer(wrapper,url,null),null);
+    layer.elementFromPoint=old;
+  }
+  button.innerText='Text editor';
+  assert.equal(inspectLayer(wrapper,url,null),null);
+  button.innerText='Try again';
+  assert.deepEqual(inspectLayer(wrapper,url,null),{recovery:true});
+  button.innerText='Sign in with ChatGPT';
+  button.disabled=true;
+  assert.equal(inspectLayer(wrapper,url,null),null);
+  button.disabled=false;
+  outer.offsetWidth=0;
+  assert.equal(inspectLayer(workbench,url,point),null);
+  outer.offsetWidth=320;
+  // Execute the exact two serialized probes against synthetic DOMs only.
+  const execute=doc=>async source=>require('node:vm').runInNewContext(source,{document:doc});
+  const frame={url,executeJavaScript:execute(wrapper)};
+  const main={framesInSubtree:[frame],executeJavaScript:execute(workbench)};
+  const win={webContents:{mainFrame:main},isDestroyed:()=>false,isMinimized:()=>false,isVisible:()=>true};
+  const seen=[];
+  await observeCodex(win,(event,data)=>seen.push({event,...data}),marker=>seen.push({marker}));
+  assert.deepEqual(seen,[{event:'editor-usable',extensionId:'openai.chatgpt',assistant:true,
+    activeFrame:true,unobscured:true,login:true,editable:false,width:320,height:200},{marker:'usable'}]);
 });
