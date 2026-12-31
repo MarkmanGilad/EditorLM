@@ -134,14 +134,20 @@ async function main() {
     corrupt=true;
     assert.equal((await tools.components({...options(),userData:rollback})).folder,prior.folder);
     corrupt=false;
-    assert.equal((await tools.components({...options(),userData:rollback})).version,target);
+    const trial=await tools.components({...options(),userData:rollback});
+    assert.equal(trial.version,target);
+    const persistence=tools.compare(target,'2.7.60')>=0 && require('./tagging-persistence.cjs');
+    const tagged=join(root,'project-with-tags');
+    const saved=persistence && await persistence.seed(join(trial.folder,'editorlm.editorlm'),tagged);
     // Leave the candidate unconfirmed to exercise the real fallback on restart.
     const recovered=await tools.components({...options(),userData:rollback});
     assert.equal(recovered.folder,prior.folder);
     assert.equal(recovered.rejected,candidateDigest);
+    if (saved) await persistence.registerOnFallback(join(recovered.folder,'editorlm.editorlm'),tagged,saved);
     const direct=await tools.components({...options(),userData:join(root,'direct')});
     assert.equal(direct.version,target);
     await direct.confirm();
+    if (saved) await persistence.editAgain(join(direct.folder,'editorlm.editorlm'),tagged,saved);
     platform='macos';
     const portable=await tools.components({...options(),userData:join(root,'portable')});
     assert.equal(portable.version,target);
@@ -149,7 +155,7 @@ async function main() {
     assert.equal(json(join(builtin,'editorlm','package.json')).version,base);
     console.log(JSON.stringify({base,previous:old.version,target,digest:candidateDigest,files:next.files.length,siblings,
       windowsWorkbench:!!workbench,fixtureKeys:true,simulatedGrants:true,activeDownloads:1,reopenDownloads:0,
-      preservesSource:true,corruptionRejected:true,rollbackToConfirmed:true,macEnvelopePortableOnly:true,nativeMac:false}));
+      tagRecovery:!!saved,preservesSource:true,corruptionRejected:true,rollbackToConfirmed:true,macEnvelopePortableOnly:true,nativeMac:false}));
   } finally {
     global.fetch=originalFetch;
   }

@@ -278,15 +278,20 @@ async function main() {
     assert.deepEqual(fs.readFileSync(note),noteBytes);
     offline=false;
     const rollback = {...options,userData:join(root,'rollback')};
-    assert.equal((await tools.components(rollback)).version,target);
+    const trial=await tools.components(rollback);
+    assert.equal(trial.version,target);
+    const persistence=tools.compare(target,'2.7.60')>=0 && require('./tagging-persistence.cjs');
+    const tagged=join(root,'project-with-tags');
+    const saved=persistence && await persistence.seed(join(trial.folder,'editorlm.editorlm'),tagged);
     const rejected=await tools.components(rollback);
     assert.equal(rejected.rejected,digest);
     assert(!rejected.folder);
+    if (saved) await persistence.editAgain(ext,tagged,saved);
     console.log(JSON.stringify({platform:process.platform,arch:process.arch,version:target,base,sha256:digest,
       bytes:bytes.length,files:bundle.files.length,otherBuiltins:other,activeDownloads:1,secondLaunchDownloads:0,
       checkedExtensions:[...replaced],
       hebrewPdf:true,tableValues:2,workbench:!!workbench,
-      registration:true,restoredAfterFailure:true,simulatedGrants:true,realSchoolConnection:false}));
+      tagRecovery:!!saved,registration:true,restoredAfterFailure:true,simulatedGrants:true,realSchoolConnection:false}));
   } finally {
     global.fetch = originalFetch;
     const changes=inspect('rollback-or-exit');

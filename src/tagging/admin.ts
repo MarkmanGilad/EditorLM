@@ -88,8 +88,10 @@ async function erase(root: string, state: VerifiedTags, target: PurgeTarget, gua
   if (!("all" in target)) await state.files.validate();
   guard();
   const result = await purgeTags(root, target, plan);
-  if (result.retained.length) void vscode.window.showWarningMessage(tr("המחיקה חלקית. נותרו גיבויים בתיקיית הפרויקט.",
-    "Erasure incomplete. Backups remain in this project.") + " " + result.retained.join(", "));
+  if (result.retained.length) void vscode.window.showWarningMessage(tr(
+    "המחיקה לא הושלמה. גיבויים או קבצים זמניים עלולים להכיל תגיות והערות. בדקו אותם לפני שיתוף הפרויקט.",
+    "Erasure incomplete. Backups or temporary files may contain tags and notes. Check them before sharing the project.")
+    + " " + result.retained.join(", "));
   return true;
 }
 

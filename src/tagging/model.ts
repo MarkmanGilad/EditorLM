@@ -3,7 +3,7 @@ import type { SourceVersion } from "../sources/sourceRegistry.js";
 import { tagSearchKey, type ContentKind, type PanelTag } from "./panelContract.js";
 
 export type TagProblem = "invalid" | "duplicate" | "changed" | "outside_project" | "missing" | "unavailable"
-  | "unmapped" | "mixed" | "technical" | "reading_order" | "recovery_required" | "busy" | "conflict" | "too_large";
+  | "unmapped" | "mixed" | "technical" | "reading_order" | "recovery_required" | "disk_full" | "busy" | "conflict" | "too_large";
 
 export class TagError extends Error {
   constructor(public readonly code: TagProblem) { super("tagging_" + code); }

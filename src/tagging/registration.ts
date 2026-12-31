@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { onInterfaceLocaleChanged } from "../ui/interfaceLocale.js";
 import { ProjectTags } from "./host.js";
+import { recoverTagPublication } from "./store.js";
 
 export const tagCommands = ["show", "open", "text", "passage", "documents", "quick", "details", "back",
   "preview", "undo", "redo", "toggle"] as const;
@@ -30,6 +31,8 @@ export function registerTagging(context: vscode.ExtensionContext, watcher: vscod
     if (disposed || ticket !== generation || root?.fsPath !== singleRoot()?.fsPath) return;
     if (authorized && root) {
       if (!current) {
+        await recoverTagPublication(root.fsPath).catch(() => {}); // A live writer or unavailable DB must not bypass ordinary checks.
+        if (disposed || ticket !== generation || root.fsPath !== singleRoot()?.fsPath) return;
         const host: ProjectTags = new ProjectTags(context, root.fsPath,
           () => !disposed && singleRoot()?.fsPath === root.fsPath,
           retired => {

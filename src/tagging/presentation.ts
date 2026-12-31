@@ -25,6 +25,7 @@ const problems: Record<TagProblem, [string, string]> = {
   technical: ["הבחירה כוללת כיתוב עזר. סמנו רק את התוכן הרצוי.", "The selection includes generated labels. Select the content only."],
   reading_order: ["סדר הקריאה באזור שסומן אינו ודאי. בדקו את המקור.", "The reading order is unreliable here. Check the original."],
   recovery_required: ["לא ניתן לקרוא בבטחה את התיוגים. שמרו את המסד הקיים ובדקו את אפשרויות השחזור.", "Tags cannot be read safely. Preserve the database and check recovery options."],
+  disk_full: ["אין מספיק מקום לשמירת התיוגים. פנו מקום בכונן ונסו שוב.", "There is not enough space to save tags. Free up disk space and try again."],
   busy: ["התיוגים בשימוש כרגע. נסו שוב בעוד רגע.", "Tags are busy. Please retry shortly."],
   conflict: ["נמצאו נתונים סותרים. אל תמחקו עותקים לפני בירור.", "Conflicting records were found. Preserve all copies for review."],
   too_large: ["הבחירה גדולה מדי. פצלו אותה ונסו שוב.", "The selection is too large. Try smaller groups."],

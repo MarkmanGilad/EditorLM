@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { migrationActive } from "../project/projectMigrationInspection.js";
 import { acquireOwnedFileLock } from "../shared/ownedFileLock.js";
 import { tagLock } from "./storagePath.js";
+import { checkScratch, finishScratch, pendingScratch, reserveScratch, settleScratch } from "./publication.js";
 import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
@@ -22,6 +23,8 @@ function failure(error: unknown): never {
   if (error instanceof TagError) throw error;
   const code = (error as { errcode?: number }).errcode;
   if (code !== undefined && [5, 6].includes(code & 255)) throw new TagError("busy");
+  if (code !== undefined && (code & 255) === 13 || (error as NodeJS.ErrnoException).code === "ENOSPC")
+    throw new TagError("disk_full");
   if (["EACCES", "EPERM", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw new TagError("busy");
   throw new TagError("recovery_required");
 }
@@ -190,10 +193,11 @@ function commit(root: string, token: string, action: Action, automatic: boolean,
   const { file, fileId } = inspect(root);
   if (!fileId && token || !fileId && !Array.isArray(action)) throw new TagError("changed");
   const project = fileId ? readProjectIdentity(root).id : ensureProjectIdentity(root).id;
-  const initial = !fileId ? path.join(path.dirname(file), ".new-tags-" + randomUUID()) : undefined;
-  if (initial) fs.closeSync(fs.openSync(initial, "wx", 0o600));
-  const db = connect(initial ?? file, false);
+  const nextToken = randomUUID();
+  let initial = !fileId ? reserveScratch(root, project, path.join(path.dirname(file), ".new-tags-" + nextToken), nextToken) : undefined;
+  let connection: DatabaseSync | undefined;
   try {
+    const db = connection = connect(initial?.file ?? file, false);
     const result = transaction(db, () => {
       if (!fileId) initialize(db, project);
       const meta = identity(db, project, !fileId);
@@ -209,7 +213,7 @@ function commit(root: string, token: string, action: Action, automatic: boolean,
           pruneHistory(db, Date.now());
         }
       } else reverse(db, project, action === "redo");
-      const next = { revision: meta.revision + 1, token: randomUUID() };
+      const next = { revision: meta.revision + 1, token: nextToken };
       db.prepare("UPDATE metadata SET revision=?,token=? WHERE id=1").run(next.revision, next.token);
       if (fileId && inspect(root).fileId !== fileId) throw new TagError("conflict");
       confirm?.();
@@ -217,21 +221,23 @@ function commit(root: string, token: string, action: Action, automatic: boolean,
     });
     if (initial) {
       db.close();
-      fs.linkSync(initial, file);
-      fs.unlinkSync(initial);
+      checkScratch(initial);
+      fs.linkSync(initial.file, file);
+      finishScratch(initial, file);
+      initial = undefined;
     }
     const after = inspect(root);
     if (!after.fileId || fileId && after.fileId !== fileId) throw new TagError("conflict");
     remember(file, after.fileId, result);
     return result.token;
   } finally {
-    if (db.isOpen) db.close();
-    if (initial && fs.existsSync(initial)) fs.unlinkSync(initial);
+    if (connection?.isOpen) connection.close();
+    if (initial) finishScratch(initial, file);
   }
 }
 
 function checkRootForLock(root: string) {
-  if (!fileInfo(path.join(root, ".editorlm"), true)) throw new TagError("outside_project");
+  if (!fileInfo(root, true) || !fileInfo(path.join(root, ".editorlm"), true)) throw new TagError("outside_project");
   const lock = path.join(root, tagLock);
   fileInfo(lock);
   fileInfo(lock + ".recovery");
@@ -255,7 +261,14 @@ async function ownWrites<T>(root: string, run: () => Promise<T>, upgrading = fal
       continue;
     }
     try {
-      if (!upgrading) requireWritable(root);
+      if (!upgrading) {
+        requireWritable(root);
+        settleScratch(root, path.join(root, tagDatabase), pendingScratch(root, path.join(root, tagBackups)),
+          (file, project, token, initial) => {
+            const state = load(file, project, true);
+            if (state.token !== token || initial && state.revision !== 1) throw new TagError("conflict");
+          });
+      }
       return await run();
     } finally { await handle.release(); }
   }
@@ -280,6 +293,13 @@ function serialize<T>(root: string, task: () => Promise<T>): Promise<T> {
   queue.set(root, done);
   void done.then(() => { if (queue.get(root) === done) queue.delete(root); });
   return next;
+}
+
+/** The trusted Desktop session can finish a dead writer's first publication.
+ * Ordinary opens skip the lock entirely. Agent and other read-only callers never enter here. */
+export async function recoverTagPublication(root: string): Promise<void> {
+  if (!pendingScratch(root, path.join(root, tagBackups)).length) return;
+  await serialize(root, async () => {});
 }
 
 interface WriteOptions {
@@ -346,19 +366,24 @@ async function saveBackup(root: string, token: string) {
   const db = connect(file, true);
   const name = Date.now() + "-" + randomUUID() + ".sqlite";
   const output = backupPath(root, name);
-  const scratch = output + ".tmp";
+  let stage: ReturnType<typeof reserveScratch> | undefined;
   try {
-    if (identity(db, readProjectIdentity(root).id).token !== token) throw new TagError("changed");
+    const project = readProjectIdentity(root).id;
+    if (identity(db, project).token !== token) throw new TagError("changed");
+    stage = reserveScratch(root, project, output + ".tmp", token);
     // SQLite takes one consistent, compact snapshot without copying deleted pages.
     // No file copy of a live database, and no backup callback waiting on an idle host.
-    db.prepare("VACUUM INTO ?").run(scratch);
-    const state = load(scratch, readProjectIdentity(root).id, true);
+    db.prepare("VACUUM INTO ?").run(stage.file);
+    checkScratch(stage);
+    const state = load(stage.file, project, true);
     if (state.token !== token || tagToken(root) !== token) throw new TagError("changed");
-    fs.renameSync(scratch, output);
+    checkScratch(stage);
+    if (fileInfo(output)) throw new TagError("conflict");
+    fs.renameSync(stage.file, output);
     trimBackups(root, name);
   } finally {
     db.close();
-    if (fileInfo(scratch)) fs.unlinkSync(scratch);
+    if (stage) finishScratch(stage);
   }
 }
 
@@ -524,6 +549,10 @@ export function purgeTags(root: string, target: PurgeTarget, preview: ReturnType
       try { checkedBackup(root, name); fs.unlinkSync(backupPath(root, name)); }
       catch { retained.push(name); }
     }
+    // An abandoned, unverifiable staging file may still contain a private note.
+    // Report the location without inspecting it or exposing arbitrary filenames.
+    for (const file of pendingScratch(root, path.join(root, tagBackups), false))
+      retained.push(path.relative(root, file).split(path.sep).join("/"));
     return { retained };
   });
 }
