@@ -33,6 +33,63 @@ test('a verified installer survives restart and a cancelled retry; damaged bytes
   assert.deepEqual(await fs.readFile(file), payload);
 });
 
+test('disk exhaustion and a locked installer leave the old file and never announce readiness',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-space-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const leaf='EditorLM-Setup-3.1.1.exe',file=path.join(dir,leaf);
+  const previous=Buffer.from('previous file'),payload=Buffer.from('synthetic installer, never executed');
+  await fs.writeFile(file,previous);
+  const events=[];
+  const options={origin:'https://account.example',access:'fixture',route:'/download?platform=windows',
+    blobPath:'3.1.1/windows/'+leaf,bytes:payload.length,sha256:createHash('sha256').update(payload).digest('hex'),
+    signal:new AbortController().signal,report:e=>events.push(e.phase)};
+  const location='https://editorlmpilotfilesilc.blob.core.windows.net/desktop-installers/'+options.blobPath+'?sp=r&sr=b&spr=https';
+  t.mock.method(global,'fetch',async url=>{
+    if (String(url)===options.origin+options.route) return new Response(null,{status:303,headers:{location}});
+    assert.equal(String(url),location);
+    return new Response(payload,{headers:{'content-length':String(payload.length)}});
+  });
+  // Force a real short write before the disk reports full, without filling the host drive.
+  const open=fs.open;
+  let partial=0;
+  const fault=t.mock.method(fs,'open',async (name,...args)=>{
+    const handle=await open(name,...args);
+    if (name.startsWith(file+'.') && name.endsWith('.part')) {
+      const write=handle.write.bind(handle);
+      t.mock.method(handle,'write',async (data,offset,length,position)=>{
+        if(partial) throw Object.assign(Error('test disk full'),{code:'ENOSPC'});
+        const r=await write(data,offset,Math.min(6,length),position);
+        partial=r.bytesWritten;
+        return r;
+      });
+    }
+    return handle;
+  });
+  const checkFailed=async code=>{
+    events.length=0;
+    await assert.rejects(prepareInstaller(file,options),{code});
+    assert(!events.includes('verified'));
+    assert.deepEqual(await fs.readdir(dir),[leaf]);
+    assert.deepEqual(await fs.readFile(file),previous);
+  };
+  try { await checkFailed('ENOSPC'); assert.equal(partial,6); }
+  finally { fault.mock.restore(); }
+  const rename=fs.rename;
+  const locked=t.mock.method(fs,'rename',async (from,to)=>{
+    if (to===file) throw Object.assign(Error('test destination busy'),{code:'EPERM'});
+    return rename(from,to);
+  });
+  try { await checkFailed('EPERM'); }
+  finally { locked.mock.restore(); }
+  events.length=0;
+  await prepareInstaller(file,options);
+  assert.equal(events.at(-1),'verified');
+  assert.equal(events.filter(e=>e==='verified').length,1);
+  assert.deepEqual(await fs.readFile(file),payload);
+  assert.deepEqual(await fs.readdir(dir),[leaf]);
+  if(process.platform==='win32') assert.match(await fs.readFile(file+':Zone.Identifier','utf8'),/ZoneId=3/);
+});
+
 test('new and cached installers report ready once, only after the final file is usable', async t => {
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-confirm-'));
   t.after(()=>fs.rm(dir,{recursive:true,force:true}));
