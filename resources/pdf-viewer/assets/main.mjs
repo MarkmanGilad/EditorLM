@@ -94,10 +94,69 @@ document.addEventListener(
   true
 );
 
+// A desktop webview can fetch the bundled module, but the cross-origin
+// import() inside PDF.js's tiny bootstrap worker can stall in VSCodium.
+// Decode off the UI thread, sharing one real worker across document reloads.
+let workerStopped = false;
+async function prepareDesktopWorker() {
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
+  let worker;
+  function stop() {
+    workerStopped = true;
+    lifetime.abort();
+    worker?.terminate();
+    PDFViewerApplicationOptions.set("workerPort", null);
+  }
+  function failed() {
+    if (signal.aborted) return;
+    stop();
+    detachTags?.();
+    // Keep the last rendered page. Never report a successful page change
+    // after a crash or silently switch to parsing the file on the UI thread.
+    const notice = document.getElementById("viewer-alert");
+    notice.classList.remove("visuallyHidden");
+    notice.setAttribute("data-l10n-id", "pdfjs-loading-error");
+    notice.classList.add("editorlm-worker-error");
+  }
+  window.addEventListener("pagehide", event => {
+    if (!event.persisted) stop();
+  }, { signal });
+  const deadline = setTimeout(failed, 15000);
+  let script;
+  try {
+    const source = new URL("./pdf.js/build/pdf.worker.mjs", import.meta.url);
+    const response = await fetch(source, { redirect: "error", signal });
+    if (!response.ok || !/^(?:application|text)\/javascript(?:;|$)/i.test(response.headers.get("content-type") || "")) {
+      throw new Error("Unable to load the packaged PDF worker.");
+    }
+    const blob = await response.blob();
+    signal.throwIfAborted();
+    script = URL.createObjectURL(blob);
+    worker = new Worker(script, { type: "module" });
+    worker.addEventListener("error", failed, { signal });
+    worker.addEventListener("messageerror", failed, { signal });
+    await new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      worker.addEventListener("message", ({ data }) => {
+        if (data?.action === "ready") resolve();
+        else reject(new Error("Unexpected PDF worker startup message."));
+      }, { once: true, signal });
+    });
+    PDFViewerApplicationOptions.set("workerPort", worker);
+  } catch (error) {
+    failed();
+    throw error;
+  } finally {
+    clearTimeout(deadline);
+    if (script) URL.revokeObjectURL(script);
+  }
+}
+
 async function applyPage(page) {
   await window.PDFViewerApplication.initializedPromise;
   await window.PDFViewerApplication.pdfViewer.pagesPromise;
-  if (!Number.isInteger(page) || page < 1) return;
+  if (workerStopped || !Number.isInteger(page) || page < 1) return;
   const pagesCount = window.PDFViewerApplication.pdfViewer.pagesCount;
   if (page > pagesCount) {
     console.error(`Requested PDF page ${page} exceeds page count ${pagesCount}.`);
@@ -109,6 +168,7 @@ async function applyPage(page) {
 
 let pendingViewUpdate = (async () => {
   await window.PDFViewerApplication.initializedPromise;
+  if (!config.browserPrint) await prepareDesktopWorker();
   await window.PDFViewerApplication.open(config);
   await window.PDFViewerApplication.pdfViewer.pagesPromise;
   if (Number.isInteger(config.initialPage)) {
@@ -119,6 +179,7 @@ let pendingViewUpdate = (async () => {
       decodeURIComponent(hash)
     );
   }
+  if (workerStopped) return;
   vscode.postMessage({ pdfViewerReady: true });
   enableReading();
 })().catch(console.error);
@@ -126,7 +187,7 @@ let pendingViewUpdate = (async () => {
 window.addEventListener("message", event => {
   // The desktop host may dispatch a synthetic message with an empty origin.
   if (event.origin && event.origin !== window.origin) return;
-  if (!["goToPage", "reload"].includes(event.data?.action)) return;
+  if (workerStopped || !["goToPage", "reload"].includes(event.data?.action)) return;
   pendingViewUpdate = pendingViewUpdate.then(() => updateView(event)).catch(console.error);
 });
 

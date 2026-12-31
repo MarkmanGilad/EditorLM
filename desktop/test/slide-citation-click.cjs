@@ -360,7 +360,17 @@ async function verify(page,fixture,report) {
     await clickCitation(page,fixture.labels[i],undefined,file);
     await until('PDF page '+number,async()=>{
       if (!await page.evaluate(()=>document.querySelector('.tabs-container .tab.active')?.textContent.includes('.pdf'))) return;
-      return findFrame(page,frame=>frame.evaluate(n=>document.querySelector('#pageNumber')?.value===String(n),number));
+      return findFrame(page,frame=>frame.evaluate(n=>{
+        if (document.visibilityState !== 'visible' || document.querySelector('#pageNumber')?.value !== String(n)) return false;
+        const page=document.querySelector('.pdfViewer .page[data-page-number="'+n+'"]');
+        const canvas=page?.querySelector('canvas'), viewer=document.querySelector('#viewerContainer');
+        const marker='PDF page '+n;
+        const text=page?.querySelector('.textLayer')?.textContent || '';
+        if (!canvas?.width || !canvas.height || !viewer || !text.includes(marker)) return false;
+        const a=canvas.getBoundingClientRect(), b=viewer.getBoundingClientRect();
+        const visible=Math.min(a.bottom,b.bottom,innerHeight)-Math.max(a.top,b.top,0);
+        return visible>Math.min(a.height,b.height)*0.45 && a.right>Math.max(0,b.left) && a.left<Math.min(innerWidth,b.right);
+      },number));
     });
     await delay(400);
     await page.screenshot({path:p.join(report,'pdf-page-'+number+'.png')});

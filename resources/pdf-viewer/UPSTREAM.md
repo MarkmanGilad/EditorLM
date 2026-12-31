@@ -10,6 +10,19 @@ local licenses (trim trailing spaces on generated comments and license lines),
 `main.mjs`, `pdfReadingTags.mjs` and `readingTags.mjs`.
 Resolve WASM, worker modules, fonts and localization from the extension.
 
+VSCodium 1.143.17232 can start the small cross-origin bootstrap worker in
+PDF.js 6.5.438 without ever loading the parser. On desktop, fetch the packaged
+module from the webview and pass its dedicated worker to PDF.js through
+`workerPort`. Keep the asset URLs absolute so decoders can load from the
+extension. Wait for the worker handshake and release the script URL, reuse
+the worker on reload, and terminate it on failure or final page exit.
+Keep the browser print path and the webview content security policy unchanged.
+
+Exercise worker failure, startup timeout, binary assets and cleanup in
+`scripts/test-pdf-evidence-click.cjs`. Use `desktop/test/slide-citation-click.cjs`
+to check that each clicked page has both visible canvas content and the expected
+text in the packaged editor, including the change from page 3 to page 2.
+
 The upstream link service now acquires the VS Code API. The editor allows one
 acquisition per webview. In `web/viewer.mjs` export that single instance as
 `editorlmHost` for both the upstream service and `assets/main.mjs`.
