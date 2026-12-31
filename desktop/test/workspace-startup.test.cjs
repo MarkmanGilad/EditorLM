@@ -118,7 +118,7 @@ test('settings polls one approved Codex job and never attributes a parallel audi
     installed.push(ids);
     emit=report;
     await new Promise(resolve=>{finish=resolve;});
-  },id=>remembered.push(id),()=>assert.fail('unexpected failure'));
+  },id=>remembered.push(id),()=>assert.fail('unexpected failure'),()=>assert.fail('unexpected Copilot check'));
   const events=[
     ['Codex','downloading',20,100], ['Codex Audio','downloading',100,100],
     ['Codex Audio','extracting',23,99], ['Codex','downloading',43,100],

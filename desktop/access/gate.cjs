@@ -9,7 +9,7 @@ const updates = require('./updates.cjs');
 const {showUpdateProgress, downloadProgress, revealDownload} = require('./update-progress.cjs');
 const {checkForUpdate, waitForUpdateStep} = require('./manual-update.cjs');
 const {updateStatus} = require('./update-status.cjs');
-const {prepareAgents, preparationMessage, planAgents, backgroundAgents} = require('./prepare-agents.cjs');
+const {prepareAgents, bundledCopilotVersion, preparationMessage, planAgents, backgroundAgents} = require('./prepare-agents.cjs');
 const {selectedAgents, wantsPackage, agentAdditions, agentAction} = require('./agent-selection.cjs');
 const {openWindowsUpdate} = require('./windows-update.cjs');
 const macUpdate = require('./macos-update.cjs');
@@ -33,6 +33,44 @@ function preparationStep(product, step, bytes, total) {
   if (step === 'installing') return `מתקין את ${name}`;
   if (step === 'connecting') return `מתחבר לחנות ההרחבות כדי להוריד את ${name}`;
   return `הסוכן ${name} מוכן`;
+}
+
+// This groups only the progress shown for a foreground dependency. The
+// launcher still decides which packages to install and which can run later.
+function preparationProgress(selected, setTask, status) {
+  const groupCodex = selected?.includes('openai.chatgpt');
+  let codexReady = false, audioPending;
+  function report(name, step, bytes, total) {
+    if (groupCodex && name === 'Codex Audio') {
+      if (step === 'ready' && audioPending) {
+        audioPending = false;
+        if (codexReady) report('Codex', 'ready');
+      }
+      return;
+    }
+    if (groupCodex && name === 'Codex' && step === 'ready') {
+      codexReady = true;
+      // planAgents may report an existing provider before checking its dependencies.
+      if (audioPending === undefined) return;
+      if (audioPending) {
+        setTask(name, 'run', 'רכיב הקול');
+        status('מכינים את רכיב הקול של \u2068Codex\u2069.', 'preparing');
+        return;
+      }
+    }
+    const mb = size => Math.max(1, Math.round(size / 1048576));
+    if (step === 'ready') setTask(name, 'done', 'מותקן');
+    else if (step === 'extracting') setTask(name, 'run', total + '%', total);
+    else if (step === 'verifying') setTask(name, 'run', 'בודק');
+    else if (step === 'downloading') setTask(name, 'run', total ? `${mb(bytes || 0)} / ${mb(total)} MB` : bytes ? `${mb(bytes)} MB` : 'מוריד', total ? Math.floor((bytes || 0) * 100 / total) : undefined);
+    else if (step === 'retrying') setTask(name, 'run', 'מנסה שוב');
+    else setTask(name, 'run', step === 'installing' ? 'מתקין' : 'מתחבר');
+    status(preparationStep(name, step, bytes, total), 'preparing');
+  }
+  return {report, planned(foreground) {
+    audioPending = foreground.includes('openai.codex-audio');
+    if (codexReady) report('Codex', 'ready');
+  }};
 }
 const diagnostics = require('./diagnostics.cjs');
 const { startBroker } = require('./session-broker.cjs');
@@ -66,6 +104,7 @@ async function unlock() {
   const setupSelection = startFromSetup && selectedAgents(process.env.EDITORLM_SETUP_AGENTS);
   delete process.env.EDITORLM_SETUP_AGENTS;
   delete process.env.EDITORLM_DESKTOP_SELECTED_AGENTS;
+  delete process.env.EDITORLM_DESKTOP_COPILOT_VERSION;
   delete process.env.EDITORLM_SETUP_FIRST_AGENT;
   delete process.env.EDITORLM_DESKTOP_FIRST_AGENT;
   delete process.env.EDITORLM_DESKTOP_BACKGROUND_AGENTS;
@@ -541,31 +580,31 @@ async function unlock() {
         const catalog = componentState?.folder && fs.existsSync(path.join(componentState.folder, '.agent-versions.json'))
           ? path.join(componentState.folder, '.agent-versions.json') : path.join(__dirname, 'agents.json');
         process.env.EDITORLM_AGENT_CATALOG = catalog;
-        const {version} = JSON.parse(fs.readFileSync(path.join(__dirname, 'bundled-copilot.json'), 'utf8'));
-        const builtin = path.join(app.getAppPath(), 'extensions', 'copilot');
-        const manifest = JSON.parse(fs.readFileSync(path.join(builtin, 'package.json'), 'utf8'));
-        if (manifest.publisher.toLowerCase() !== 'github' || manifest.name !== 'copilot-chat' ||
-            manifest.version !== version || !fs.existsSync(path.join(builtin, 'dist', 'extension.js'))) throw Error('bundled_copilot_missing');
-        process.env.EDITORLM_DESKTOP_COPILOT_VERSION = version;
+        const wantCopilot = wantsPackage(selected,'github.copilot-chat');
+        const checkCopilot = required => bundledCopilotVersion(app.getAppPath(), __dirname, componentState?.folder, required);
+        delete process.env.EDITORLM_DESKTOP_COPILOT_VERSION;
         let agentNames = ['Codex', 'Claude Code'];
         try { const listed = JSON.parse(fs.readFileSync(catalog, 'utf8')); if (Array.isArray(listed) && listed.every(item => typeof item?.name === 'string')) agentNames = listed.filter(item => wantsPackage(selected, item.id)).map(item => item.name); } catch {}
-        tasks = [{name:'קריאת מסמכים וזיהוי טקסט', state:'done'}, ...agentNames.map(name => ({name, state:'wait'})), ...(wantsPackage(selected,'github.copilot-chat') ? [{name:'Copilot', state:'done', detail:'מותקן'}] : []), {name:editorOpeningTask, state:'wait', detail:'בסיום ההכנה'}];
+        tasks = [{name:'קריאת מסמכים וזיהוי טקסט', state:'done'}, ...agentNames.map(name => ({name, state:'wait'})), ...(wantCopilot ? [{name:'Copilot', state:'wait'}] : []), {name:editorOpeningTask, state:'wait', detail:'בסיום ההכנה'}];
         status('בודקים את הרכיבים המותקנים.', 'preparing');
         show();
         try {
+          // A damaged optional built-in must not block other explicit choices.
+          // Only a checked copy can be offered later from Settings.
+          const copilotVersion = await checkCopilot(wantCopilot);
+          if (copilotVersion) {
+            process.env.EDITORLM_DESKTOP_COPILOT_VERSION = copilotVersion;
+            if (wantCopilot) {
+              setTask('Copilot', 'done', 'מותקן');
+              status('בודקים את הרכיבים המותקנים.', 'preparing');
+            }
+          }
+          const progress = preparationProgress(selected, setTask, status);
           const options = {appRoot:app.getAppPath(), executable:process.execPath, signal:agentsStop.signal,
             extensions:path.join(app.getPath('home'), '.editorlm-desktop', 'extensions'), userData:privateRoot, catalog, platform,
-            report(name, step, bytes, total) {
-              const mb = size => Math.max(1, Math.round(size / 1048576));
-              if (step === 'ready') setTask(name, 'done', 'מותקן');
-              else if (step === 'extracting') setTask(name, 'run', total + '%', total);
-              else if (step === 'verifying') setTask(name, 'run', 'בודק');
-              else if (step === 'downloading') setTask(name, 'run', total ? `${mb(bytes || 0)} / ${mb(total)} MB` : bytes ? `${mb(bytes)} MB` : 'מוריד', total ? Math.floor((bytes || 0) * 100 / total) : undefined);
-              else if (step === 'retrying') setTask(name, 'run', 'מנסה שוב');
-              else setTask(name, 'run', step === 'installing' ? 'מתקין' : 'מתחבר');
-              status(preparationStep(name, step, bytes, total), 'preparing');
-            }};
+            report:progress.report};
           const plan = await planAgents(options, session.firstAgent || firstAgent || 'openai.chatgpt', selected);
+          progress.planned(plan.foreground);
           if (selected && !peer) {
             const allowed = () => admitted && !quitting && !closing && !agentsStop.signal.aborted &&
               workspacePresented && !preparingWorkspace && admittedUser === session?.userId && expiry() > Date.now();
@@ -582,7 +621,9 @@ async function unlock() {
               // New windows and extension hosts must inherit the confirmed
               // choice even if the main process stays alive.
               process.env.EDITORLM_DESKTOP_SELECTED_AGENTS = session.agentSelection;
-            }, () => record('agent_install_failed'));
+            }, () => record('agent_install_failed'), async () => {
+              if (!copilotVersion || await checkCopilot() !== copilotVersion) throw Error('bundled_copilot_missing');
+            });
           }
           for (const id of plan.deferred) {
             if (id === 'openai.chatgpt') setTask('Codex', 'wait', 'יותקן ברקע');
@@ -602,7 +643,7 @@ async function unlock() {
             process.env.EDITORLM_DESKTOP_RESUME_AGENT = plan.first;
         } catch (error) {
           record('agent_install_failed');
-          for (const task of tasks || []) if (agentNames.includes(task.name) && task.state !== 'done')
+          for (const task of tasks || []) if ((agentNames.includes(task.name) || task.name === 'Copilot') && task.state !== 'done')
             Object.assign(task, {state:'failed', detail:undefined, percent:undefined});
           status(preparationMessage(error), 'prepareFailed');
           return;

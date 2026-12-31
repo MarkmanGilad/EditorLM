@@ -104,6 +104,19 @@ test('Codex extraction rejects ambiguous paths and repeated Windows file names',
   await assert.rejects(archiveFixture(['extension/A','extension/a']).run(),/Duplicate/);
 });
 
+// Inert launch files for the test CLI. No provider code is ever run.
+const fixtureWriter = `
+  function registerFiles(dir,id) {
+    const [publisher,name]=id.split('.'),folder=p.join(dir,id);
+    const files=id==='openai.chatgpt'?['out/extension.js','bin/windows-x86_64/codex.exe']:
+      id==='anthropic.claude-code'?['start.js','extension.js','resources/native-binary/claude.exe']:['out/extension.js'];
+    for(const file of files) {
+      fs.mkdirSync(p.dirname(p.join(folder,file)),{recursive:true});
+      fs.writeFileSync(p.join(folder,file),'test fixture');
+    }
+    fs.writeFileSync(p.join(folder,'package.json'),JSON.stringify({publisher,name,version:'1.2.3',main:'./'+files[0]}));
+  }`;
+
 async function stagedFixture(t) {
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-install-test-'));
   t.after(()=>fs.rm(root,{recursive:true,force:true}));
@@ -134,10 +147,8 @@ async function stagedFixture(t) {
       process.exit(6);
     }
     const registry=p.join(dir,'extensions.json'), rows=fs.existsSync(registry)?JSON.parse(fs.readFileSync(registry)):[];
-    const [publisher,name]=id.split('.'),folder=p.join(dir,id);
-    fs.mkdirSync(folder,{recursive:true});
-    fs.writeFileSync(p.join(folder,'package.json'),JSON.stringify({publisher,name,version:'1.2.3',main:'entry.js'}));
-    fs.writeFileSync(p.join(folder,'entry.js'),'');
+    ${fixtureWriter}
+    registerFiles(dir,id);
     rows.push({identifier:{id},relativeLocation:id,version:'1.2.3'});
     fs.writeFileSync(registry,JSON.stringify(rows));
     console.log('EDITORLM_EXTRACT 18471 18473 18473');`);
@@ -206,6 +217,225 @@ test('an existing install without a pending receipt takes the fast path and neve
   assert.equal(requests.length,1);
   assert.deepEqual(await installs(),[ids[0]]);
   assert.deepEqual(events.slice(original),[['Codex','ready'],['Codex','ready']]);
+});
+
+test('startup and Settings reject incomplete launch files, including a Claude bootstrap without its payload',async t=>{
+  const {opts,ids,audio,requests,events,installs}=await stagedFixture(t);
+  const [codex,claude]=ids, selected=[codex,claude], all=[...ids,audio];
+  await prepareAgents({...opts,ids:all});
+  const plan=()=>planAgents(opts,codex,selected);
+  for(const [id,name] of [[codex,'out/extension.js'],[codex,'bin/windows-x86_64/codex.exe'],[audio,'out/extension.js'],
+    [claude,'start.js'],[claude,'extension.js'],[claude,'resources/native-binary/claude.exe']]) {
+    const file=path.join(opts.extensions,id,name);
+    await fs.truncate(file);
+    assert.deepEqual((await plan()).foreground,[id]);
+    await fs.unlink(file);
+    assert.deepEqual((await plan()).foreground,[id]);
+    await fs.writeFile(file,'fixture');
+  }
+  const manifest=path.join(opts.extensions,audio,'package.json'), original=JSON.parse(await fs.readFile(manifest));
+  const {main,...partial}=original;
+  await fs.writeFile(manifest,JSON.stringify(partial));
+  assert.deepEqual((await plan()).foreground,[audio]);
+  await fs.writeFile(manifest,JSON.stringify(original));
+  assert.deepEqual((await plan()).foreground,[]);
+  assert.equal(requests.length,3);
+  await fs.truncate(path.join(opts.extensions,codex,'bin/windows-x86_64/codex.exe'));
+  events.length=0;
+  await prepareAgents({...opts,ids:[codex,audio]});
+  assert.equal(requests.length,4);
+  assert.deepEqual((await installs()).slice(3),[codex]);
+  const steps=events.filter(e=>e[0]==='Codex').map(e=>e[1]);
+  assert.ok(steps.includes('installing')&&steps.indexOf('ready')>steps.indexOf('installing'));
+});
+
+test('temporary locks never trigger a download and do not persist a successful Settings choice',async t=>{
+  const {opts,ids,audio,requests}=await stagedFixture(t);
+  const [codex]=ids, wanted=[codex,audio], blocked=path.join(opts.extensions,audio,'out/extension.js');
+  await prepareAgents({...opts,ids:wanted});
+  const open=fs.open;
+  let failures=1;
+  t.mock.method(fs,'open',async(file,...args)=>{
+    if(file===blocked&&failures>0){
+      failures--;
+      throw Object.assign(Error('private-lock'),{code:'EBUSY'});
+    }
+    return open(file,...args);
+  });
+  const plan=()=>planAgents(opts,codex,[codex]);
+  assert.deepEqual((await plan()).foreground,[]);
+  failures=Infinity;
+  await assert.rejects(plan(),error=>/בשימוש/.test(preparationMessage(error)));
+  const saved=[], {agentAdditions}=require('../access/agent-selection.cjs');
+  const jobs=agentAdditions(()=>true,(ids,signal,report)=>prepareAgents({...opts,ids,signal,report}),
+    id=>saved.push(id),()=>{},()=>assert.fail('Codex must not check Copilot'));
+  async function add(){
+    jobs.request('/agent-add/codex');
+    for(let i=0;i<300;i++){
+      const {stage}=jobs.request('/agent-check/codex');
+      if (stage==='failed'||stage==='ready')return stage;
+      await new Promise(resolve=>setTimeout(resolve,10));
+    }
+    assert.fail('Settings did not finish');
+  }
+  assert.equal(await add(),'failed');
+  assert.deepEqual(saved,[]);
+  const evidence=JSON.parse(await fs.readFile(path.join(opts.userData,'agent-preparation-failure.json')));
+  assert.equal(evidence.reason,'agent_file_busy');
+  assert.doesNotMatch(preparationMessage({preparation:evidence}),/חיבור|private/);
+  failures=0;
+  assert.equal(await add(),'ready');
+  assert.deepEqual(saved,[codex]);
+  failures=Infinity;
+  assert.equal(jobs.request('/agent-check/codex').stage,'ready','a poll never restarts the completed job');
+  assert.equal(await add(),'failed','a new request from another window rechecks the files');
+  assert.deepEqual(saved,[codex]);
+  assert.equal(requests.length,2);
+});
+
+test('a window opened mid-update retries the registry and waits for a pending engine check offline',async t=>{
+  const {opts,ids,events,requests}=await stagedFixture(t);
+  const [codex]=ids;
+  await prepareAgents({...opts,ids:[codex]});
+  const catalog=JSON.parse(await fs.readFile(opts.catalog));
+  catalog[0].windowsEngineSha256='a'.repeat(64);
+  await fs.writeFile(opts.catalog,JSON.stringify(catalog));
+  const pending=path.join(opts.userData,'agent-cache',codex,'stage-'+'b'.repeat(24)+'.pending');
+  await fs.writeFile(pending,'EditorLM VSIX 1');
+  const read=fs.readFile, registry=path.join(opts.extensions,'extensions.json');
+  let reads=0;
+  t.mock.method(fs,'readFile',async(file,...args)=>{
+    if(file===registry&&++reads===1)return '[';
+    return read(file,...args);
+  });
+  events.length=0;
+  assert.deepEqual((await planAgents(opts,codex,[codex])).foreground,[codex,'openai.codex-audio']);
+  assert.equal(reads,2);
+  assert.deepEqual(events,[]);
+  await fs.unlink(pending);
+  assert.deepEqual((await planAgents(opts,codex,[codex])).foreground,['openai.codex-audio']);
+  assert.deepEqual(events,[['Codex','ready']]);
+  assert.equal(requests.length,1);
+});
+
+test('a directory, a substituted junction or an escaping main path cannot attest to a working extension',async t=>{
+  const {opts,ids,requests}=await stagedFixture(t);
+  const [codex]=ids, folder=path.join(opts.extensions,codex);
+  await prepareAgents({...opts,ids:[codex]});
+  const plan=()=>planAgents(opts,codex,[codex]);
+  const file=path.join(folder,'out/extension.js'), renamed=path.join(folder,'out/other.js');
+  await fs.rename(file,renamed);await fs.mkdir(file);
+  await assert.rejects(plan(),/agent_registration/);
+  await fs.rmdir(file);await fs.rename(renamed,file);
+  const manifest=path.join(folder,'package.json'), previous=JSON.parse(await fs.readFile(manifest));
+  await fs.writeFile(manifest,JSON.stringify({...previous,main:'../'+codex+'/out/extension.js'}));
+  await assert.rejects(plan(),/agent_registration/);
+  await fs.writeFile(manifest,JSON.stringify(previous));
+  const bin=path.join(folder,'bin'), other=path.join(opts.appRoot,'unrelated');
+  await fs.rename(bin,other);
+  await fs.symlink(other,bin,process.platform==='win32'?'junction':'dir');
+  await assert.rejects(plan(),/agent_registration/);
+  await assert.rejects(prepareAgents({...opts,ids:[codex]}),/agent_registration/);
+  assert.equal(requests.length,1);
+  assert.equal(await fs.readFile(path.join(other,'windows-x86_64/codex.exe'),'utf8'),'test fixture');
+});
+
+test('the macOS catalog checks the Apple Silicon binaries instead of accepting Windows launch files',async t=>{
+  const {opts,ids,audio,requests}=await stagedFixture(t);
+  await prepareAgents({...opts,ids:[...ids,audio]});
+  const catalog=JSON.parse(await fs.readFile(opts.catalog));
+  await fs.writeFile(opts.catalog,JSON.stringify(catalog.map(row=>({...row,macos:row.windows}))));
+  const plan=()=>planAgents({...opts,platform:'macos'},ids[0],ids);
+  assert.deepEqual((await plan()).foreground,ids);
+  const codex=path.join(opts.extensions,ids[0],'bin/macos-aarch64/codex');
+  await fs.mkdir(path.dirname(codex));
+  await fs.writeFile(codex,'fixture');
+  await fs.writeFile(path.join(opts.extensions,ids[1],'resources/native-binary/claude'),'fixture');
+  assert.deepEqual((await plan()).foreground,[]);
+  assert.equal(requests.length,3);
+});
+
+test('Copilot alone ignores an unrelated broken registry and still authenticates the catalog',async t=>{
+  const {opts,requests,ids}=await stagedFixture(t);
+  const copilot='github.copilot-chat', registry=path.join(opts.extensions,'extensions.json');
+  const plan=()=>planAgents(opts,copilot,[copilot]), prepare=()=>prepareAgents({...opts,ids:[]});
+  await fs.writeFile(registry,'[{');
+  assert.deepEqual(await plan(),{first:copilot,foreground:[],deferred:[]});
+  await prepare();
+  const read=fs.readFile;
+  t.mock.method(fs,'readFile',async(file,...args)=>{
+    if(file===registry)throw Object.assign(Error('locked'),{code:'EBUSY'});
+    return read(file,...args);
+  });
+  await plan();await prepare();
+  await assert.rejects(planAgents(opts,copilot,[copilot,ids[0]]),{code:'EBUSY'});
+  await fs.writeFile(opts.catalog,'[]');
+  await assert.rejects(plan(),/agent_catalog/);
+  await assert.rejects(prepare(),/agent_catalog/);
+  assert.deepEqual(requests,[]);
+});
+
+test('only an intact, pinned built-in is available, and its failure cannot block a different explicit choice',async t=>{
+  const {opts,requests}=await stagedFixture(t);
+  const {bundledCopilotVersion}=require('../access/prepare-agents.cjs');
+  const base=path.join(opts.extensions,'copilot'), entry=path.join(base,'dist','extension.js');
+  const metadata=path.join(base,'package.json'), pin=path.join(opts.appRoot,'bundled-copilot.json');
+  const version='0.71.0', manifest={publisher:'GitHub',name:'copilot-chat',version,main:'./dist/extension.js'};
+  const check=(required=true,snapshot)=>bundledCopilotVersion(opts.appRoot,opts.appRoot,snapshot,required);
+  const rejected=async(reason='bundled_copilot_missing')=>{
+    await assert.rejects(check(),{message:reason});
+    assert.equal(await check(false),undefined);
+  };
+  await fs.mkdir(path.dirname(entry),{recursive:true});
+  await fs.writeFile(pin,JSON.stringify({version}));
+  await fs.writeFile(metadata,JSON.stringify(manifest));
+  await rejected();
+  await fs.mkdir(entry);await rejected();await fs.rmdir(entry);
+  await fs.writeFile(entry,'');await rejected();
+  await fs.writeFile(entry,'fixture');
+  assert.equal(await check(),version);
+  for(const main of [undefined,'./other.js','../extension.js']){
+    await fs.writeFile(metadata,JSON.stringify({...manifest,main}));await rejected();
+  }
+  await fs.writeFile(metadata,JSON.stringify({...manifest,main:'./dist/extension'}));
+  assert.equal(await check(),version);
+  const shadow=path.join(base,'dist','extension');
+  await fs.writeFile(shadow,'other');await rejected();await fs.unlink(shadow);
+  const open=fs.open;
+  const busy=t.mock.method(fs,'open',async(file,...args)=>{
+    if(file===entry)throw Object.assign(Error('locked'),{code:'EBUSY'});
+    return open(file,...args);
+  });
+  await rejected('locked');busy.mock.restore();
+  await fs.writeFile(pin,JSON.stringify({version:'0.71.1'}));await rejected();
+  await fs.writeFile(pin,JSON.stringify({version}));
+  await fs.writeFile(metadata,JSON.stringify({...manifest,publisher:'other'}));await rejected();
+  await fs.writeFile(metadata,JSON.stringify(manifest));
+  const snapshot=path.join(opts.appRoot,'snapshot'),other=path.join(opts.appRoot,'other');
+  for(const [folder,source] of [[snapshot,base],[other,path.dirname(entry)]]){
+    await fs.mkdir(folder);
+    await fs.symlink(source,path.join(folder,'copilot'),process.platform==='win32'?'junction':'dir');
+  }
+  assert.equal(await check(true,snapshot),version);
+  await assert.rejects(check(true,other),/bundled_copilot_missing/);
+  assert.deepEqual(requests,[]);
+});
+
+test('persistent malformed registration metadata explains the local problem without disclosing it',async t=>{
+  const {opts,requests,ids}=await stagedFixture(t);
+  const [codex,claude]=ids;
+  await prepareAgents({...opts,ids});
+  await fs.writeFile(path.join(opts.extensions,codex,'package.json'),'{private-name');
+  await assert.rejects(planAgents(opts,codex,[codex]),error=>{
+    assert.match(preparationMessage(error),/קובץ התיאור/);
+    assert.doesNotMatch(preparationMessage(error),/private-name|אינטרנט/);
+    return true;
+  });
+  await assert.rejects(prepareAgents({...opts,ids:[codex]}),/agent_manifest_invalid/);
+  assert.deepEqual((await planAgents(opts,claude,[claude])).foreground,[]);
+  await fs.writeFile(path.join(opts.extensions,'extensions.json'),'[');
+  await assert.rejects(planAgents(opts,claude,[claude]),error=>/רשימת הסוכנים/.test(preparationMessage(error)));
+  assert.equal(requests.length,2);
 });
 
 test('a chosen assistant opens alone, then one writer registers other packages without a second API request',async t=>{
@@ -332,7 +562,7 @@ test('a failed voice install is independently retryable and does not reinstall C
   assert.equal(requests.length,3);
   assert.match(requests.at(-1),/\/openai\/codex-audio\/[\d.]+\/file\/openai\.codex-audio-[\d.]+\.vsix$/);
   assert.deepEqual((await installs()).slice(2),[audio,audio]);
-  await fs.unlink(path.join(opts.extensions,ids[1],'entry.js'));
+  await fs.unlink(path.join(opts.extensions,ids[1],'extension.js'));
   assert.deepEqual((await planAgents(opts,ids[0])).foreground,[ids[1]],'a broken existing provider requires repair before opening');
 });
 
@@ -499,9 +729,9 @@ test('a failed provider blocks completion, retry keeps the completed provider an
     const fs=require('node:fs'),p=require('node:path'),a=process.argv;
     const dir=a[a.indexOf('--extensions-dir')+1],id=p.basename(a[a.indexOf('--install-extension')+1],'.vsix');
     const recordsFile=p.join(dir,'extensions.json'); const rows=fs.existsSync(recordsFile)?JSON.parse(fs.readFileSync(recordsFile)):[];
+    ${fixtureWriter}
     for (const name of id==='openai.chatgpt'?[id,'openai.codex-audio']:[id]) {
-      const [publisher,short]=name.split('.');fs.mkdirSync(p.join(dir,name),{recursive:true});
-      fs.writeFileSync(p.join(dir,name,'package.json'),JSON.stringify({publisher,name:short,version:'1.2.3'}));
+      registerFiles(dir,name);
       rows.push({identifier:{id:name},relativeLocation:name,version:'1.2.3'});
     }fs.writeFileSync(recordsFile,JSON.stringify(rows));`);
   let fail=true,requests=[],interrupted=false;

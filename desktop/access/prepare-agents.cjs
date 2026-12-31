@@ -16,6 +16,7 @@ const installTimeout = 15 * 60000;
 const providers = {'openai.chatgpt':'Codex', 'anthropic.claude-code':'Claude Code', 'openai.codex-audio':'Codex Audio'};
 
 function storageFailure(error) {
+  if (['EBUSY','ETXTBSY'].includes(error?.code)) return 'agent_file_busy';
   if (['ENOSPC','EDQUOT'].includes(error?.code)) return 'agent_disk_full';
   if (['EACCES','EPERM','EROFS'].includes(error?.code)) return 'agent_write_denied';
 }
@@ -23,6 +24,10 @@ function storageFailure(error) {
 function preparationMessage(error) {
   const reason = error?.preparation?.reason || storageFailure(error) || error?.message;
   switch (reason) {
+    case 'agent_manifest_invalid': return 'קובץ התיאור של הסוכן פגום. יש ללחוץ על ״נסה שוב״. אם הבעיה חוזרת, יש לשלוח דוח אבחון.';
+    case 'agent_registry_invalid': return 'רשימת הסוכנים המותקנים אינה תקינה. יש ללחוץ על ״נסה שוב״ לאחר סיום העדכון.';
+    case 'bundled_copilot_missing': return 'הקבצים של Copilot המובנה חסרים או פגומים. אם ניסיון נוסף נכשל, יש לתקן את התקנת EditorLM.';
+    case 'agent_file_busy': return 'קובץ התקנה נמצא בשימוש. יש להמתין רגע וללחוץ על ״נסה שוב״.';
     case 'agent_disk_full': return 'אין מספיק מקום בכונן. יש לפנות מקום וללחוץ על ״נסה שוב״.';
     case 'agent_write_denied': return 'אין הרשאה לשמור את קובצי ההתקנה. יש לבדוק את הרשאות הכתיבה ולנסות שוב.';
     case 'agent_size': case 'agent_checksum': return 'אימות קובץ ההתקנה נכשל. לחיצה על ״נסה שוב״ תוריד אותו מחדש.';
@@ -35,22 +40,113 @@ function preparationMessage(error) {
   }
 }
 
-async function readExtensions(extensions) {
-  try {
-    const records = JSON.parse(await fs.readFile(path.join(extensions, 'extensions.json'), 'utf8'));
-    return Array.isArray(records) ? records : [];
-  } catch { return []; }
+// The registry can be changing while another window starts. A sharing
+// violation is not an absent package and must never trigger a download.
+async function inspectRegistration(read, invalid = 'agent_manifest_invalid') {
+  for (let attempt = 0; ; attempt++) {
+    try { return await read(); }
+    catch (error) {
+      if (!attempt && (['EBUSY','ETXTBSY','EACCES','EPERM'].includes(error.code) || error instanceof SyntaxError)) {
+        await delay(125);
+        continue;
+      }
+      if (error instanceof SyntaxError) throw Error(invalid);
+      throw error;
+    }
+  }
 }
 
-async function registered(extensions, records, id, version) {
+// Follow only ordinary directories and files inside the installed package.
+// Never read through a replacement junction, including one below bin/ or out/.
+async function registrationFile(root, relative) {
+  let file = root;
+  for (const part of relative.split(/[\\/]/)) {
+    if (!part || /[:\0]|[. ]$/.test(part) || !(await fs.lstat(file)).isDirectory()) throw Error('agent_registration');
+    file = path.join(file,part);
+  }
+  if (!(await fs.lstat(file)).isFile()) throw Error('agent_registration');
+  return file;
+}
+
+async function readableLaunchFile(root, relative) {
+  const handle = await fs.open(await registrationFile(root,relative),'r');
+  try { return (await handle.read(Buffer.alloc(1),0,1,0)).bytesRead > 0; }
+  finally { await handle.close(); }
+}
+
+// A component snapshot links the stock built-in back to the application.
+// Never advertise a replacement folder or fetch a missing built-in.
+async function bundledCopilotVersion(appRoot, access, snapshot, required = true) {
+  const extensions = path.join(appRoot,'extensions');
   try {
-    const row = records.find(item => item.identifier?.id === id && (!version || item.version === version));
-    if (!row || typeof row.relativeLocation !== 'string' || !row.relativeLocation || ['.','..'].includes(row.relativeLocation) || path.basename(row.relativeLocation) !== row.relativeLocation) return false;
-    const manifest = JSON.parse(await fs.readFile(path.join(extensions, row.relativeLocation, 'package.json'), 'utf8'));
-    if ((manifest.publisher + '.' + manifest.name).toLowerCase() !== id || manifest.version !== row.version) return false;
-    if (manifest.main) await fs.access(path.join(extensions, row.relativeLocation, manifest.main));
-    return row.relativeLocation;
-  } catch { return false; }
+    return await inspectRegistration(async () => {
+      const pin = JSON.parse(await fs.readFile(await registrationFile(access,'bundled-copilot.json'),'utf8'));
+      const manifest = JSON.parse(await fs.readFile(await registrationFile(extensions,'copilot/package.json'),'utf8'));
+      if (typeof pin?.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(pin.version) ||
+          manifest?.publisher?.toLowerCase() !== 'github' || manifest.name !== 'copilot-chat' ||
+          manifest.version !== pin.version || !['./dist/extension','./dist/extension.js'].includes(manifest.main) ||
+          !await readableLaunchFile(extensions,'copilot/dist/extension.js')) throw Error('bundled_copilot_missing');
+      // Extensionless main resolves the exact file before trying its .js suffix.
+      if (manifest.main === './dist/extension') {
+        const shadow = await fs.lstat(path.join(extensions,'copilot','dist','extension')).catch(error => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+        if (shadow) throw Error('bundled_copilot_missing');
+      }
+      if (snapshot && path.relative(await fs.realpath(path.join(extensions,'copilot')),await fs.realpath(path.join(snapshot,'copilot'))))
+        throw Error('bundled_copilot_missing');
+      return pin.version;
+    });
+  } catch (error) {
+    if (!required) return;
+    if (storageFailure(error)) throw error;
+    throw Error('bundled_copilot_missing');
+  }
+}
+
+async function readExtensions(extensions) {
+  return inspectRegistration(async () => {
+    try {
+      const file = await registrationFile(extensions,'extensions.json');
+      const records = JSON.parse(await fs.readFile(file,'utf8'));
+      if (!Array.isArray(records)) throw Error('agent_registry_invalid');
+      return records;
+    } catch (error) {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    }
+  },'agent_registry_invalid');
+}
+
+// Check just the launch files on repeat starts. A pending Codex ticket still
+// requires the separate full digest and isolated version probe.
+async function registered(extensions, records, id, version, platform) {
+  const row = records.find(item => item?.identifier?.id === id && (!version || item.version === version));
+  if (!row || typeof row.relativeLocation !== 'string' || !row.relativeLocation || /[\\/:]|[. ]$/.test(row.relativeLocation)) return false;
+  const folder = path.join(extensions,row.relativeLocation);
+  return inspectRegistration(async () => {
+    try {
+      const file = await registrationFile(folder,'package.json');
+      const manifest = JSON.parse(await fs.readFile(file,'utf8'));
+      if (typeof manifest?.publisher !== 'string' || typeof manifest.name !== 'string' || typeof manifest.version !== 'string')
+        throw Error('agent_manifest_invalid');
+      if ((manifest.publisher + '.' + manifest.name).toLowerCase() !== id || manifest.version !== row.version ||
+          typeof manifest.main !== 'string' || !manifest.main) return false;
+      const main = manifest.main.replace(/^\.[\\/]/,'');
+      const required = [main];
+      if (id === 'openai.chatgpt') {
+        required.push(platform === 'windows' ? 'bin/windows-x86_64/codex.exe' : 'bin/macos-aarch64/codex');
+      } else if (id === 'anthropic.claude-code' && main === 'start.js') {
+        // The bootstrap always loads extension.js, including its uncached path.
+        required.push('extension.js', platform === 'windows' ? 'resources/native-binary/claude.exe' : 'resources/native-binary/claude');
+      }
+      for (const relative of required) if (!await readableLaunchFile(folder,relative)) return false;
+      return row.relativeLocation;
+    } catch (error) {
+      if (error.code === 'ENOENT') return false;
+      throw error;
+    }
+  });
 }
 
 function checksEngine(agent, platform) {
@@ -248,6 +344,7 @@ async function readCatalog(catalog, platform) {
 
 async function prepareAgents({appRoot, executable, extensions, userData, catalog, platform, report, signal, ids=primaryIds}) {
   const rows = await readCatalog(catalog, platform);
+  if (Array.isArray(ids) && !ids.length) return;
   const target = platform === 'windows' ? 'win32-x64' : 'darwin-arm64';
   // The CLI shares a single extensions.json. Never use two writers.
   const initial = await readExtensions(extensions);
@@ -255,13 +352,12 @@ async function prepareAgents({appRoot, executable, extensions, userData, catalog
   const results = await Promise.allSettled(ids.map(async id => {
     const agent = rows.find(row => row.id === id);
     if (!agent) throw Error('agent_catalog');
-    const complete = records => registered(extensions, records, id, id === audio.id ? undefined : agent.version);
-    const installed = await complete(initial);
-    let stage = 'download', started = Date.now();
+    const complete = records => registered(extensions, records, id, id === audio.id ? undefined : agent.version, platform);
+    let stage = 'registration', started = Date.now();
     try {
+      const installed = await complete(initial);
       if (installed) {
         if (await pendingEngine(agent, platform, userData)) {
-          stage = 'registration';
           await checkEngine({agent,location:installed,executable,extensions,report,signal});
           const folder = await cacheFolder(userData,id,false);
           await recoverExtractions(folder,extensions);
@@ -270,6 +366,7 @@ async function prepareAgents({appRoot, executable, extensions, userData, catalog
         report(providers[id], 'ready');
         return;
       }
+      stage = 'download'; started = Date.now();
       const file = await verifiedPackage({userData,id,agent,target,platform,report,signal});
       const install = installing.then(async () => {
         signal?.throwIfAborted();
@@ -306,9 +403,10 @@ async function prepareAgents({appRoot, executable, extensions, userData, catalog
       await install;
     } catch (error) {
       // Never persist provider output, request URLs, local paths or credentials.
-      const known = new Set(['agent_store','agent_size','agent_checksum','agent_registration','agent_incomplete','agent_write_denied']);
+      const known = new Set(['agent_store','agent_size','agent_checksum','agent_registration','agent_manifest_invalid','agent_registry_invalid','agent_incomplete','agent_write_denied']);
       const reason = storageFailure(error) || (known.has(error.message) ? error.message : stage === 'install'
         ? (error.killed ? 'agent_install_timeout' : 'agent_install_exit')
+        : stage === 'registration' ? 'agent_registration'
         : (error.name === 'TimeoutError' ? 'agent_download_timeout' : 'agent_download_network'));
       const failure = {schema:1, agent:id, stage, reason, elapsedMs:Date.now()-started, time:Math.floor(Date.now()/1000)};
       throw Object.assign(Error(reason), {preparation:failure});
@@ -333,15 +431,17 @@ async function prepareAgents({appRoot, executable, extensions, userData, catalog
 async function planAgents(options, selection, selected) {
   const {extensions, catalog, platform} = options;
   const rows = await readCatalog(catalog,platform);
+  // The bundled provider does not use the downloaded extension registry.
+  if (selected?.length === 1 && selected[0] === bundledId) return {first:bundledId,foreground:[],deferred:[]};
   const records = await readExtensions(extensions);
-  const existing = primaryIds.filter(id => records.some(row => row.identifier?.id === id));
+  const existing = primaryIds.filter(id => records.some(row => row?.identifier?.id === id));
   const first = selected?.[0] ?? ([...primaryIds, bundledId].includes(selection) ? selection : existing[0]);
   if (!first) return undefined;
   const foreground = [], deferred = [];
   for (const id of [...primaryIds, audio.id]) {
     if (!wantsPackage(selected, id)) continue;
     const agent = rows.find(row => row.id === id);
-    if (await registered(extensions, records, id, id === audio.id ? undefined : agent.version) &&
+    if (await registered(extensions, records, id, id === audio.id ? undefined : agent.version, platform) &&
         !await pendingEngine(agent, platform, options.userData)) {
       options.report(providers[id], 'ready');
     } else if (selected || id === first || existing.includes(id)) foreground.push(id);
@@ -391,4 +491,4 @@ function backgroundAgents(options, deferred, onFailure) {
     for (const id of deferred) if (!['ready','failed'].includes(state.get(id).phase)) state.set(id, {id,phase:'queued'});
   }};
 }
-module.exports = {prepareAgents,downloadAgent,preparationMessage,extractionReporter,planAgents,backgroundAgents};
+module.exports = {prepareAgents,bundledCopilotVersion,downloadAgent,preparationMessage,extractionReporter,planAgents,backgroundAgents};

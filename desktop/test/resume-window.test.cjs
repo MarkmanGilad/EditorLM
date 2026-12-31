@@ -216,13 +216,13 @@ test('installer and settings accept only exact, nonempty assistant selections',(
 });
 
 test('Settings adds only the approved assistant, shares requests, serializes extensions and handles relock',async()=>{
-  let allowed=true, release, failures=0;
+  let allowed=true, release, failures=0, builtin=true;
   const writes=[],remembered=[];
   const q=agentAdditions(()=>allowed,async(ids,signal,report)=>{
     writes.push(ids);
     report('test','downloading',5,10);
     await new Promise(resolve=>{release=resolve;signal.addEventListener('abort',resolve,{once:true});});
-  },id=>remembered.push(id),()=>failures++);
+  },id=>remembered.push(id),()=>failures++,async()=>{if(!builtin)throw Error('bundled_copilot_missing');});
   const start=host=>q.request('/agent-add/'+host)?.stage;
   const status=host=>q.request('/agent-check/'+host)?.stage;
   assert.equal(status('claude-code'),undefined);
@@ -243,6 +243,10 @@ test('Settings adds only the approved assistant, shares requests, serializes ext
   assert.deepEqual(remembered,[claude]);
   start('github-copilot');await turn();
   assert.equal(status('github-copilot'),'ready');
+  builtin=false;
+  start('github-copilot');await turn();
+  assert.equal(status('github-copilot'),'failed');
+  assert.equal(failures,1);
   assert.equal(writes.length,2);
   start('codex');await turn();release();await turn();
   assert.equal(status('codex'),'ready');assert.equal(writes.length,3);

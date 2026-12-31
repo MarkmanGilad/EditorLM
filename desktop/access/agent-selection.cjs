@@ -25,7 +25,7 @@ function agentAction(path) {
 
 // A user can apply settings from two windows. Use one writer across all
 // requests and reuse an active job for the same provider. Polls never retry.
-function agentAdditions(allowed, install, remember, failed) {
+function agentAdditions(allowed, install, remember, failed, checkCopilot) {
   const jobs = new Map();
   let tail = Promise.resolve();
   function request(path) {
@@ -33,7 +33,9 @@ function agentAdditions(allowed, install, remember, failed) {
     if (!action || !allowed()) return;
     const {id, start} = action;
     let job = jobs.get(id);
-    if (start && (!job || job.stage === 'failed')) {
+    // Another window can have an older selection. Share an active writer,
+    // but recheck installed files on a new request after that writer finished.
+    if (start && (!job || job.stage === 'failed' || job.stage === 'ready')) {
       const controller = new AbortController();
       const entry = {stage:'waiting', controller};
       jobs.set(id, entry);
@@ -47,7 +49,8 @@ function agentAdditions(allowed, install, remember, failed) {
         entry.stage = 'installing';
         // Copilot is part of the editor. Never go to the marketplace
         // to replace a disabled or policy-managed built-in extension.
-        if (id !== providers['github-copilot']) {
+        if (id === providers['github-copilot']) await checkCopilot();
+        else {
           const ids = id === providers.codex ? [id,'openai.codex-audio'] : [id];
           await install(ids, controller.signal, (name, step, received, total) => {
             if (step !== 'ready') entry.progress = {name, step, received, total};

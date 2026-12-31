@@ -11,6 +11,51 @@ const gate = fs.readFileSync(path.join(__dirname, '../access/gate.cjs'), 'utf8')
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const origin = 'https://test.invalid';
 
+test('startup shows selected Codex ready only after the requested foreground audio dependency', () => {
+  const section = gate.slice(gate.indexOf('function preparationStep('), gate.indexOf('const diagnostics ='));
+  const create = runInNewContext(section + '\npreparationProgress');
+  const codex = 'openai.chatgpt', audio = 'openai.codex-audio';
+  function fixture(selected = [codex]) {
+    const tasks = [], messages = [];
+    const progress = create(selected, (...args) => tasks.push(args), text => messages.push(text));
+    return {...progress, tasks, messages};
+  }
+  const retry = fixture();
+  retry.report('Codex', 'ready');
+  assert.deepEqual(retry.tasks, [], 'do not announce success before the audio check, which may fail');
+  retry.planned([audio]);
+  retry.report('Codex Audio', 'downloading', 99, 100);
+  retry.report('Codex Audio', 'retrying', 99, 100);
+  assert.deepEqual(retry.tasks, [['Codex', 'run', 'רכיב הקול']]);
+  assert.ok(retry.messages.every(text => !/מוכן|%/.test(text)));
+  retry.report('Codex Audio', 'ready');
+  assert.deepEqual(retry.tasks.at(-1), ['Codex', 'done', 'מותקן']);
+
+  const concurrent = fixture();
+  concurrent.planned([codex, audio]);
+  concurrent.report('Codex', 'downloading', 43, 100);
+  concurrent.report('Codex Audio', 'extracting', 25, 99);
+  concurrent.report('Codex Audio', 'ready');
+  assert.equal(concurrent.tasks.length, 1);
+  assert.equal(concurrent.tasks[0][3], 43);
+  concurrent.report('Codex', 'ready');
+  assert.deepEqual(concurrent.tasks.at(-1), ['Codex', 'done', 'מותקן']);
+
+  for (const cached of [false, true]) {
+    const next = fixture();
+    next.report('Codex', 'ready');
+    if (cached) next.report('Codex Audio', 'ready');
+    next.planned([]);
+    assert.deepEqual(next.tasks, [['Codex', 'done', 'מותקן']], 'no wait for absent or previously installed audio');
+  }
+  const other = fixture(['anthropic.claude-code']);
+  other.report('Claude Code', 'ready');
+  assert.deepEqual(other.tasks, [['Claude Code', 'done', 'מותקן']]);
+  const background = fixture(null);
+  background.report('Codex', 'ready');
+  assert.deepEqual(background.tasks, [['Codex', 'done', 'מותקן']]);
+});
+
 function closingFixture(platform = 'windows', hostFirst = false) {
   const start = gate.indexOf('      if (screen) {', gate.indexOf('await prepareDesktopMcp('));
   const end = gate.indexOf("      app.removeListener('open-url'", start);
