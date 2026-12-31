@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {
-  release, verifySource, summarize, registration, registrationEvidence, gateSteps, installSteps
+  checkedHost, release, verifySource, summarize, registration, registrationEvidence, gateSteps, installSteps
 } = require('./unattended-desktop.cjs');
 const source = '1'.repeat(40), revision = '2'.repeat(40);
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -50,6 +50,35 @@ test('bind each native pair to its own VSIX and match both EXEs, including a sam
   assert.throws(() => release(dir,'2.7.65'),/content-mismatch/);
 });
 
+test('reject plausible changes to a sealed report even when a second digest is supplied', t => {
+  const {host} = pair();
+  host.inputs.agents = '2.7.65-1234abcd';
+  const dir = tmp(t), file = path.join(dir,'host.json');
+  const original = JSON.stringify(host);
+  const approved = hash(original);
+  const read = pin => checkedHost(file,pin,revision,(received,mode) => {
+    assert.equal(received,revision);
+    assert.equal(mode,'offline');
+    return structuredClone(host.inputs);
+  });
+  fs.writeFileSync(file,original);
+  assert.deepEqual(read(approved),host);
+  for (const change of [
+    r => {r.before.vsixSha256 = hash('alternative-base');},
+    r => {r.after.vsixSha256 = hash('alternative-target');},
+    r => {r.after.sha256 = hash('alternative-installer');}, r => {r.after.bytes++;},
+    r => {r.before.source = revision;}, r => {r.agents = '2.7.65-abcdef00';},
+    r => {r.after.version = '2.7.60066';}, r => {r.extra = true;}
+  ]) {
+    const fake = structuredClone(host);
+    change(fake.inputs);
+    const bytes = JSON.stringify(fake);
+    fs.writeFileSync(file,bytes);
+    assert.throws(()=>read(approved),/host-record-changed/);
+    assert.throws(()=>read(hash(bytes)),/inputs-changed/);
+  }
+});
+
 test('a second candidate or a second verification report is ambiguous, regardless of timestamps', t => {
   const dir = tmp(t), {evidence} = candidate(dir,'2.7.65');
   fs.copyFileSync(evidence('release-verified-primary'),evidence('release-verified-secondary'));
@@ -77,6 +106,8 @@ test('allow committed QA changes, reject unrelated history, product changes and 
   const history = 'desktop/test/windows-update-lab.cjs\0scripts/test-desktop-registration-qa-wsl.py\0' +
     'desktop/test/Windows-UpdateLabGuest.ps1\0scripts/Test-DesktopUnattended.ps1\0';
   verifySource(source,revision,git({history}));
+  verifySource(source,revision,git({history:history+'scripts/test-desktop-registration-form.cjs\0scripts/test-desktop-registration-form.py\0'}));
+  assert.throws(()=>verifySource(source,revision,git({history:history+'scripts/test-desktop-registration-form.js\0'})),/product-change/);
   for (const kind of ['staged','working','untracked']) {
     assert.throws(() => verifySource(source,revision,git({[kind]:history})),/uncommitted-tests/);
     verifySource(source,revision,git({[kind]:history}),false);
@@ -149,7 +180,9 @@ function pair() {
   }
   const runs = ['before','after'].map((phase,i) => ({
     phase, version:host.inputs[phase].version, exitCode:0, startup:{ready:502,core:480},
-    events:[{event:'present-request'},{event:'editor-visible'},{event:'editor-usable',login:true},
+    events:[{event:'protocol-registration-isolated',exactArguments:true},
+      {event:'present-request'},{event:'editor-visible'},{event:'editor-usable',login:true,
+        assistant:true,extensionId:'openai.chatgpt',activeFrame:true,unobscured:true,width:410,height:320},
       {event:'/ready',status:200},{event:'/workspace-ready',status:200},{event:'active-core-agent'},
       ...(i ? [{event:'verified-saved-document'}] : [
         {event:'checksum-rejected',bytes:after.bytes,expectedSha256:after.sha256},
@@ -161,7 +194,10 @@ function pair() {
   }));
   const ids = [require('../access/agents.json').find(a=>a.id === 'openai.chatgpt'),require('../access/codex-audio.json')];
   const agentBefore = Object.fromEntries(ids.map((a,index)=>[a.id,{version:a.version,created:'12345',inode:String(index),manifest:hash(a.id)}]));
-  const lab = {revision,runId,agentBefore,agentAfter:structuredClone(agentBefore),stage:'complete',installMs:600,installerSha256:after.sha256,sourceDigests,runs,
+  const lab = {revision,runId,agentBefore,agentAfter:structuredClone(agentBefore),stage:'complete',
+    installMs:600,installation:{exitCode:0,timedOut:false,elapsedMs:579},installerSha256:after.sha256,
+    protocolRegistration:'validated-inert-copy',relaunch:'explicit-copy',urlDelivery:'second-instance',protocol:'quoted-exe --open-url -- quoted-uri',
+    protocolChecks:['before-base','before-install','after-install','after-reopen'],sourceDigests,runs,
     passed:true,registration:'loopback-test-double',confirmation:'application-test-double',
     handoff:'inert',installSource:'independent-local-media',privateValue:'do-not-emit',
     checks:Object.fromEntries([...gateSteps,...installSteps].map(k => [k,true])),
@@ -172,7 +208,7 @@ function pair() {
     revision,runId,localOnly:true,installerSha256:after.sha256,registrationEvidence:'verified-independent',
     liveRegistration:false,liveUpdate:false,windowsPromptTested:false,details:lab};
   const evidence = {lab,lifecycle:'cleaned',
-    setup:{runId,schema:'editorlm.qa.windows.setup.v1',base:before.version,installerSha256:before.sha256,exitCode:0,isolated:true,fresh:true},
+    setup:{runId,schema:'editorlm.qa.windows.setup.v1',base:before.version,installerSha256:before.sha256,exitCode:0,timedOut:false,elapsedMs:473,isolated:true,fresh:true},
     cleanup:{runId,schema:'editorlm.qa.windows.cleanup.v1',attempted:true,removedVM:true,removedDisk:true,removedTemporaryFiles:true}};
   return {host,guest,evidence,lab,result:() => summarize(host,'returned',guest,revision,evidence)};
 }
@@ -182,6 +218,11 @@ test('local success never counts as live acceptance, implicit restoration or OS 
   assert.equal(report.result,'passed-local');
   assert.equal(report.releaseEligible,false);
   assert.equal(report.stages.visibleEditor,'observed');
+  assert.equal(report.stages.codexSignInView,'observed');
+  assert.equal(report.stages.codexSignIn,'not-run');
+  assert.equal(report.stages.installedProtocol,'verified');
+  assert.deepEqual(report.labTimingMs,{beforeReady:502,afterReady:502,freshInstaller:473,
+    separateInstaller:579,separateInstallerWithChecks:600});
   assert.equal(report.stages.savedContentAfterExplicitOpen,'passed');
   for (const key of ['windowRestore','previewRestore','liveRegistration','liveUpdate','onlineDownload','windowsPrompt']) {
     assert.equal(report.stages[key],'not-run');
@@ -207,6 +248,49 @@ test('no success with aggregate booleans alone or missing setup / teardown proof
   }
   for (const key of [...gateSteps,...installSteps]) {
     const {result,lab} = pair(); delete lab.checks[key];
+    assert.equal(result().result,'failed');
+  }
+});
+
+test('both installer processes must exit successfully within ten minutes', () => {
+  for (const stage of ['setup','installation']) {
+    for (const item of [{exitCode:2},{timedOut:true},{timedOut:undefined},{elapsedMs:0},{elapsedMs:600001},{elapsedMs:1.2}]) {
+      const {evidence,lab,result} = pair();
+      lab.installMs = 601000;
+      Object.assign(stage === 'setup' ? evidence.setup : lab.installation,item);
+      assert.equal(result().result,'failed');
+    }
+  }
+  const {lab,host,guest,evidence} = pair();
+  lab.stage='independent-local-install';lab.passed=false;lab.installation.timedOut=true;
+  const failure = summarize(host,'failed',guest,revision,evidence);
+  assert.equal(failure.result,'failed');
+  assert.equal(failure.reason,'guest-setup-timeout');
+  assert.equal(failure.guestCheckpoint,'independent-local-install');
+  assert.equal(failure.stages.guestCleanup,'passed');
+  delete lab.installation;lab.platformFailure='Protocol';
+  assert.equal(summarize(host,'failed',guest,revision,evidence).reason,'guest-protocol-mismatch');
+  assert.equal(failure.stages.separateInstaller,'unverified');
+  assert(!JSON.stringify(failure).includes('do-not-emit'));
+});
+
+test('the login must belong to the visible Codex frame and the installed URI handler remains verified', () => {
+  for (const n of [0,1]) {
+    for (const detail of [{extensionId:'other.extension'},{activeFrame:false},{unobscured:false},{assistant:false},
+      {login:false,editable:true},{width:0},{height:-1},{height:'123'}]) {
+      const {lab,result} = pair();
+      Object.assign(lab.runs[n].events.find(e=>e.event==='editor-usable'),detail);
+      assert.equal(result().reason,'chat-not-observed');
+    }
+    const {lab,result} = pair();
+    lab.runs[n].events.unshift({event:'protocol-registration-isolated',exactArguments:true});
+    assert.equal(result().reason,'unverified-protocol-isolation');
+    lab.runs[n].events.shift();
+    lab.runs[n].events.find(e=>e.event==='protocol-registration-isolated').exactArguments=false;
+    assert.equal(result().reason,'unverified-protocol-isolation');
+  }
+  for(const i of [0,1,2,3]) {
+    const {lab,result} = pair();lab.protocolChecks.splice(i,1);
     assert.equal(result().result,'failed');
   }
 });
@@ -260,3 +344,29 @@ test('check-only, aborted preparation, guest failure and denied live claims stay
   assert.equal(summarize(host,'blocked',null,revision).result,'blocked');
   assert.equal(summarize(host,'returned',null,revision).result,'failed');
 });
+
+for (const shell of ['powershell.exe','pwsh.exe']) {
+  test(shell + ' propagates a recorded failure through the operator try/finally',
+    {skip:process.platform !== 'win32'}, t => {
+      const {spawnSync} = require('node:child_process');
+      const repo = path.resolve(__dirname,'../..');
+      const env = {...process.env};
+      for (const name of Object.keys(env)) if (/^EDITORLM_TEST_/i.test(name)) delete env[name];
+      // An invalid placeholder in Check cannot open a guest, start a local
+      // account server, use WSL or present a credential dialog.
+      const command = 'try { & .\\scripts\\Test-DesktopUnattended.ps1 -Mode Check -Credential 0 } finally { $credential = $null }';
+      const proc = spawnSync(shell,['-NoProfile','-NonInteractive','-Command',command],
+        {cwd:repo,env,encoding:'utf8',windowsHide:true,timeout:90000});
+      if (shell === 'pwsh.exe' && proc.error?.code === 'ENOENT') return t.skip('PowerShell 7 is not installed');
+      assert.ifError(proc.error);
+      assert.equal(proc.status,1);
+      assert.match(proc.stderr,/Desktop QA failed/);
+      const paths = [...proc.stdout.matchAll(/^Test report: ([^\r\n]+)/gm)].map(m=>m[1]);
+      assert.equal(paths.length,2);
+      const summary = JSON.parse(fs.readFileSync(path.join(paths[1],'unattended-desktop.json'),'utf8'));
+      assert.equal(summary.result,'failed');
+      assert.equal(summary.stages.guestTools,'failed');
+      assert.equal(summary.stages.freshGuest,'not-run');
+      assert.equal(summary.stages.localRegistration,'not-run');
+    });
+}

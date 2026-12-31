@@ -54,8 +54,15 @@ function Invoke-ReportedNode([string]$Label, [string[]]$Arguments) {
     if ($run.test -cne $Label -or $run.revision -cne $revision -or $run.exitCode -ne $code) {
         throw 'Run interrupted or source revision changed'
     }
+    $pin = $null
+    if ($Label -ceq 'desktop-qa-local') {
+        # Captured from the writer's process output, not a companion file.
+        $pins = @($lines | Where-Object { $_.ToString() -cmatch '^Host record SHA256: [a-f0-9]{64}$' })
+        if ($pins.Count -ne 1) { throw 'Missing or ambiguous host record digest' }
+        $pin = $pins[0].ToString().Substring('Host record SHA256: '.Length)
+    }
     Write-Host "Test report: $folder"
-    return [pscustomobject]@{Folder=$folder; Code=$code}
+    return [pscustomobject]@{Folder=$folder; Code=$code; Pin=$pin}
 }
 
 function Get-GuestIdentity([string]$VmRecord, [string]$VMId) {
@@ -106,11 +113,17 @@ try {
     $hostRun = Invoke-ReportedNode 'desktop-qa-local' $local
     $hostFile = Join-Path $hostRun.Folder 'unattended-host.json'
     Confirm-LocalInput $hostFile
-    $record = Get-Content -Raw -LiteralPath $hostFile -Encoding UTF8 | ConvertFrom-Json
+    if ([IO.FileInfo]::new($hostFile).Length -gt 262144) { throw 'Oversized host record' }
+    $recordBytes = [IO.File]::ReadAllBytes($hostFile)
+    $hash = [Security.Cryptography.SHA256]::Create()
+    try { $actual = [BitConverter]::ToString($hash.ComputeHash($recordBytes)).Replace('-','').ToLowerInvariant() }
+    finally { $hash.Dispose() }
     $status = 'blocked'
     $missing = @()
     $lifecycle = 'not-run'
     try {
+        if ($actual -cne $hostRun.Pin) { throw 'Host record changed before guest preparation' }
+        $record = [Text.Encoding]::UTF8.GetString($recordBytes) | ConvertFrom-Json
         $inputs = Get-GuestInputs
         $missing = @($inputs.Missing)
         if (!$missing.Count) {
@@ -172,10 +185,19 @@ try {
     } catch {
         $status = if ($status -eq 'not-run') { 'failed' } else { 'invalid-input' }
     }
-    $final = Invoke-ReportedNode 'desktop-qa-summary' @($operator,'finish',$hostRun.Folder,$revision,$status,$lifecycle,($missing -join ','))
+    $final = Invoke-ReportedNode 'desktop-qa-summary' @($operator,'finish',$hostRun.Folder,$revision,$status,$lifecycle,$hostRun.Pin,($missing -join ','))
     $summary = Get-Content -Raw -LiteralPath (Join-Path $final.Folder 'unattended-desktop.json') -Encoding UTF8 | ConvertFrom-Json
     Write-Output $summary
-    exit $final.Code
+    # A nested 'exit' only sets LASTEXITCODE. A successful finally in the
+    # caller otherwise makes powershell -Command report success on failure.
+    if ($final.Code -eq 2 -and $summary.result -ceq 'blocked') {
+        if ($MyInvocation.Line) { throw 'Desktop QA blocked. See unattended-desktop.json.' }
+        exit 2
+    }
+    if ($final.Code -ne 0 -or $summary.result -cnotin @('ready','passed-local')) {
+        throw 'Desktop QA failed. See unattended-desktop.json.'
+    }
+    exit 0
 } finally {
     Pop-Location
 }
