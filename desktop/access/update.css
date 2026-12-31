@@ -9,6 +9,10 @@ body:is([data-phase="opening"],[data-phase="waitingWindows"]) #amount { font-siz
   p { margin-block: 10px; }
   #amount:empty { display: none; }
 }
+@media (max-height: 305px) {
+  body[data-phase="waitingWindows"] p { line-height: 1.35; }
+  body[data-phase="waitingWindows"] #amount { margin-block: 3px; }
+}
 @media (max-height: 280px) {
   body { margin: 10px 16px; }
   h1, p { margin-block: 5px; }
