@@ -44,11 +44,18 @@ async function probe() {
     // Keep the same feature settings as the installed application.
     step('Office viewer dependency');
     const viewer=vscode.extensions.getExtension('editorlm.office-open-xml-viewer');
-    assert.ok(viewer && viewer.packageJSON.version);
+    assert.ok(viewer);
+    assert.equal(fileId(viewer.extensionPath),fileId(info.office));
+    assert.equal(viewer.packageJSON.version,info.officeVersion);
     step('activation');
     await extension.activate();
     assert.equal(extension.isActive,true);
     assert.equal(viewer.isActive,true);
+    if (info.readingTags) {
+      step('active Word tagging interface');
+      assert.equal(viewer.exports?.protocol,'editorlm-reading-tags/v1');
+      assert.equal(typeof viewer.exports.connect,'function');
+    }
     const commands = await vscode.commands.getCommands(true);
     assert.ok(commands.includes('editorlm.openPreviewPdfPage'));
     step('open the test document');
@@ -77,7 +84,7 @@ async function probe() {
       await verifyPdfCommands(vscode,info);
     }
     fs.writeFileSync(join(__dirname, 'result.json'),JSON.stringify({version:extension.packageJSON.version,
-      active:true, viewer:viewer.packageJSON.version, exactDirectory:true, saved:true, host:vscode.version,...(info.pdfReader?{trusted:info.expectTrusted,renderedPdfCount:info.expectTrusted?2:0}:{})}),{flag:'wx'});
+      active:true, viewer:viewer.packageJSON.version, exactViewer:true, readingTags:info.readingTags, exactDirectory:true, saved:true, host:vscode.version,...(info.pdfReader?{trusted:info.expectTrusted,renderedPdfCount:info.expectTrusted?2:0}:{})}),{flag:'wx'});
   } catch (e) {
     const detail = info.pdfReader && e.name==='AssertionError'
       ? ' '+String(e.message).replaceAll(info.project,'[fixture]').slice(0,240)
@@ -211,7 +218,11 @@ function createWorkbench(host, root, userData, {pdfReader} = {}) {
       assert.equal(fs.realpathSync(userData),join(root,'profile'));
       assert.equal(fs.realpathSync(extensions),join(root,'user-extensions'));
     }
-    write('request.json',{file,project,original,change,version,ext,initial:!!prepare,...(!prepare && pdfReader ? {pdfReader,expectTrusted}:{})});
+    const office=join(directory,'editorlm.office-open-xml-viewer');
+    const officeVersion=JSON.parse(fs.readFileSync(join(office,'package.json'),'utf8')).version;
+    const readingTags=require('../access/updates.cjs').compare(version,'2.7.60')>=0;
+    write('request.json',{file,project,original,change,version,ext,office,officeVersion,readingTags,
+      initial:!!prepare,...(!prepare && pdfReader ? {pdfReader,expectTrusted}:{})});
     fs.writeFileSync(path('probe.cjs'), (!prepare && pdfReader ? verifyPdfCommands.toString()+'\n' : '') + 'exports.run='+probe.toString()+';\n',{flag:'wx'});
     const args=['--user-data-dir='+userData,'--extensions-dir='+extensions,
       '--builtin-extensions-dir='+directory,'--extensionDevelopmentPath='+dir,'--extensionTestsPath='+path('probe.cjs'),
@@ -258,6 +269,7 @@ function createWorkbench(host, root, userData, {pdfReader} = {}) {
       assert.equal(!!prepare,prepared);
       const result=JSON.parse(fs.readFileSync(path('result.json'),'utf8'));
       assert(result.active && result.version===version && result.exactDirectory && result.saved);
+      assert(result.exactViewer && result.viewer===officeVersion && result.readingTags===readingTags);
       assert.equal(fs.readFileSync(file,'utf8').replace(/\r\n/g,'\n'),original+change);
       assert.equal(JSON.parse(fs.readFileSync(settings,'utf8'))['editor.fontSize'],17);
       console.log('WORKBENCH_CHECK',label,JSON.stringify(result));

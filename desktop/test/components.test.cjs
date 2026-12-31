@@ -449,6 +449,24 @@ test('packaging rejects unadapted viewers and missing navigation, direction, ref
     const ready=changeManifest(office('never'),{version:'0.86.6'});
     assert.throws(()=>snapshot([...changeManifest(current,{contributes:{}}),...ready]),/tagging activation/);
     assert.doesNotThrow(()=>snapshot([...current,...ready]));
+    if (platform === 'macos') {
+      const {verifyReleaseContents}=require('./verify-mac-components.cjs');
+      const verify=(files,version=v,extra={})=>verifyReleaseContents({format:1,files,...extra},
+        require('../access/updates.cjs'),minBase,version);
+      const pair=[...current,...ready];
+      assert.deepEqual(verify(pair),new Set(['editorlm.editorlm','editorlm.office-open-xml-viewer']));
+      const prior=changeManifest(core,{version:'2.7.59'});
+      assert.deepEqual(verify(prior,'2.7.59'),new Set(['editorlm.editorlm']));
+      assert.throws(()=>verify([...prior,...ready],'2.7.59'),/Unexpected component/);
+      assert.throws(()=>verify(current),/Missing component/);
+      assert.throws(()=>verify([...current,...oldViewer]),/Office viewer version/);
+      assert.throws(()=>verify([...prior,...ready]),/core version/);
+      assert.throws(()=>verify([...pair,...mail]),/Unexpected component/);
+      assert.throws(()=>verify([...pair,pair[0]]),/duplicate/);
+      assert.throws(()=>verify(pair,v,{agents:[]}),/agent change/);
+      assert.throws(()=>verify([...pair,{path:'editorlm.editorlm/school-mcp/file.js',data:'YQ=='}]),/Unexpected path/);
+      assert.throws(()=>verify(pair.filter(row=>!row.path.endsWith('/editorlm-word-reading.cjs'))),/adaptation/);
+    }
     for(const name of ['toolbar.js','rows.js','results.js','panel.js','panel.css']){
       assert.throws(()=>snapshot([...current.filter(f=>!f.path.endsWith('/tagging/'+name)),...ready]),/adaptation/);
     }

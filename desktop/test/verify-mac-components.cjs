@@ -79,6 +79,31 @@ function validateMac() {
   return hash;
 }
 
+function verifyReleaseContents(bundle,tools,base,target) {
+  assert.equal(bundle.format, 1);
+  assert.equal(bundle.agents, undefined, 'Unexpected agent change');
+  assert(Array.isArray(bundle.files) && bundle.files.length > 0 && bundle.files.length <= 25000);
+  const tagging = tools.compare(target,'2.7.60') >= 0;
+  const expected = new Set(['editorlm.editorlm']);
+  if (tagging && tools.compare(base,'2.7.60') < 0) expected.add('editorlm.office-open-xml-viewer');
+  const seen = new Set();
+  for (const file of bundle.files) {
+    assert(tools.validComponentPath(file?.path) && !file.path.toLowerCase().includes('/school-mcp/'), 'Unexpected path');
+    const id = file.path.split('/')[0];
+    assert(expected.has(id), 'Unexpected component '+id);
+    seen.add(id);
+  }
+  for (const id of expected) assert(seen.has(id), 'Missing component '+id);
+  const core = bundle.files.find(row=>row.path==='editorlm.editorlm/package.json');
+  assert(core && JSON.parse(Buffer.from(core.data,'base64')).version === target, 'Unexpected core version');
+  // Verify the complete archive by itself, including the tag commands, Word
+  // port and rendering worker. No parent may supply a missing file at test time.
+  if (tagging) require('../component_continuity.cjs').completeSnapshot({
+    version:target,minBase:base,platform:'macos',previous:null
+  },bundle.files);
+  return expected;
+}
+
 async function main() {
   assert(native ? (mode === undefined || (mode === '--workbench' && host)) : portable, 'Expected native macOS or explicit portable archive test');
   assert(hex.test(digest) && process.env.EDITORLM_TEST_REPORT, 'Expected pinned SHA-256 and test report');
@@ -107,9 +132,7 @@ async function main() {
   const bad = {...envelope, signature:(envelope.signature[0] === 'a' ? 'b' : 'a') + envelope.signature.slice(1)};
   assert.throws(() => tools.validateEnvelope(bad, keys, platform));
   const bundle = JSON.parse(gunzipSync(bytes,{maxOutputLength:384*1024*1024}));
-  assert.equal(bundle.agents, undefined, 'Unexpected agent change');
-  assert(bundle.files.length > 0 && bundle.files.every(x => tools.validComponentPath(x.path)
-    && x.path.startsWith('editorlm.editorlm/') && !x.path.includes('/school-mcp/')));
+  const overrides = verifyReleaseContents(bundle,tools,base,target);
   const runtime = join(app, 'editorlm-runtime');
   process.env.EDITORLM_DESKTOP_RUNTIME = runtime;
   const reader = native ? join(runtime, 'python', 'bin', 'python3') : join(runtime,'python','python.exe');
@@ -173,11 +196,26 @@ async function main() {
       assert(fs.lstatSync(file).isFile() && fs.readFileSync(file).equals(Buffer.from(f.data,'base64')), f.path);
     }
     let other = 0;
+    const replaced = new Set();
     for (const entry of fs.readdirSync(builtin,{withFileTypes:true})) {
-      if (!entry.isDirectory() || entry.name === 'editorlm') continue;
-      assert.equal(fs.realpathSync(join(snapshot,entry.name)), fs.realpathSync(join(builtin,entry.name)));
+      if (!entry.isDirectory()) continue;
+      const folder=join(builtin,entry.name), file=join(folder,'package.json');
+      const pkg=fs.existsSync(file) ? json(file) : {};
+      const id=pkg.publisher+'.'+pkg.name;
+      if (overrides.has(id)) {
+        assert(!replaced.has(id), 'Duplicate base extension '+id);
+        const active=join(snapshot,id);
+        assert(fs.lstatSync(active).isDirectory() && fs.realpathSync(active)===active, 'Linked replacement '+id);
+        const manifest=json(join(active,'package.json'));
+        assert.equal(manifest.publisher+'.'+manifest.name,id);
+        assert(tools.compare(manifest.version,pkg.version)>0,'Expected a newer version for '+id);
+        replaced.add(id);
+        continue;
+      }
+      assert.equal(fs.realpathSync(join(snapshot,entry.name)), fs.realpathSync(folder));
       other++;
     }
+    assert.deepEqual(replaced,overrides);
     assert(other > 0);
     assert.equal(json(join(ext,'package.json')).version,target);
     const cacheDir=join(userData,'CachedProfilesData','__default__profile__');
@@ -246,6 +284,7 @@ async function main() {
     assert(!rejected.folder);
     console.log(JSON.stringify({platform:process.platform,arch:process.arch,version:target,base,sha256:digest,
       bytes:bytes.length,files:bundle.files.length,otherBuiltins:other,activeDownloads:1,secondLaunchDownloads:0,
+      checkedExtensions:[...replaced],
       hebrewPdf:true,tableValues:2,workbench:!!workbench,
       registration:true,restoredAfterFailure:true,simulatedGrants:true,realSchoolConnection:false}));
   } finally {
@@ -257,4 +296,5 @@ async function main() {
   }
   console.log(native ? 'MAC_UPDATER_OK' : 'PORTABLE_ONLY: native verification remains required');
 }
-main().catch(e=>{console.error(e.stack || e);process.exitCode=1;});
+module.exports = {verifyReleaseContents};
+if (require.main === module) main().catch(e=>{console.error(e.stack || e);process.exitCode=1;});
