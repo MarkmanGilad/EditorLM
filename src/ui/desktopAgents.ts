@@ -14,8 +14,8 @@ const first = providers.find(provider => provider.id === process.env.EDITORLM_DE
 const deferred = new Set(first ? process.env.EDITORLM_DESKTOP_BACKGROUND_AGENTS?.split(",").filter(Boolean) : []);
 const packages = deferred.has("openai.codex-audio")
   ? [...providers, {name:"Codex Audio", id:"openai.codex-audio"}] : providers;
-function initialRows(): AgentInstallation[] {
-  return packages.map(({name,id}) => ({name, phase:"queued", ...(id === first?.id && {primary:true})}));
+function initialRows(primary = first): AgentInstallation[] {
+  return packages.map(({name,id}) => ({name, phase:"queued", ...(id === primary?.id && {primary:true})}));
 }
 let current = initialRows();
 export const desktopAgentInstallation = (): AgentInstallation[] => current;
@@ -42,9 +42,9 @@ let running: Promise<void> | undefined;
 
 // The signed-in launcher owns downloads. The workbench checks registration
 // and opens the selected provider without activating unrelated sessions.
-export function prepareDesktopAgents(report: Report = () => {}, options?: {trustGranted: boolean}): Promise<void> {
+export function prepareDesktopAgents(report: Report = () => {}, options?: {trustGranted: boolean; returningAgent?: Promise<string | undefined>}): Promise<void> {
   if (!process.env.EDITORLM_DESKTOP_SESSION_FILE) return Promise.resolve();
-  running ??= activateProviders(report, options?.trustGranted === true).finally(() => { running = undefined; });
+  running ??= activateProviders(report, options?.trustGranted === true, options?.returningAgent).finally(() => { running = undefined; });
   return running;
 }
 
@@ -76,10 +76,16 @@ async function bundledCopilotVersion(): Promise<string | undefined> {
   catch { return undefined; }
 }
 
-async function activateProviders(report: Report, trustGranted: boolean): Promise<void> {
+async function activateProviders(report: Report, trustGranted: boolean, returningAgent?: Promise<string | undefined>): Promise<void> {
+  let primary = first;
   current = initialRows();
   try {
-    const catalog = JSON.parse(await readFile(process.env.EDITORLM_AGENT_CATALOG!, "utf8")) as {id:string; version:string}[];
+    const [raw, resume] = await Promise.all([readFile(process.env.EDITORLM_AGENT_CATALOG!, "utf8"), returningAgent]);
+    const catalog = JSON.parse(raw) as {id:string; version:string}[];
+    if (first && resume && !deferred.size) {
+      primary = providers.find(provider => provider.id === resume) ?? first;
+      current = initialRows(primary);
+    }
     const settings = vscode.workspace.getConfiguration("extensions");
     // The current editor uses "on"/"off". Rewriting "off" as false makes it
     // normalize the same setting again on the next start.
@@ -104,9 +110,9 @@ async function activateProviders(report: Report, trustGranted: boolean): Promise
         if (!extension && copilot && vscode.workspace.isTrusted) bundled = await bundledCopilotVersion();
       }
       let active = false;
-      if (version && (!trustGranted || vscode.workspace.isTrusted)) {
+      if (version && ((!trustGranted && !returningAgent) || vscode.workspace.isTrusted)) {
         if (extension && extension.packageJSON.version === version) {
-          if (first && first.id !== provider.id) active = true;
+          if (primary && primary.id !== provider.id) active = true;
           else try { await extension.activate(); active = extension.isActive; } catch { /* Report a stable error code. */ }
         } else if (!extension && copilot) {
           active = bundled === version;
@@ -118,7 +124,7 @@ async function activateProviders(report: Report, trustGranted: boolean): Promise
       report(current);
     }));
   } catch {
-    current = initialRows().map(row => ({...row, phase:"failed", reason:"setup"}));
+    current = initialRows(primary).map(row => ({...row, phase:"failed", reason:"setup"}));
     report(current);
   }
   if (current.some(row => row.phase === "failed")) await desktopSession("agent-failed").catch(() => undefined);

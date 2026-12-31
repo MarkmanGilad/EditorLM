@@ -14,6 +14,11 @@ import { selectedProjectAgents, focusSelectedAgent } from "./agentNavigation.js"
 export type DesktopStartStage = "preparing" | "trust" | "consent" | "failed" | "ready";
 const exists = (file: string) => stat(file).then(s => s.isFile(), () => false);
 
+function inTrustedFolder(root: string): boolean {
+  const folders = vscode.workspace.workspaceFolders;
+  return vscode.workspace.isTrusted && folders?.length === 1 && folders[0].uri.scheme === "file" && folders[0].uri.fsPath === root;
+}
+
 export class DesktopStartup {
   stage: DesktopStartStage = "preparing";
   private active?: Promise<void>;
@@ -44,6 +49,29 @@ export class DesktopStartup {
     return folder?.scheme === "file" && await ownsDesktopStarter(folder.fsPath, this.saved());
   }
 
+  // On a verified return, activate the same provider prepare() will focus. A
+  // profile may have several providers installed but this project only one.
+  // Never use a previous folder's preference for setup or an explicit file open.
+  returningAgent(): Promise<string | undefined> | undefined {
+    const env = process.env;
+    const resume = env.EDITORLM_DESKTOP_RESUME_AGENT;
+    if (!resume || resume !== env.EDITORLM_DESKTOP_FIRST_AGENT || !env.EDITORLM_DESKTOP_SESSION_FILE ||
+        env.EDITORLM_DESKTOP_WAIT_CHAT !== "1" || env.EDITORLM_DESKTOP_OPENING_EVIDENCE ||
+        env.EDITORLM_DESKTOP_BACKGROUND_AGENTS || !vscode.workspace.isTrusted) return;
+    const folders = vscode.workspace.workspaceFolders;
+    const uri = folders?.length === 1 ? folders[0].uri : undefined;
+    const saved = this.saved();
+    if (uri?.scheme !== "file" || saved.last !== uri.fsPath ||
+        (saved.starter === uri.fsPath && !saved.starterComplete)) return;
+    const root = uri.fsPath;
+    return Promise.all([hasDesktopProjectShell(root), selectedProjectAgents()]).then(([initialized, hosts]) => {
+      if (!initialized || !hosts.length || !inTrustedFolder(root)) return;
+      const allowed = desktopStarterHosts();
+      const preferred = hosts.find(host => agentHosts[host].extensionId.toLowerCase() === resume) ?? hosts[0];
+      if (allowed.includes(preferred)) return agentHosts[preferred].extensionId.toLowerCase();
+    }).catch(() => undefined); // Regular startup still handles incomplete projects and errors.
+  }
+
   finish(): Promise<void> {
     if (this.stage === "ready") return Promise.resolve();
     this.active ??= this.prepare().catch((error: unknown) => {
@@ -64,6 +92,7 @@ export class DesktopStartup {
   }
 
   private async prepare(): Promise<void> {
+    const started = Date.now();
     const selected = process.env.EDITORLM_DESKTOP_FIRST_AGENT;
     const starters = desktopStarterHosts();
     const initial = starters.find(host => agentHosts[host].extensionId.toLowerCase() === selected) ??
@@ -75,6 +104,7 @@ export class DesktopStartup {
       await this.waitForChat(initial);
       this.setStage("ready"); return;
     }
+    const root = uri.fsPath;
     if (!vscode.workspace.isTrusted) { this.setStage("trust"); return; }
     const saved = this.saved();
     const own = await this.ownsCurrent();
@@ -92,6 +122,7 @@ export class DesktopStartup {
       await this.context.globalState.update(this.key, {...this.saved(), last: uri.fsPath});
     }
     const hosts = await selectedProjectAgents();
+    if (!inTrustedFolder(root)) throw Error("desktop_project_changed");
     if (newStarter) {
       if (!desktopStarterHosts().every(host => hosts.includes(host))) throw Error("desktop_starter_hosts_missing");
       if (!await this.ownsCurrent() || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath !== uri.fsPath)
@@ -108,14 +139,18 @@ export class DesktopStartup {
     if (process.env.EDITORLM_DESKTOP_SESSION_FILE && process.env.EDITORLM_DESKTOP_FIRST_AGENT)
       void desktopSession("workspace-chat").catch(() => {});
     const preferred = hosts.includes(initial) ? initial : hosts[0];
+    const opening = Date.now();
     if (preferred) {
       if (!await focusSelectedAgent(preferred)) throw Error("desktop_agent_panel_unavailable");
     } else {
       await vscode.commands.executeCommand(agentHosts[initial].panelCommand);
     }
+    const panel = Date.now();
     await this.waitForChat(preferred ?? initial);
-    if (!vscode.workspace.isTrusted || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath !== uri.fsPath)
-      throw Error("desktop_project_changed");
+    if (process.env.EDITORLM_DESKTOP_RESUME_AGENT)
+      console.info("EditorLM returning chat", preferred ?? initial, "project", opening - started,
+        "ms, open", panel - opening, "ms, view", Date.now() - panel, "ms");
+    if (!inTrustedFolder(root)) throw Error("desktop_project_changed");
     // Capture the owned waiting/consent tab before the ready callback disposes
     // it. Slow first runs show that tab while the native providers load.
     const showHelp = firstChat && preferred && !process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE &&

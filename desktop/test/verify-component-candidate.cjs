@@ -86,7 +86,7 @@ async function main() {
     assert.equal(initial.version,old.version);
     await initial.confirm();
     active=next;
-    const workbench=host && require('./component-workbench.cjs').createWorkbench(host,root,userData,{pdfReader});
+    const workbench=host && require('./component-workbench.cjs').createWorkbench(host,root,userData,{pdfReader,builtin});
     const stage=async()=>{
       const progress=[];
       await tools.prepareComponent({...options(),manifest:active.manifest(platform),report:event=>progress.push(event.phase)});

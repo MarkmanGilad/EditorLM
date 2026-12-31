@@ -4,6 +4,10 @@
 const
   SetupInstanceName = 'Local\EditorLM.Desktop.Setup';
   SetupCaption = 'EditorLM Desktop';
+  SetupTopmost = -1;     { HWND_TOPMOST }
+  SetupOrdinary = -2;    { HWND_NOTOPMOST }
+  SetupOrderFlags = $0213; { SWP_NOOWNERZORDER, NOACTIVATE, NOMOVE, NOSIZE }
+  SetupMessageTopmost = $00040000; { MB_TOPMOST }
 
 function CreateSetupInstance(Attributes: LongWord; Owner: Boolean; Name: String): THandle;
   external 'CreateMutexW@kernel32.dll stdcall';
@@ -29,7 +33,7 @@ begin
   Result := (Instance <> 0) and (ErrorCode <> 183); { ERROR_ALREADY_EXISTS }
   if Result then Exit;
   if Instance = 0 then begin
-    if not WizardSilent then MsgBox(SysErrorMessage(ErrorCode), mbError, MB_OK);
+    if not WizardSilent then MsgBox(SysErrorMessage(ErrorCode), mbError, MB_OK or SetupMessageTopmost);
     Exit;
   end;
   Log('Another EditorLM setup is already running.');
@@ -113,8 +117,15 @@ begin
   Result := (not WizardSilent) or InAppUpdate;
 end;
 
+{ WizardSilent is true for both /SILENT and /VERYSILENT. Inno shows
+  the in-app /SILENT wizard before calling PrepareToInstall. }
+function InteractiveSetup: Boolean;
+begin
+  Result := (not WizardSilent) or (InAppUpdate and WizardForm.Visible);
+end;
+
 var
-  OpenSignIn: Boolean;
+  OpenSignIn, SetupPinned: Boolean;
   CodexBox, ClaudeBox, CopilotBox: TNewCheckBox;
 
 function SelectedAgents: String;
@@ -185,8 +196,78 @@ begin
     not RegKeyExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{B0FB4598-7FB1-4884-9D7B-BA05A9DDACC7}_is1');
 end;
 
+{ Set z-order only at page transitions. Windows keeps keyboard focus and
+  decides when to show the wizard. Never restore a minimized wizard here. }
+procedure PresentSetup;
+begin
+  if not InteractiveSetup then Exit;
+  if SetupIsMinimized(WizardForm.Handle) then Exit;
+  if ShowSetupProgress(WizardForm.Handle, SetupTopmost, 0, 0, 0, 0, SetupOrderFlags) then
+    SetupPinned := True
+  else begin
+    Log('Could not keep the setup wizard above other windows.');
+    if WizardForm.Visible then FlashSetup(WizardForm.Handle, True);
+  end;
+end;
+
+procedure ReleaseSetup;
+begin
+  if not SetupPinned then Exit;
+  if ShowSetupProgress(WizardForm.Handle, SetupOrdinary, 0, 0, 0, 0, SetupOrderFlags) then
+    SetupPinned := False
+  else Log('Could not release the setup window order.');
+end;
+
+procedure DeinitializeSetup;
+begin
+  ReleaseSetup;
+end;
+
+procedure SetupSystemTime(var Ticks: Int64);
+  external 'GetSystemTimeAsFileTime@kernel32.dll stdcall';
+
+procedure MarkEditorLaunch;
+var Ticks: Int64;
+begin
+  { One timing hint only. No wall clock is written to the application log. }
+  SetupSystemTime(Ticks);
+  SetProcessHint('EDITORLM_SETUP_LAUNCH_MS', IntToStr((Ticks div 10000) - 11644473600000));
+end;
+
+{ The executable is already running. Cover the cold start in this wizard
+  until the account page has a window. The title is only a display hint,
+  never proof of login, component activation or chat readiness. }
+procedure ShowEditorLaunch;
+var Page: TOutputMarqueeProgressWizardPage; Attempt: Integer;
+begin
+  if not InteractiveSetup or SetupIsMinimized(WizardForm.Handle) then Exit;
+  try
+    Page := CreateOutputMarqueeProgressPage(CustomMessage('OpeningEditor'), '');
+    Page.SetText(CustomMessage('OpeningDetail'), '');
+    Page.Show;
+    try
+      for Attempt := 1 to 150 do begin
+        if SetupIsMinimized(WizardForm.Handle) then Break;
+        if FindWindowByWindowName('חשבון EditorLM Desktop') <> 0 then begin
+          Log('EditorLM startup window detected.');
+          Exit;
+        end;
+        Page.Animate;
+        Sleep(80);
+      end;
+      Log('EditorLM startup display ended without a window signal.');
+    finally
+      Page.Hide;
+    end;
+  except
+    Log('EditorLM startup display unavailable.');
+  end;
+end;
+
 procedure PrepareEditorLaunch;
 begin
+  { [Run] starts the editor before ssPostInstall. }
+  ReleaseSetup;
   { An ephemeral hint to open the browser, never proof of consent or access.
     A failure to pass the hint leaves the normal sign-in button available. }
   if OpenSignIn then SetProcessHint('EDITORLM_SETUP_SIGN_IN', '1')
@@ -196,26 +277,11 @@ begin
   else SetProcessHint('EDITORLM_SETUP_AGENTS', '');
   if InAppUpdate then SetProcessHint('EDITORLM_SETUP_UPDATED', '1')
   else SetProcessHint('EDITORLM_SETUP_UPDATED', '0');
-end;
-
-{ Request attention only on the first visible page. If Windows keeps the
-  active application focused, expose Setup without keeping it pinned. }
-procedure PresentSetup;
-begin
-  WizardForm.BringToFront;
-  if not ActivateSetup(WizardForm.Handle) then begin
-    Log('Windows kept the current application in front. Highlighting setup.');
-    { Move the progress window above regular windows without activating
-      it, then immediately restore its ordinary z-order. }
-    if ShowSetupProgress(WizardForm.Handle, -1, 0, 0, 0, 0, $0053) then
-      ShowSetupProgress(WizardForm.Handle, -2, 0, 0, 0, 0, $0013);
-    FlashSetup(WizardForm.Handle, True);
-  end;
+  MarkEditorLaunch;
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
-  if (CurPageID = wpInstalling) and InAppUpdate then PresentSetup;
   if (CurPageID = wpReady) and not WizardSilent then begin
     OpenSignIn := IsFirstSetup;
     if OpenSignIn then WizardForm.ReadyLabel.Caption := CustomMessage('FirstSetup')
@@ -229,6 +295,8 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var Attempt: Integer;
 begin
+  { The editor may still be closing. Keep the visible update above it. }
+  if InAppUpdate then PresentSetup;
   Result := CheckEditorClosed;
   { The updater opens Setup, then requests a normal exit. Let a closing
     editor release its files before asking the user to retry. Never force it. }
@@ -240,8 +308,8 @@ begin
     end;
   while Result <> '' do begin
     Log('EditorLM setup paused: ' + Result);
-    if not LaunchAfterInstall then Exit;
-    if MsgBox(Result, mbInformation, MB_RETRYCANCEL) <> IDRETRY then begin
+    if not InteractiveSetup then Exit;
+    if MsgBox(Result, mbInformation, MB_RETRYCANCEL or SetupMessageTopmost) <> IDRETRY then begin
       Result := CustomMessage('SetupPaused');
       Exit;
     end;
@@ -283,6 +351,7 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  if CurStep = ssInstall then PresentSetup;
   if CurStep = ssPostInstall then begin
     RefreshOwnedShortcuts(ExpandConstant('{userappdata}\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'));
     RefreshOwnedShortcuts(ExpandConstant('{userdesktop}'));

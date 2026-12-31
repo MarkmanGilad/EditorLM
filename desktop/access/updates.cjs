@@ -2,7 +2,7 @@
 const { createHash, createPublicKey, randomUUID, verify } = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { gunzipSync } = require('node:zlib');
+const gunzip = require('node:util').promisify(require('node:zlib').gunzip);
 const { createReadStream } = require('node:fs');
 const { setTimeout: delay } = require('node:timers/promises');
 
@@ -187,6 +187,37 @@ async function prepareComponent({base, userData, platform, origin, access, manif
   return file;
 }
 
+// During a confirmed Windows handoff, cache only the signed follow-up
+// archive that needs the *new* base. Never write activation state here.
+// Startup rechecks eligibility, signature, size and digest before any use.
+function prefetchForInstaller({base, target, userData, platform, origin, access, envelope, keys, signal, remaining}) {
+  if (platform !== 'windows' || !envelope || !access || signal.aborted ||
+      !Number.isFinite(remaining) || remaining < 1000) return;
+  const manifest = validateEnvelope(envelope, keys, platform);
+  if (compare(base,manifest.minBase) >= 0 || compare(target,manifest.minBase) < 0 ||
+      compare(target,manifest.version) >= 0) return;
+  const stop = new AbortController();
+  const lifetime = AbortSignal.any([signal,stop.signal,AbortSignal.timeout(Math.min(180000,Math.floor(remaining)))]);
+  const task = (async () => {
+    const root = componentRoot(userData,target);
+    // A reinstall may already have a current or rejected snapshot. Let
+    // the next owner reconcile it using that profile's own state.
+    try { await fs.lstat(path.join(root,'active.json')); return; }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    lifetime.throwIfAborted();
+    await prepareComponent({base:target,userData,platform,origin,access,manifest,signal:lifetime});
+  })().catch(() => { /* Startup will use its normal download path. */ });
+  return {
+    done:task,
+    async cancel() {
+      stop.abort();
+      // Allow the stream to close and unlink its partial file. A stalled
+      // server or filesystem cannot hold the installer open.
+      await Promise.race([task,delay(150,undefined,{ref:false})]);
+    }
+  };
+}
+
 async function atomicJson(file, value) {
   const temp = file + '.' + randomUUID();
   const output = await fs.open(temp, 'wx', 0o600);
@@ -216,23 +247,44 @@ function validateAgents(rows) {
     throw Error('Invalid approved agent versions');
 }
 
-async function installSnapshot(packageFile, folder, builtin, manifest) {
+async function installSnapshot(packageFile, folder, builtin, manifest, report = () => {}) {
   const bytes = await fs.readFile(packageFile);
   if (manifest && (bytes.length !== manifest.bytes || createHash('sha256').update(bytes).digest('hex') !== manifest.sha256))
     throw Error('Component archive differs from its signed manifest');
-  const contents = JSON.parse(gunzipSync(bytes, { maxOutputLength: 384 * 1024 ** 2 }));
+  const contents = JSON.parse(await gunzip(bytes, { maxOutputLength: 384 * 1024 ** 2 }));
   if (contents.format !== 1 || !Array.isArray(contents.files) || contents.files.length > 25000) throw Error('Invalid component archive');
   const replaced = new Set(), seen = new Set();
   for (const row of contents.files) {
     if (!validComponentPath(row.path) || seen.has(row.path.toLowerCase()) || typeof row.data !== 'string')
       throw Error('Invalid component entry');
-    const parts = row.path.split('/');
     seen.add(row.path.toLowerCase());
-    replaced.add(parts[0]);
-    const file = path.join(folder, ...parts);
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file, Buffer.from(row.data, 'base64'), { flag: 'wx', mode: row.executable === true ? 0o755 : 0o644 });
+    replaced.add(row.path.split('/',1)[0]);
   }
+  // Each install owns a new staging directory. Validate all paths before
+  // writing anything, create each parent once, and drain all writers before
+  // an exception can trigger cleanup. Keep memory bounded for large viewers.
+  const parents = new Map();
+  const total = contents.files.length;
+  let next = 0, done = 0, failure;
+  const step = Math.max(1, Math.ceil(total / 20));
+  report({phase:'applying', done, total});
+  async function writeEntries() {
+    try {
+      while (!failure && next < total) {
+        const row = contents.files[next++];
+        const file = path.join(folder,...row.path.split('/'));
+        const parent = path.dirname(file);
+        if (!parents.has(parent)) parents.set(parent,fs.mkdir(parent,{recursive:true}));
+        await parents.get(parent);
+        await fs.writeFile(file, Buffer.from(row.data,'base64'), {flag:'wx',mode:row.executable === true ? 0o755 : 0o644});
+        done++;
+        if (done % step === 0 || done === total) report({phase:'applying', done, total});
+      }
+    } catch (error) { failure ??= error; }
+  }
+  const parallel = process.platform === 'win32' ? 4 : 1;
+  await Promise.all(Array.from({length:Math.min(total,parallel)},writeEntries));
+  if (failure) throw failure;
   for (const id of replaced) {
     const manifest = JSON.parse(await fs.readFile(path.join(folder, id, 'package.json'), 'utf8'));
     if (manifest.publisher + '.' + manifest.name !== id || !versionPattern.test(manifest.version)) throw Error('Invalid extension identity');
@@ -304,7 +356,7 @@ async function placeSnapshot(folder, snapshot) {
   if (saved) await fs.rm(displaced, { recursive: true, force: true }).catch(() => {});
 }
 
-async function components({ base, userData, builtin, origin, access, envelope, keys, platform, readOnly = false }) {
+async function components({ base, userData, builtin, origin, access, envelope, keys, platform, readOnly = false, report = () => {} }) {
   const root = componentRoot(userData, base), pointer = path.join(root, 'active.json');
   await fs.mkdir(root, { recursive: true });
   const initial = { current: null, previous: null, pending: false, rejected: null };
@@ -342,8 +394,8 @@ async function components({ base, userData, builtin, origin, access, envelope, k
         const snapshot = path.join(root, m.sha256);
         try {
           const folder = path.join(staging, 'extensions');
-          const file = await prepareComponent({base, userData, platform, origin, access, manifest:m});
-          await fs.mkdir(folder); await installSnapshot(file, folder, builtin, m);
+          const file = await prepareComponent({base, userData, platform, origin, access, manifest:m, report});
+          await fs.mkdir(folder); await installSnapshot(file, folder, builtin, m, report);
           // The active hash is handled above as a metadata-only change.
           await placeSnapshot(folder, snapshot);
           const next = { previous: state.current, current: { hash: m.sha256, version: m.version }, pending: true, rejected: null };
@@ -360,4 +412,4 @@ async function components({ base, userData, builtin, origin, access, envelope, k
   } };
 }
 
-module.exports = { managed, validComponentPath, validateAgents, compare, validateEnvelope, download, verifiedDownload, prepareInstaller, prepareComponent, componentRoot, installSnapshot, components };
+module.exports = { atomicJson, prefetchForInstaller, managed, validComponentPath, validateAgents, compare, validateEnvelope, download, verifiedDownload, prepareInstaller, prepareComponent, componentRoot, installSnapshot, components };

@@ -5,9 +5,38 @@ parser=argparse.ArgumentParser();parser.add_argument('--output',required=True,ty
 out=args.output.resolve();out.mkdir(parents=True,exist_ok=False)
 csc=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 source=out/'EditorLM.cs'
-source.write_text('using System;using System.IO;using System.Reflection;using System.Threading;class TestApp{[STAThread]static void Main(string[] args){if(args.Length>0&&args[0]=="--hold"){Thread.Sleep(120000);return;}File.WriteAllLines(Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),"launch-receipt.txt"),new[]{Assembly.GetExecutingAssembly().Location,String.Join("|",args),Environment.GetEnvironmentVariable("EDITORLM_SETUP_SIGN_IN")??"",Environment.GetEnvironmentVariable("EDITORLM_SETUP_UPDATED")??"",Environment.GetEnvironmentVariable("EDITORLM_SETUP_AGENTS")??""});}}',encoding='utf-8')
+source.write_text(r"""using System;
+using System.IO;
+using System.Reflection;
+using System.Threading;
+using System.Windows.Forms;
+class TestApp{
+    [STAThread] static void Main(string[] args) {
+        if (args.Length > 0 && args[0] == "--hold") { Thread.Sleep(120000); return; }
+        var file = Assembly.GetExecutingAssembly().Location;
+        var stamp = Environment.GetEnvironmentVariable("EDITORLM_SETUP_LAUNCH_MS") ?? "";
+        if (stamp.Length > 0) {
+            // Stand in for the short interval between CreateProcess and Electron's title.
+            Thread.Sleep(160);
+            using (var window = new Form()) {
+                window.Text = "\u05d7\u05e9\u05d1\u05d5\u05df EditorLM Desktop";
+                window.ShowInTaskbar = false;
+                var handle = window.Handle;
+                Thread.Sleep(360);
+            }
+        }
+        File.WriteAllLines(Path.Combine(Path.GetDirectoryName(file),"launch-receipt.txt"),
+            new[]{file, String.Join("|",args),
+                Environment.GetEnvironmentVariable("EDITORLM_SETUP_SIGN_IN") ?? "",
+                Environment.GetEnvironmentVariable("EDITORLM_SETUP_UPDATED") ?? "",
+                Environment.GetEnvironmentVariable("EDITORLM_SETUP_AGENTS") ?? "", stamp,
+                System.Diagnostics.Process.GetCurrentProcess().Id.ToString()});
+        // A launch receipt can precede process exit. Exercise the cleanup race.
+        if (stamp.Length > 0) Thread.Sleep(150);
+    }
+}""",encoding='utf-8')
 payload=out/'payload';payload.mkdir(exist_ok=True)
-subprocess.run([str(csc),'/nologo','/target:winexe','/out:'+str(payload/'EditorLM.exe'),str(source)],check=True)
+subprocess.run([str(csc),'/nologo','/target:winexe','/reference:System.Windows.Forms.dll','/out:'+str(payload/'EditorLM.exe'),str(source)],check=True)
 icon=payload/'resources/app/resources/win32';icon.mkdir(parents=True,exist_ok=True)
 shutil.copyfile(root/'desktop/icons/editorlm.ico',icon/'code.ico')
 compiler=next(p for p in [Path(os.environ.get('LOCALAPPDATA',''))/'Programs/Inno Setup 6/ISCC.exe',Path(os.environ.get('ProgramFiles(x86)',''))/'Inno Setup 6/ISCC.exe'] if p.is_file())

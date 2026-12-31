@@ -239,6 +239,8 @@ test('progress window is immediate, replays current state on load and accepts ca
     }
     isDestroyed(){return !!this.destroyed;}
     isMinimized(){return Boolean(this.minimized);}
+    isAlwaysOnTop(){return Boolean(this.pinned);}
+    setAlwaysOnTop(value){this.pinned=value;}
     restore(){this.minimized=false;focus.push('restore');}
     show(){focus.push('show');}
     focus(){focus.push('focus');}
@@ -248,7 +250,8 @@ test('progress window is immediate, replays current state on load and accepts ca
   }
   const output={exports:{}};
   const code=await fs.readFile(path.join(__dirname,'../access/update-progress.cjs'),'utf8');
-  runInNewContext(code,{module:output,exports:output.exports,__dirname,AbortController,
+  const proc={platform:'win32'};
+  runInNewContext(code,{module:output,exports:output.exports,__dirname,AbortController,process:proc,
     require:id=>id==='electron'?{BrowserWindow:Window,ipcMain}:require(id)});
   const progress=output.exports.showUpdateProgress({version:'2.7.7',bytes:20,unsigned:true});
   assert.equal(progress.window.options.show,true);
@@ -256,19 +259,33 @@ test('progress window is immediate, replays current state on load and accepts ca
   assert.equal(progress.window.options.webPreferences.nodeIntegration,false);
   assert.equal(progress.window.options.webPreferences.partition,'editorlm-update');
   assert.equal(progress.window.options.webPreferences.contextIsolation,true);
+  assert.equal(progress.window.pinned,true);
+  progress.window.minimized=true;
+  progress.window.emit('minimize');
+  assert.equal(progress.window.pinned,false);
+  progress.update({phase:'downloading',bytes:4});
+  assert.equal(progress.window.pinned,false);
+  assert.deepEqual(focus,[]);
+  progress.window.minimized=false;
+  progress.window.emit('restore');
+  assert.equal(progress.window.pinned,true);
   progress.update({phase:'downloading',bytes:10});
   progress.window.webContents.emit('did-finish-load');
   assert.equal(messages.at(-1).bytes,10);assert.equal(progress.window.taskbar,0.5);
   progress.update({phase:'verified',bytes:20});
+  assert.equal(progress.window.pinned,true);
   focus.length=0;
   progress.window.minimized=true;
   progress.update({phase:'saving',windows:true});
   assert.equal(output.exports.downloadProgress().phase,'saving');
+  assert.equal(progress.window.pinned,false);
   assert.equal(progress.window.taskbar,2);
   assert.deepEqual(focus,['restore','show','focus']);
   progress.update({phase:'verifying'});
   progress.update({phase:'opening',waitUntil:90000});
   progress.update({phase:'waitingWindows',waitUntil:90000});
+  progress.window.emit('restore');
+  assert.equal(progress.window.pinned,false,'stay below native confirmation, even after restore');
   assert.deepEqual(focus,['restore','show','focus'],'never cover a Windows prompt by refocusing later');
   ipcMain.emit('editorlm:update-close',{senderFrame:{}});assert.equal(progress.signal.aborted,false);
   const sender=progress.window.webContents;
@@ -283,7 +300,9 @@ test('progress window is immediate, replays current state on load and accepts ca
   let revealed=0;
   const reveal=(sender,frame)=>ipcMain.emit('editorlm:update-show-file',{sender,senderFrame:frame},'ignored.exe');
   reveal(owner,owner.mainFrame);
+  stalled.update({phase:'waitingWindows'});
   stalled.finish('windowsTimeout',()=>revealed++);
+  assert.equal(stalled.window.pinned,false,'a Windows prompt may arrive late');
   stalled.update({phase:'opening'});
   assert.equal(messages.at(-1).phase,'windowsTimeout');
   assert.equal(messages.at(-1).canReveal,true);
@@ -322,6 +341,12 @@ test('progress window is immediate, replays current state on load and accepts ca
   reveal(valid,valid.mainFrame);
   assert.equal(revealed,1);
   assert.equal(final.window.isDestroyed(),true);
+  proc.platform='darwin';
+  const apple=next();
+  apple.update({phase:'verified'});
+  assert.equal(apple.window.pinned,undefined);
+  apple.close();
+  proc.platform='win32';
   assert.equal(ipcMain.listenerCount('editorlm:update-restart'),0);
   const manual=next(), current=manual.window.webContents;
   const request=(sender,frame)=>ipcMain.emit('editorlm:update-restart',{sender,senderFrame:frame});

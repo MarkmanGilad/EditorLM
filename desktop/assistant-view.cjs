@@ -20,7 +20,7 @@ module.exports = function assistantViews(timeout = 60000) {
   // container raises onView before the startup extension can open the
   // selected one. Skip only the automatic restore, never explicit opens,
   // saved layout data or other panels such as the Explorer.
-  function restore(id, selection) {
+  function restore(id, selection, env = globalThis.vscode?.process?.env) {
     let required;
     switch (id) {
       case 'workbench.view.extension.codexViewContainer':
@@ -34,6 +34,13 @@ module.exports = function assistantViews(timeout = 60000) {
         required = 'github.copilot-chat'; break;
       default: return true;
     }
+    // Restoring the native chat on a new profile eagerly starts Copilot's
+    // edits agent, even when the user is waiting for Codex or Claude. Only
+    // prioritize the initial chat here. The project can still choose another
+    // provider explicitly once its own settings and trust are available.
+    const first = env?.EDITORLM_DESKTOP_WAIT_CHAT === '1' && env.EDITORLM_DESKTOP_FIRST_AGENT;
+    if (first && first !== required && ['openai.chatgpt','anthropic.claude-code','github.copilot-chat'].includes(first)
+        && selected(first, selection)) return false;
     return selected(required, selection);
   }
   const pending = new Set();

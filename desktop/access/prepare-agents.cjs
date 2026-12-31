@@ -68,6 +68,16 @@ async function registrationFile(root, relative) {
   return file;
 }
 
+// A launch reads at most three providers and three entry files per provider.
+// Drain every read before retrying or starting a writer. A sharing violation
+// must never be masked by another file being absent.
+async function settleLaunchChecks(reads) {
+  const results = await Promise.allSettled(reads);
+  const failed = results.filter(item => item.status === 'rejected');
+  if (failed.length) throw (failed.find(item => item.reason?.code !== 'ENOENT') ?? failed[0]).reason;
+  return results.map(item => item.value);
+}
+
 async function readableLaunchFile(root, relative) {
   const handle = await fs.open(await registrationFile(root,relative),'r');
   try { return (await handle.read(Buffer.alloc(1),0,1,0)).bytesRead > 0; }
@@ -140,7 +150,8 @@ async function registered(extensions, records, id, version, platform) {
         // The bootstrap always loads extension.js, including its uncached path.
         required.push('extension.js', platform === 'windows' ? 'resources/native-binary/claude.exe' : 'resources/native-binary/claude');
       }
-      for (const relative of required) if (!await readableLaunchFile(folder,relative)) return false;
+      const readable = await settleLaunchChecks(required.map(relative => readableLaunchFile(folder,relative)));
+      if (!readable.every(Boolean)) return false;
       return row.relativeLocation;
     } catch (error) {
       if (error.code === 'ENOENT') return false;
@@ -438,13 +449,15 @@ async function planAgents(options, selection, selected) {
   const first = selected?.[0] ?? ([...primaryIds, bundledId].includes(selection) ? selection : existing[0]);
   if (!first) return undefined;
   const foreground = [], deferred = [];
-  for (const id of [...primaryIds, audio.id]) {
-    if (!wantsPackage(selected, id)) continue;
+  const ids = [...primaryIds, audio.id].filter(id => wantsPackage(selected, id));
+  const ready = await settleLaunchChecks(ids.map(async id => {
     const agent = rows.find(row => row.id === id);
-    if (await registered(extensions, records, id, id === audio.id ? undefined : agent.version, platform) &&
-        !await pendingEngine(agent, platform, options.userData)) {
-      options.report(providers[id], 'ready');
-    } else if (selected || id === first || existing.includes(id)) foreground.push(id);
+    return await registered(extensions, records, id, id === audio.id ? undefined : agent.version, platform) &&
+      !await pendingEngine(agent, platform, options.userData);
+  }));
+  for (const [index, id] of ids.entries()) {
+    if (ready[index]) options.report(providers[id], 'ready');
+    else if (selected || id === first || existing.includes(id)) foreground.push(id);
     else deferred.push(id);
   }
   return {first,foreground,deferred};
@@ -491,4 +504,4 @@ function backgroundAgents(options, deferred, onFailure) {
     for (const id of deferred) if (!['ready','failed'].includes(state.get(id).phase)) state.set(id, {id,phase:'queued'});
   }};
 }
-module.exports = {prepareAgents,bundledCopilotVersion,downloadAgent,preparationMessage,extractionReporter,planAgents,backgroundAgents};
+module.exports = {prepareAgents,settleLaunchChecks,bundledCopilotVersion,downloadAgent,preparationMessage,extractionReporter,planAgents,backgroundAgents};

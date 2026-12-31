@@ -166,7 +166,38 @@ async function verifyPdfCommands(vscode,info) {
   assert(!fs.existsSync(opened[0].file));
 }
 
-function createWorkbench(host, root, userData, {pdfReader} = {}) {
+// Inspect the catalog the Windows editor actually persisted. File existence
+// or a successful synthetic confirm() cannot prove registration by the host.
+function verifySystemCatalog(userData, builtin, version) {
+  const expected = new Set();
+  for (const entry of fs.readdirSync(builtin,{withFileTypes:true})) {
+    if (!entry.isDirectory()) continue;
+    const file = join(builtin,entry.name,'package.json');
+    if (!fs.existsSync(file)) continue;
+    const pkg = JSON.parse(fs.readFileSync(file,'utf8'));
+    if (pkg.publisher && pkg.name) expected.add((pkg.publisher+'.'+pkg.name).toLowerCase());
+  }
+  const profile = join(userData,'CachedProfilesData','__default__profile__');
+  const scans = fs.readdirSync(profile).filter(f => /^extensions\.builtin(?:\.[\w-]+)?\.cache$/.test(f));
+  assert(scans.includes('extensions.builtin.cache'),'No recorded default system extension scan');
+  assert(scans.length>1,'No recorded localized system extension scan');
+  assert(expected.has('editorlm.editorlm') && expected.has('editorlm.office-open-xml-viewer'),
+    'Incomplete reference installation');
+  for (const name of scans) {
+    const scan = JSON.parse(fs.readFileSync(join(profile,name),'utf8'));
+    assert.equal(scan.input.type,0);
+    const ids = new Map(scan.result.map(e => [e.identifier.id.toLowerCase(),e]));
+    assert.equal(ids.size,scan.result.length,'Duplicate system extension');
+    const missing = Array.from(expected).filter(id => !ids.has(id));
+    assert.deepEqual(missing,[],'System catalog missing '+missing.join(', '));
+    assert.equal(ids.get('editorlm.editorlm').manifest.version,version);
+    for (const id of ['editorlm.editorlm','editorlm.office-open-xml-viewer'])
+      assert.equal(ids.get(id).isValid,true,'Required system extension invalid: '+id);
+  }
+  return {installed:expected.size,scans:scans.length};
+}
+
+function createWorkbench(host, root, userData, {pdfReader,builtin} = {}) {
   const mac = process.platform === 'darwin';
   const tmp = fs.realpathSync(os.tmpdir());
   assert(process.env.EDITORLM_TEST_REPORT && /^elm-[a-zA-Z0-9]+$/.test(basename(tmp)));
@@ -272,6 +303,7 @@ function createWorkbench(host, root, userData, {pdfReader} = {}) {
       assert(result.exactViewer && result.viewer===officeVersion && result.readingTags===readingTags);
       assert.equal(fs.readFileSync(file,'utf8').replace(/\r\n/g,'\n'),original+change);
       assert.equal(JSON.parse(fs.readFileSync(settings,'utf8'))['editor.fontSize'],17);
+      if (!mac && builtin) result.catalog=verifySystemCatalog(userData,builtin,version);
       console.log('WORKBENCH_CHECK',label,JSON.stringify(result));
     } catch (error) {
       const scrub=value=>value.replaceAll(root,'[profile]')
@@ -308,4 +340,4 @@ function createWorkbench(host, root, userData, {pdfReader} = {}) {
     }
   };
 }
-module.exports={createWorkbench};
+module.exports={createWorkbench,verifySystemCatalog};

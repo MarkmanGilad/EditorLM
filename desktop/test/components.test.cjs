@@ -15,8 +15,117 @@ async function fixtureCore(folder) {
     await fs.writeFile(target,markers.join(' '));
   }
 }
-const {refreshBuiltinCache} = require('../access/builtin-cache.cjs');
+const {refreshBuiltinCache, incompleteBuiltinCache} = require('../access/builtin-cache.cjs');
 const {components, validateEnvelope, prepareComponent} = require('../access/updates.cjs');
+
+test('snapshot reports real progress, validates every path before writes and drains failed writes',async t=>{
+  const {installSnapshot}=require('../access/updates.cjs');
+  const {gzipSync}=require('node:zlib');
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-apply-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const builtin=path.join(root,'stock'),folder=path.join(root,'stage'),bundle=path.join(root,'package.gz');
+  await fs.mkdir(builtin);
+  await fs.mkdir(folder);
+  const row=(name,data)=>({path:'editorlm.editorlm/'+name,data:Buffer.from(data).toString('base64')});
+  const files=[row('package.json',JSON.stringify({publisher:'editorlm',name:'editorlm',version:'1.0.0',main:'./out/src/extension.js'})),
+    row('out/src/extension.js','module.exports={}'),
+    ...Array.from({length:126},(_,i)=>row('sub/'+(i%6)+'/'+i+'.txt',String(i)))];
+  const write=entries=>fs.writeFile(bundle,gzipSync(JSON.stringify({format:1,files:entries})));
+  await write([...files,row('SUB/0/0.txt','collision')]);
+  await assert.rejects(installSnapshot(bundle,folder,builtin),/Invalid component entry/);
+  assert.deepEqual(await fs.readdir(folder),[]);
+  await write(files);
+  const events=[];
+  await installSnapshot(bundle,folder,builtin,undefined,event=>events.push(event));
+  assert.equal(events.length<=21,true);
+  assert.deepEqual(events[0],{phase:'applying',done:0,total:files.length});
+  assert.equal(events.at(-1).done,files.length);
+  assert(events.every((event,i)=>!i||events[i-1].done<event.done));
+  for(const file of files)
+    assert.equal((await fs.readFile(path.join(folder,file.path))).toString('base64'),file.data);
+  const collision=path.join(root,'collision');
+  await fs.mkdir(path.join(collision,'editorlm.editorlm'),{recursive:true});
+  await fs.writeFile(path.join(collision,'editorlm.editorlm/package.json'),'preserve');
+  await assert.rejects(installSnapshot(bundle,collision,builtin),{code:'EEXIST'});
+  assert.equal(await fs.readFile(path.join(collision,'editorlm.editorlm/package.json'),'utf8'),'preserve');
+  await fs.rm(collision,{recursive:true});
+  await new Promise(resolve=>setTimeout(resolve,55));
+  await assert.rejects(fs.stat(collision),{code:'ENOENT'});
+});
+
+test('Windows handoff prepares only the next base archive, then startup verifies again and activates without a download',async t=>{
+  const {prefetchForInstaller,componentRoot} = require('../access/updates.cjs');
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'next-base-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const builtin=path.join(root,'builtin'), core=path.join(builtin,'editorlm');
+  await fs.mkdir(core,{recursive:true});
+  await fs.writeFile(path.join(core,'package.json'),JSON.stringify({publisher:'editorlm',name:'editorlm',version:'1.3.0',main:'./out/src/extension.js'}));
+  await fixtureCore(core);
+  const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+  const keys=[{id:'test',publicKey:publicKey.export({type:'spki',format:'pem'})}];
+  const release=await build({previous:null,platform:'windows',version:'1.3.0',minBase:'1.2.0',directories:[core],key:privateKey,keys});
+  const envelope=release.envelope;
+  const input={base:'1.0.0',target:'1.2.0',platform:'windows',access:'test',origin:'https://example.invalid',
+    signal:new AbortController().signal,remaining:60000,keys,envelope,userData:path.join(root,'user')};
+  const original=global.fetch;
+  t.after(()=>{global.fetch=original;});
+  let grants=0,blocked,mode='complete';
+  global.fetch=async(url,opts)=>{
+    if(String(url)===input.origin+'/download/components?platform=windows') {
+      grants++;
+      assert.equal(opts.headers.Authorization,'Bearer test');
+      const location='https://editorlmpilotfilesilc.blob.core.windows.net/desktop-installers/1.3.0/windows/EditorLM-Components-1.3.0.json.gz?sp=r&sr=b&spr=https';
+      return new Response(null,{status:303,headers:{location}});
+    }
+    assert.equal(opts.headers,undefined);
+    if(mode==='cancel'){
+      blocked();
+      return new Promise((_,reject)=>opts.signal.addEventListener('abort',()=>reject(opts.signal.reason),{once:true}));
+    }
+    const data=Buffer.from(release.archive);
+    if(mode==='corrupt')data[0]^=1;
+    return new Response(data,{headers:{'content-length':String(data.length)}});
+  };
+  for(const other of [{base:'1.2.0'},{target:'1.1.0'},{target:'1.3.0'},{platform:'macos'},
+    {remaining:0},{access:undefined},{envelope:undefined},{signal:AbortSignal.abort()}])
+    assert.equal(prefetchForInstaller({...input,...other}),undefined);
+  assert.throws(()=>prefetchForInstaller({...input,envelope:{...envelope,signature:'A'.repeat(86)}}),/signature/);
+  assert.equal(grants,0);
+  const old=componentRoot(input.userData,input.base);
+  const next=componentRoot(input.userData,input.target);
+  const file=path.join(next,validateEnvelope(envelope,keys,input.platform).sha256+'.gz');
+  mode='cancel';
+  const gate=new Promise(resolve=>{blocked=resolve;});
+  const cancelled=prefetchForInstaller(input);
+  await gate; await cancelled.cancel(); await cancelled.done;
+  assert.deepEqual(await fs.readdir(next),[]);
+  mode='corrupt';
+  await prefetchForInstaller(input).done;
+  assert.deepEqual(await fs.readdir(next),[]);
+  mode='complete';
+  const handoff=prefetchForInstaller(input);
+  await handoff.done;await handoff.cancel();
+  await assert.rejects(fs.stat(old),{code:'ENOENT'});
+  assert.deepEqual(await fs.readdir(next),[path.basename(file)]);
+  const before=grants;
+  const startup={...input,base:input.target,builtin};
+  const selected=await components(startup);
+  assert.equal(selected.version,'1.3.0');
+  assert.equal(grants,before);
+  const pointer=path.join(next,'active.json');
+  assert.equal(JSON.parse(await fs.readFile(pointer)).pending,true);
+  await selected.confirm();
+  assert.equal(JSON.parse(await fs.readFile(pointer)).pending,false);
+  await prefetchForInstaller(input).done;
+  assert.equal(grants,before,'do not pre-stage over a recorded trial or a rejection');
+  const second={...input,userData:path.join(root,'other')};
+  await prefetchForInstaller(second).done;
+  const bad=path.join(componentRoot(second.userData,second.target),path.basename(file));
+  const changed=await fs.readFile(bad);changed[0]^=1;await fs.writeFile(bad,changed);
+  mode='corrupt';
+  assert.equal((await components({...startup,userData:second.userData})).folder,undefined);
+  assert.equal(grants,before+2,'tampered files must trigger a new verified download');
+});
 
 test('signed snapshots apply on startup, reject incomplete downloads and roll back failed activation',async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-update-'));
@@ -59,7 +168,9 @@ test('signed snapshots apply on startup, reject incomplete downloads and roll ba
     assert.equal(grants, 0, 'A new full installer must not activate an older component release');
   }
   const first = await issue('1.0.0');
-  const chosen = await apply(first);
+  const progress=[];
+  const chosen = await components({...context,envelope:first,report:event=>progress.push(event.phase)});
+  assert(progress.includes('downloading') && progress.includes('verified') && progress.at(-1)==='applying');
   assert.equal(await fs.readFile(path.join(chosen.folder,'editorlm.editorlm','package.json'),'utf8'), await fs.readFile(path.join(core,'package.json'),'utf8'));
   await chosen.confirm();
   assert.equal((await apply(first)).folder,chosen.folder);
@@ -248,6 +359,50 @@ test('an in-place upgrade invalidates stale localized system scans before the fi
   assert.equal(await fs.readFile(current, 'utf8'), cachedScan('2.7.32'));
 });
 
+test('same-version caches require a valid EditorLM and each actual activation dependency', async t => {
+  const {root, folder, bundled} = await cacheFixture(t);
+  await fs.mkdir(folder,{recursive:true});
+  const id = 'editorlm.office-open-xml-viewer';
+  await fs.writeFile(path.join(bundled,'package.json'), JSON.stringify({version:'2.7.32', extensionDependencies:[id]}));
+  const viewer = {identifier:{id}, isValid:true};
+  const base = JSON.parse(cachedScan('2.7.32'));
+  const [core] = base.result;
+  const variants = {
+    en:[core], fr:[core,{...viewer,isValid:false}], de:[{...core,isValid:false},viewer],
+    es:[core,{identifier:{id:'unrelated'}}], he:[core,viewer]
+  };
+  for(const [locale,result] of Object.entries(variants))
+    await fs.writeFile(path.join(folder,'extensions.builtin.'+locale+'.cache'), JSON.stringify({...base,result}));
+  assert.equal(await incompleteBuiltinCache(root,bundled),false,'one complete scan remains');
+  const good=path.join(folder,'extensions.builtin.he.cache');
+  const before=await fs.readFile(good);
+  await fs.unlink(good);
+  assert.equal(await incompleteBuiltinCache(root,bundled),true);
+  assert.equal((await fs.readdir(folder)).length,4,'diagnosis never mutates the live profile');
+  await fs.writeFile(good,before);
+  await refreshBuiltinCache(root,bundled);
+  assert.deepEqual(await fs.readdir(folder),['extensions.builtin.he.cache']);
+});
+
+test('a combined core and viewer update still needs the packaged host catalog',async t=>{
+  const {root,folder,bundled}=await cacheFixture(t);
+  await fs.mkdir(folder,{recursive:true});
+  const scan=path.join(folder,'extensions.builtin.en.cache');
+  const id='editorlm.office-open-xml-viewer';
+  await fs.writeFile(path.join(bundled,'package.json'),JSON.stringify({version:'2.7.32',extensionDependencies:[id]}));
+  const cache=JSON.parse(cachedScan('2.7.32'));
+  cache.input.location={path:'/c:/profile/User/globalStorage/editorlm.editorlm/desktop-components/2.7.32/'+'f'.repeat(64)};
+  cache.result.push({identifier:{id},isValid:true});
+  await fs.writeFile(scan,JSON.stringify(cache));
+  assert.equal(await incompleteBuiltinCache(root,bundled),true);
+  await refreshBuiltinCache(root,bundled);
+  await assert.rejects(fs.stat(scan),{code:'ENOENT'});
+  cache.result.push({identifier:{id:'vscode.git'},isValid:true});
+  await fs.writeFile(scan,JSON.stringify(cache));
+  await refreshBuiltinCache(root,bundled);
+  assert.equal(await fs.readFile(scan,'utf8'),JSON.stringify(cache));
+});
+
 test('a component update and a rollback follow the selected extension, not the base version', async t => {
   const {root, folder, bundled} = await cacheFixture(t);
   const snapshot = path.join(root, 'snapshot', 'editorlm.editorlm');
@@ -284,7 +439,7 @@ test('the gate uses the same manifest for cache refresh and Codex and skips a fi
   const end = source.indexOf('if (base || (config.origin.', start);
   assert.ok(start > 0 && end > start && end < source.indexOf('await prepareDesktopMcp({extensionPath,'));
   const startGate = require('node:vm').runInNewContext(
-    '(async () => { let componentState; ' + source.slice(start, end) + 'return extensionPath; })', {
+    '(async () => { let componentState, startup, startupExtension; ' + source.slice(start, end) + 'return extensionPath; })', {
       app:{getAppPath:()=>root, getPath:()=>root}, path, base:'2.7.32', platform:'windows',
       config:{origin:'https://example.invalid'}, session:{lease:{}}, __dirname:root,
       fs:require('node:fs'), process:{pid:42, on(){}, kill(){}, argv:[]},

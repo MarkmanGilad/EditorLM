@@ -168,6 +168,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     context.subscriptions.push(bridge);
     return bridge;
   });
+  let returningAgent: Promise<string | undefined> | undefined;
   const mcpRegistrationPromise = bridgePromise.then(async (bridge) => {
     const root = getWorkspaceRoot();
     if (!root || !await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md"))) return;
@@ -179,7 +180,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const execute = (command: string, ...args: unknown[]) => vscode.commands.executeCommand(command, ...args);
       if (await syncCopilotChatVisibility(projectCapabilities.hosts, await vscode.commands.getCommands(true), execute,
         context.workspaceState.get<string>(chatVisibilitySelectionKey), selection => context.workspaceState.update(chatVisibilitySelectionKey, selection))) {
-        await openAgentPanels(projectCapabilities.hosts, execute, process.env.EDITORLM_DESKTOP_SESSION_FILE ? vscode.extensions : undefined);
+        // A verified return already owns the single focus request.
+        if (!returningAgent || !await returningAgent)
+          await openAgentPanels(projectCapabilities.hosts, execute, process.env.EDITORLM_DESKTOP_SESSION_FILE ? vscode.extensions : undefined);
       }
     }
     let codexChanged = false;
@@ -253,6 +256,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         .catch(() => desktopSession("workspace-failed").catch(() => {}));
     }));
   }
+  // Read the returning project's choice and the provider catalog together,
+  // before scheduling maintenance. Other launches keep the normal setup order.
+  returningAgent = provider.desktopStartup?.returningAgent();
+  const returningStart = returningAgent && provider.prepareAgents({trustGranted:false, returningAgent});
+  const beforeScan = returningAgent && returningStart && waitForReturningChat(returningAgent, returningStart);
   // A fresh desktop window only selects the project and then closes. Updating
   // settings there can open a native save dialog during the folder handoff.
   void suppressMicrosoftWelcome();
@@ -281,7 +289,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
   context.subscriptions.push(transfers.onDidChangePending(() => provider.refresh()));
   if (desktopFailures) context.subscriptions.push(desktopFailures.register());
-  sourceFeedback.register();
+  if (!beforeScan) sourceFeedback.register();
   context.subscriptions.push(sourceFeedback);
   context.subscriptions.push(onInterfaceLocaleChanged(() => {
     if (getWorkspaceRoot()) void context.workspaceState.update(interfaceLocaleKey, getInterfaceLocale());
@@ -451,7 +459,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     provider.refresh();
   }, reportSourceReconciliationError);
   context.subscriptions.push(publicationMonitor);
-  publicationMonitor.start();
+  if (!beforeScan) publicationMonitor.start();
   context.subscriptions.push(accountService.onDidChangeAccount(() => {
     const root = getWorkspaceRoot();
     if (root) wakeEmbeddingMaintenance(root.fsPath, true);
@@ -488,6 +496,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     run: Promise.resolve(),
     pending: new Map(),
   };
+  if (beforeScan) void beforeScan.then(() => {
+    if (sourceReconciliation.disposed) return;
+    sourceFeedback.register();
+    publicationMonitor.start();
+  }).catch(reportSourceReconciliationError);
   registerCloudIdleSession(context, async () => {
     if (!vscode.workspace.isTrusted || (vscode.workspace.workspaceFolders?.length ?? 0) > 1) return "unknown";
     for (const coordinator of retiringEmbeddingMaintenance) if (!coordinator.hasPendingWork) retiringEmbeddingMaintenance.delete(coordinator);
@@ -697,6 +710,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         await refreshManagedProjectShell(existingRoot.fsPath);
         await upgradeProjectEditorAssociations(existingRoot.fsPath);
         await ensureCleanProjectFileVisibility(existingRoot);
+        // Preserve the registration queue and its ordering. A folder switch or
+        // shutdown while chat initializes must not start work in the old root.
+        if (beforeScan) {
+          await beforeScan;
+          if (existingRoot.fsPath !== getUsageWorkspaceRoot() || sourceReconciliation.disposed) return;
+          if (!await projectMigrationReady(existingRoot.fsPath)) return;
+        }
         const files = await processExistingBasicTextSources(existingRoot.fsPath, sourceReconciliation.registrationOptions);
         retryLockedSources(existingRoot, files, provider, sourceReconciliation);
         await registerMedicalSource(existingRoot.fsPath, sourceReconciliation.registrationOptions!);
@@ -1039,7 +1059,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     },
   });
   context.subscriptions.push(new vscode.Disposable(() => setupResume.dispose()));
-  const initialAgents = process.env.EDITORLM_DESKTOP_SESSION_FILE ? provider.prepareAgents() : undefined;
+  const initialAgents = returningStart ?? (process.env.EDITORLM_DESKTOP_SESSION_FILE ? provider.prepareAgents() : undefined);
   void initialAgents?.catch(() => { void desktopSession("workspace-failed").catch(() => {}); });
   const welcomeTimer = setTimeout(() => {
     void (async () => {
@@ -1097,6 +1117,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     context.subscriptions.push(vscode.commands.registerCommand("editorlm.desktopUpdate", () => provider.checkDesktopUpdates()));
     await desktopSession("ready");
   }
+}
+
+// Only background work waits here. A stalled provider cannot starve source
+// processing, and this timeout never changes the visible readiness state.
+async function waitForReturningChat(agent: Promise<string | undefined>, opening: Promise<void>, limit = 12_000): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([agent.then(id => id ? opening : undefined),
+      new Promise<void>(resolve => { timer = setTimeout(resolve, limit).unref(); })]);
+  } catch { /* The startup owner reports a failed launch. */ }
+  finally { clearTimeout(timer); }
 }
 
 // Only newer hosts delegate the offer to the workbench. The panel remains
@@ -1599,7 +1630,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     }, retry);
     this.refresh();
   }
-  async prepareAgents(options?: {trustGranted: boolean}): Promise<void> {
+  async prepareAgents(options?: {trustGranted: boolean; returningAgent?: Promise<string | undefined>}): Promise<void> {
     if (this.desktopStartup && !vscode.workspace.isTrusted) {
       await desktopSession("workspace-trust");
       await this.requestDesktopTrust();

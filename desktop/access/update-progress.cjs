@@ -32,6 +32,21 @@ function showUpdateProgress({version, bytes, unsigned, phase='connecting'}) {
     webPreferences:{partition:'editorlm-update',preload:path.join(__dirname,'update-preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}});
   let state = {version, total:bytes, bytes:0, unsigned, phase};
   let revealFile, restartAction;
+  // Only the explicit Download action creates this window. Keep the consent
+  // prompt over its owner and give the desktop back to native dialogs before
+  // Save All, the Windows security check and the installer. Never poll focus.
+  const windows = process.platform === 'win32';
+  let handedOff = false;
+  function updateOrder() {
+    if (!windows || window.isDestroyed()) return;
+    const onTop = !window.isMinimized() && !handedOff;
+    if (window.isAlwaysOnTop() !== onTop) window.setAlwaysOnTop(onTop);
+  }
+  if (windows) {
+    window.on('minimize', updateOrder);
+    window.on('restore', updateOrder);
+    updateOrder();
+  }
   const close = () => { if (!window.isDestroyed()) window.close(); };
   const active = {
     dismissResult: () => { if (state.finished) close(); },
@@ -50,7 +65,10 @@ function showUpdateProgress({version, bytes, unsigned, phase='connecting'}) {
     // Restore once after confirmation, before a save dialog or Windows prompt can appear.
     const revealAfterConfirmation = value.phase === 'saving' && state.phase !== 'saving';
     state = {...state, ...value};
+    if (['saving','opening','waitingWindows'].includes(state.phase)) handedOff = true;
+    else if (state.finished && restartAction) handedOff = false;
     if (!window.isDestroyed()) {
+      updateOrder();
       const inProgress = ['checking','connecting','retrying','downloading','saving','verifying','opening','waitingWindows'].includes(state.phase);
       window.setProgressBar(inProgress ? (state.phase === 'downloading' ? state.bytes/state.total : 2) : -1);
       window.webContents.send('editorlm:update-status', state);
@@ -62,7 +80,7 @@ function showUpdateProgress({version, bytes, unsigned, phase='connecting'}) {
     revealFile = showFile;
     restartAction = restart;
     update({phase, finished:true, canReveal:!!showFile, canRestart:!!restart});
-    if (restart) active.reveal();
+    if (restart && !window.isMinimized?.()) active.reveal();
   };
   const owns = event => !window.isDestroyed() && activeDownload === active &&
     event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame;
@@ -91,7 +109,10 @@ function showUpdateProgress({version, bytes, unsigned, phase='connecting'}) {
   ipcMain.on('editorlm:update-close', cancel);
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   window.webContents.on('will-navigate',event=>event.preventDefault());
-  window.webContents.once('did-finish-load',()=>{update({}); active.reveal();});
+  window.webContents.once('did-finish-load',()=>{
+    update({});
+    if (!window.isDestroyed() && !window.isMinimized?.() && !handedOff) active.reveal();
+  });
   window.on('closed',()=>{
     if (activeDownload === active) activeDownload = undefined;
     abort.abort();

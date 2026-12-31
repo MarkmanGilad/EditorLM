@@ -23,7 +23,7 @@ test('Windows update exits normally only after saving and successful installer l
   const {runInNewContext} = require('node:vm');
   const source = fs.readFileSync(path.join(__dirname, '../access/gate.cjs'), 'utf8');
   const offer = source.slice(source.indexOf('let stagedComponentHash;'), source.indexOf("  let phase = 'initial'"));
-  async function attempt({save = true, failure = '', automatic = false, cancel = false, cancelSave = false} = {}) {
+  async function attempt({save = true, failure = '', automatic = false, cancel = false, cancelSave = false, next = false, skip = false} = {}) {
     const events = [];
     const progressStates = [];
     const file = 'EditorLM-Setup-2.7.14.exe';
@@ -43,8 +43,14 @@ test('Windows update exits normally only after saving and successful installer l
       close:()=>events.push('close'), signal:abort.signal};
     const setup = runInNewContext('(function(){' + offer + '; return offerBase;})()', {
       preparingWorkspace:false, workbenchReady:true, proposing:false, closing:false, base:'2.7.10', platform:'windows',
-      session:{lease:{releases:{windows:release}}}, config:{origin:'unused'}, path, fs:{existsSync:()=>true},
-      updateStatus:()=>({availableVersion:release.version}), updates:{prepareInstaller:async()=>events.push('verify')},
+      session:{lease:{releases:{windows:release},components:next?{windows:{signed:true}}:undefined},userId:'account',accessToken:'test'},
+      config:{origin:'unused'}, admittedUser:'account', expiry:()=>Date.now()+60000, path, __dirname, fs:{existsSync:()=>true,readFileSync:()=>'{"keys":[]}'},
+      updateStatus:()=>({availableVersion:release.version}), updates:{prepareInstaller:async()=>events.push('verify'),
+        prefetchForInstaller:args=>{
+          events.push('prefetch:'+args.target);
+          if(next==='unavailable')throw Error('no envelope');
+          return {cancel:async()=>{events.push('abort unfinished');}};
+        }},
       waitForUpdateStep, app:{getPath:()=>'downloads', quit:()=>events.push('quit')}, BrowserWindow:{getAllWindows:()=>[]}, ipcMain:{},
       saveBeforeLock:async()=>{
         events.push('save');
@@ -69,12 +75,12 @@ test('Windows update exits normally only after saving and successful installer l
       dialog:{showMessageBox:async(...args)=>{
         const message=args.at(-1);
         assert.equal(message.type,'question','a terminal result cannot block the broker with another modal');
-        return {response:0};
+        return {response:skip?1:0};
       }}, record:code=>events.push(code==='update_failed'?'failure':code)
     });
     await setup(automatic ? {} : {download:true, progress:view});
     view.after?.();
-    if (!automatic) {
+    if (!automatic && !skip) {
       assert.equal(progressStates[1].phase, 'saving');
       assert.equal(progressStates[1].windows, true);
       if (cancelSave || !save) assert.equal(progressStates.length,2);
@@ -89,6 +95,11 @@ test('Windows update exits normally only after saving and successful installer l
     return events;
   }
   assert.deepEqual(await attempt(), ['verify','save','launch','close','quit']);
+  assert.deepEqual(await attempt({next:true}), ['verify','save','prefetch:2.7.14','launch','abort unfinished','close','quit']);
+  assert.deepEqual(await attempt({next:true,skip:true}), ['verify','close']);
+  assert.deepEqual(await attempt({next:true,save:false}), ['verify','save','update_save_incomplete','saveIncomplete']);
+  assert.deepEqual(await attempt({next:'unavailable'}), ['verify','save','prefetch:2.7.14','launch','close','quit']);
+  assert.deepEqual(await attempt({next:true,cancel:true}), ['verify','save','prefetch:2.7.14','launch','hint','abort unfinished','update_wait_cancelled','close']);
   assert.deepEqual(await attempt({save:false}), ['verify','save','update_save_incomplete','saveIncomplete']);
   assert.deepEqual(await attempt({cancelSave:true,save:false}), ['verify','save','close']);
   assert.deepEqual(await attempt({cancelSave:true}), ['verify','save','close']);

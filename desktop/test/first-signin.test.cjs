@@ -11,6 +11,16 @@ const gate = fs.readFileSync(path.join(__dirname, '../access/gate.cjs'), 'utf8')
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const origin = 'https://test.invalid';
 
+test('startup distinguishes download, retry, verification and counted component files in the existing screen',()=>{
+  const report = runInNewContext(gate.slice(gate.indexOf('function componentStep('),gate.indexOf('const diagnostics =')) + '\ncomponentStep');
+  assert.match(report({phase:'downloading',bytes:37,total:148}),/25%/);
+  assert.match(report({phase:'retrying'}),/מנסים שוב/);
+  assert.match(report({phase:'verifying'}),/בודקים/);
+  assert.match(report({phase:'verified'}),/מכינים/);
+  assert.match(report({phase:'applying',done:103,total:781}),/103 מתוך 781/);
+  assert.doesNotMatch(report({phase:'downloading'}),/NaN|undefined|%/);
+});
+
 test('startup shows selected Codex ready only after the requested foreground audio dependency', () => {
   const section = gate.slice(gate.indexOf('function preparationStep('), gate.indexOf('const diagnostics ='));
   const create = runInNewContext(section + '\npreparationProgress');
@@ -97,7 +107,7 @@ test('closing the last Windows editor releases the process after account handoff
   const restored = gate.indexOf('restoreWindows();', ready);
   assert.ok(ready > 0 && restored > ready);
   runInNewContext(gate.slice(ready, restored), Object.assign(early.state,
-    {record() {}, clearTimeout() {}, preparationTimer:undefined}));
+    {record() {}, clearTimeout() {}, preparationTimer:undefined, slowTimer:undefined}));
   early.app.emit('window-all-closed');
   await tick();
   assert.equal(early.quits(), 1, 'a visible editor can close before component confirmation completes');
@@ -297,6 +307,9 @@ async function screen({hint='1', updated, focused=false, platform='win32', args=
     show() { events.push('visible'); }
     focus() { events.push('focus'); }
     isFocused() { return focused; }
+    isMinimized() { return !!this.minimized; }
+    isAlwaysOnTop() { return !!this.pinned; }
+    setAlwaysOnTop(pin) { this.pinned = pin; events.push('pinned:'+pin); }
     moveTop() { events.push('moveTop'); }
     flashFrame(state) { events.push('flash:'+state); }
     isDestroyed() {return false;}
@@ -359,6 +372,19 @@ test('the post-update window requests attention once and never authorizes sign-i
     assert.equal(view.opened.length,0);
     assert.equal(view.requests.length,0);
   }
+});
+
+test('only a Windows setup handoff can pin preparation and it gives way to browser sign-in', async () => {
+  const pinned = view => view.events.filter(e=>e.startsWith('pinned:'));
+  const reinstall=await screen({hint:'0',updated:'1',saved:true});
+  assert.deepEqual(pinned(reinstall),['pinned:true','pinned:false'],'a failed account check hands control back');
+  assert.deepEqual(pinned(await screen({hint:'0',saved:true})),[]);
+  assert.deepEqual(pinned(await screen({platform:'darwin',updated:'1',saved:true})),[]);
+  const fresh=await screen();
+  assert.deepEqual(pinned(fresh),[]);
+  fresh.callback(fresh.requests[0].body.state);
+  await tick();
+  assert.deepEqual(pinned(fresh),['pinned:true','pinned:false']);
 });
 
 test('fresh setup shows the window and opens a single browser request without an extra click', async () => {

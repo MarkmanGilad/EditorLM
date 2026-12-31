@@ -318,6 +318,54 @@ test('a window opened mid-update retries the registry and waits for a pending en
   assert.equal(requests.length,1);
 });
 
+test('independent provider checks overlap but cannot report readiness until the last launch file is read',async t=>{
+  const {opts,ids,audio,events,requests}=await stagedFixture(t);
+  await prepareAgents({...opts,ids:[...ids,audio]});
+  events.length=0;
+  const open=fs.open, held=new Set();
+  let release, reached, timer;
+  const pending=new Promise(resolve=>{release=resolve;});
+  const waiting=new Promise(resolve=>{reached=resolve;});
+  t.mock.method(fs,'open',async(file,...args)=>{
+    if (file.startsWith(opts.extensions+path.sep)) {
+      held.add(path.relative(opts.extensions,file));
+      if(held.size===6)reached();
+      await pending;
+    }
+    return open(file,...args);
+  });
+  const plan=planAgents(opts,ids[0],ids);
+  try {
+    await Promise.race([waiting,new Promise((_,reject)=>{
+      timer=setTimeout(()=>reject(Error('Checks did not overlap')),5000);
+    })]);
+    assert.deepEqual(events,[]);
+    assert.equal(requests.length,3);
+  } finally { clearTimeout(timer);release();await plan; }
+  assert.deepEqual((await plan).foreground,[]);
+  assert.deepEqual(events,[['Codex','ready'],['Claude Code','ready'],['Codex Audio','ready']]);
+});
+
+test('a missing entry cannot hide a concurrent sharing error or schedule a reinstall',async t=>{
+  const {opts,ids,events,requests}=await stagedFixture(t);
+  await prepareAgents({...opts,ids:[ids[0]]});
+  events.length=0;
+  await fs.unlink(path.join(opts.extensions,ids[0],'out/extension.js'));
+  const open=fs.open;
+  let attempts=0;
+  t.mock.method(fs,'open',async(file,...args)=>{
+    if(path.basename(file)==='codex.exe'){
+      attempts++;
+      throw Object.assign(Error('File locked'),{code:'EBUSY'});
+    }
+    return open(file,...args);
+  });
+  await assert.rejects(planAgents(opts,ids[0],[ids[0]]),{code:'EBUSY'});
+  assert.equal(attempts,2);
+  assert.deepEqual(events,[]);
+  assert.equal(requests.length,1);
+});
+
 test('a directory, a substituted junction or an escaping main path cannot attest to a working extension',async t=>{
   const {opts,ids,requests}=await stagedFixture(t);
   const [codex]=ids, folder=path.join(opts.extensions,codex);

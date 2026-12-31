@@ -73,6 +73,25 @@ test('automatic restoration skips only old unselected chat containers without ch
   assert.equal(restore('workbench.view.extension.unrelated',first),true);
 });
 
+test('a fresh Windows profile restores only the primary chat while the launcher waits for it', () => {
+  const {restore} = assistantViews();
+  const panel = { [first]:'workbench.view.extension.codexSecondaryViewContainer',
+    [claude]:'workbench.view.extension.claude-sidebar', [copilot]:'workbench.panel.chat' };
+  const all = Object.keys(panel).join(',');
+  for (const preferred of Object.keys(panel)) {
+    const launch = {EDITORLM_DESKTOP_FIRST_AGENT:preferred, EDITORLM_DESKTOP_WAIT_CHAT:'1'};
+    for (const [provider,id] of Object.entries(panel)) {
+      assert.equal(restore(id, all, launch), preferred === provider);
+      assert.equal(restore(id, all, {...launch,EDITORLM_DESKTOP_WAIT_CHAT:undefined}), true);
+      assert.equal(restore(id, all, {...launch,EDITORLM_DESKTOP_FIRST_AGENT:'unknown'}), true);
+      assert.equal(restore(id, provider, launch), true, 'A stale first choice must not hide the only selected provider');
+      assert.equal(restore(id, Object.keys(panel).filter(p=>p!==provider).join(','), launch), false);
+    }
+    assert.equal(restore('workbench.view.explorer', all, launch), true);
+    assert.equal(restore('workbench.panel.output', all, launch), true);
+  }
+});
+
 test('trust registration skips startup for unselected agents but still handles explicit requests', async () => {
   // Exercise the workbench dispatch separately from the Node startup hook.
   const added = 'async _activateAddedExtensionIfNeeded(e){let t=null,i=!1,'+

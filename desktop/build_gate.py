@@ -252,7 +252,7 @@ def verify_workbench_hooks(renderer):
     for marker in (b'vscode:editorlmSaveBeforeLock', b'vscode:editorlmSavedBeforeLock',
                    b'!editorlmAssistantViews.selected(id)||', b'editorlmAssistantViews.selected("github.copilot-chat")?void 0:D.has("editorlm.copilotSelected")',
                    b'_editorlm.waitForAssistantView', b'editorlmAssistantViews.watch(this,t,ue)',
-                   b'function secondaryDelay(', b'r.editorlmAssistant="1"', b'editorlmInteractive:f.editorlmInteractive',
+                   b'function secondaryDelay(', b'env.EDITORLM_DESKTOP_FIRST_AGENT', b'r.editorlmAssistant="1"', b'editorlmInteractive:f.editorlmInteractive',
                    b'vscode:editorlmRestartForComponents', b'editorlm.workbench.extensionEnablementTrust'):
         if script.count(marker) != 1:
             raise ValueError("Review packaged workbench integration " + marker.decode("ascii"))
@@ -319,6 +319,44 @@ def configure_cli_progress(source):
                         'report(elmFiles,o,i.entryCount);i.readEntry()}')
 
 
+# Each entry point can populate the shared system-extension caches. All must
+# see exactly the same catalog before the editor or an assistant is activated.
+WINDOWS_SCANNERS = (
+    "mainImpl.js", "vs/code/electron-utility/sharedProcess/sharedProcessMain.js",
+    "vs/workbench/workbench.desktop.main.js", "vs/sessions/sessions.desktop.main.js",
+    "vs/code/node/cliProcessMain.js",
+)
+
+
+def configure_builtin_scan(source):
+    """Use the editor's own default extension URI for the unmodified packages."""
+    code = (HERE / "builtin-catalog.js").read_text(encoding="utf8").strip()
+    getter = re.findall(
+        r'get builtinExtensionsPath\(\)\{let [\w$]+=this\.args\["builtin-extensions-dir"\];'
+        r'return [\w$]+\?[\w$]+\([\w$]+\):([\w$]+\([\w$]+\([\w$]+\.asFileUri\(""\)\.fsPath,"\.\.","extensions"\)\))\}',
+        source)
+    uri = re.findall(r'super\(([\w$]+)\.file\([\w$]+\.builtinExtensionsPath\),[\w$]+\.file\([\w$]+\.extensionsPath\)', source)
+    method = re.compile(
+        r'(async scanExtensionsFromLocation\(([\w$]+)\)\{let [\w$]+=await )this\.fileService\.resolve\(\2\.location\);')
+    if len(getter) != 1 or len(uri) != 1 or "editorlmBuiltinCatalog" in source:
+        raise ValueError("Review the native system extensions directory")
+    installed = f"{uri[0]}.file({getter[0]})"
+    source, matched = method.subn(lambda m: m[1] + "(" + code + ")(" + m[2] +
+                                  ",p=>this.fileService.resolve(p),()=>" + installed + ");", source)
+    if matched != 1:
+        raise ValueError("Review the native system extension scanner")
+    return source
+
+
+def patch_windows_scanners(app, product):
+    for name in WINDOWS_SCANNERS:
+        target = app / "out" / name
+        data = configure_builtin_scan(target.read_text(encoding="utf8")).encode("utf8")
+        target.write_bytes(data)
+        if name in product["checksums"]:
+            product["checksums"][name] = base64.b64encode(hashlib.sha256(data).digest()).decode("ascii").rstrip("=")
+
+
 def verify_editor_adaptations(payload, target):
     """Read back the staged editor. Do not infer the installed state from patch inputs."""
     if target == "darwin-arm64":
@@ -378,14 +416,21 @@ def verify_editor_adaptations(payload, target):
                 content.count((HERE / "assistant-controls.js").read_text(encoding="utf-8")) != 1):
             raise ValueError("Review packaged assistant readiness and webview script policy")
         verified.append(frame)
+        for name in WINDOWS_SCANNERS:
+            file = app / "out" / name
+            if file.read_bytes().count((HERE / "builtin-catalog.js").read_bytes().strip().replace(b"\r\n", b"\n")) != 1:
+                raise ValueError("Review the packaged component scanner: " + name)
+            if name in product["checksums"] and file not in verified:
+                verified.append(file)
     for file in verified:
         relative = file.relative_to(app / "out").as_posix()
         checksum = base64.b64encode(hashlib.sha256(file.read_bytes()).digest()).decode("ascii").rstrip("=")
         if product["checksums"].get(relative) != checksum:
             raise ValueError("Review staged editor checksum " + relative)
-    for asset in ("agents.json", "codex-audio.json", "codex-engine.cjs", "prepare-agents.cjs", "agent-selection.cjs"):
+    for asset in ("agents.json", "codex-audio.json", "codex-engine.cjs", "prepare-agents.cjs", "agent-selection.cjs",
+                  "gate.cjs", "updates.cjs", "update-progress.cjs", "builtin-cache.cjs", "startup-timing.cjs"):
         if (app / "out/editorlm-access" / asset).read_bytes() != (HERE / "access" / asset).read_bytes():
-            raise ValueError("Review the staged provider files: " + asset)
+            raise ValueError("Review the staged launcher files: " + asset)
     verify_copilot(app / "extensions/copilot", target)
     configure_copilot_apis(app, product, verify=True)
     cli = (app / "out" / CLI_MAIN).read_bytes()
@@ -504,6 +549,8 @@ def build(destination, archive, config, native_test=False):
             raise ValueError("Review upstream workbench integrity metadata: " + key)
         checksum = hashlib.sha256(asset.read_bytes()).digest()
         product["checksums"][key] = base64.b64encode(checksum).decode("ascii").rstrip("=")
+    if target == "win32-x64":
+        patch_windows_scanners(app, product)
     access = app / "out/editorlm-access"
     shutil.copytree(HERE / "access", access)
     build_copilot(app / "extensions/copilot", target)

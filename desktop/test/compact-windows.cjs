@@ -38,6 +38,16 @@ async function checkAccount(page, size) {
   assert.equal(await page.evaluate(() => window.action), 'agents:openai.chatgpt,anthropic.claude-code');
   await page.click('#agent-options input[value="github.copilot-chat"]');
   assert.equal(await page.evaluate(() => window.action), 'agents:openai.chatgpt,anthropic.claude-code,github.copilot-chat');
+  await page.evaluate(() => window.accountStatus(
+    'מתקינים את העדכון · 12,150 מתוך 25,000 קבצים', 'preparing', undefined, true));
+  await checkControls(page, size + ' component progress', ['message', 'diagnostics']);
+  assert.equal(await page.$eval('#tasks', el => el.hidden), true);
+  assert.equal(await page.$eval('#retry', el => el.hidden), true);
+  await page.evaluate(() => window.accountStatus(
+    'העורך לא זיהה את כל הרכיבים הדרושים. אפשר לפתוח אותו מחדש כדי לנסות שוב.', 'workspaceFailed', undefined, true));
+  await checkControls(page, size + ' incomplete catalog', ['message', 'retry', 'diagnostics']);
+  await page.click('#retry');
+  assert.equal(await page.evaluate(() => window.action), 'retry');
   const tasks = ['קריאת מסמכים וזיהוי טקסט', 'Codex', 'Claude Code', 'Copilot', 'פתיחת העורך וחלון השיחה']
     .map((name, i) => ({name, state: i === 4 ? 'run' : 'done'}));
   await page.evaluate(rows => window.accountStatus(
@@ -110,7 +120,7 @@ async function main() {
       }
     }
     assert.deepEqual(errors, []);
-    console.log('All 24 layouts and their actions fit without scrolling.');
+    console.log('All 32 layouts and their actions fit without scrolling.');
   });
 }
 
