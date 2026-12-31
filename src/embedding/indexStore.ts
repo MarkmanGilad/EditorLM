@@ -4,6 +4,7 @@ import type { EmbeddingScope } from "./models.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { sqliteFilePath } from "../shared/projectPaths.js";
 import type { EmbeddingUsage } from "../gateway/embeddingInput.js";
 
 import { embeddingChunkerVersion, embeddingIndexSchemaVersion, embeddingModel, type AccountAllowanceSnapshot, type EmbeddingChunk, type EmbeddingQuote } from "./models.js";
@@ -48,7 +49,7 @@ export class EmbeddingIndexStore {
   constructor(readonly projectRoot: string, readOnly = false) {
     const indexPath = path.join(projectRoot, ".editorlm", "index.sqlite");
     if (!readOnly) fs.mkdirSync(path.dirname(indexPath), { recursive: true });
-    this.database = new DatabaseSync(indexPath, { readOnly });
+    this.database = new DatabaseSync(sqliteFilePath(indexPath), { readOnly });
     try {
       this.database.exec(`${readOnly ? "" : "PRAGMA journal_mode = WAL;"} PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;`);
       if (readOnly) {

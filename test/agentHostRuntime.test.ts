@@ -98,6 +98,51 @@ test("native setup verification selects only the matching registration format", 
 });
 
 
+test("Windows setup checks use the exact deep project for each host and for the portable launcher", { skip: process.platform !== "win32", timeout: 45_000 }, async t => {
+  const { probeMcpRuntime } = await import("../src/integrations/mcpSetupCheck.js");
+  const { registerClaudeGuidance } = await import("../src/integrations/claudeGuidanceRegistration.js");
+  const { portableGuidanceInvocation } = await import("../src/integrations/claudePortableLauncher.js");
+  const { editorLmMcpTools } = await import("../src/integrations/codexMcpConfig.js");
+  const temp = await mkdtemp(join(tmpdir(), "elm-mcp-long-"));
+  t.after(() => rm(temp, { recursive: true, force: true, maxRetries: 5 }));
+  const appData = process.env.LOCALAPPDATA;
+  process.env.LOCALAPPDATA = join(temp, "profile");
+  t.after(() => { if (appData === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = appData; });
+  let project = temp;
+  while (project.length < 295) project = join(project, "ניסוי #2 (נתיב ארוך) ; English");
+  await mkdir(project, {recursive:true});
+  // The project is real. The local server accepts only the correct directory and project argument.
+  const server = join(temp, "server.js"), configPath = join(project, ".mcp.json");
+  const checkServer = (cwd: string) => writeFile(server, `
+    const fs = require("node:fs"), assert = require("node:assert/strict");
+    assert.equal(process.argv.at(-1), ${JSON.stringify(project)});
+    assert.equal(fs.realpathSync.native("."), fs.realpathSync.native(${JSON.stringify(cwd)}));
+    require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+      const q = JSON.parse(line);
+      if (!q.id) return;
+      const result = q.id === 1 ? {serverInfo:{name:"editorlm"}, capabilities:{tools:{}}}
+        : q.id === 2 ? {tools:${JSON.stringify(editorLmMcpTools.map(name => ({name})))}}
+        : {configured: q.method === "editorlm/setup-check"};
+      console.log(JSON.stringify({jsonrpc:"2.0", id:q.id, result}));
+    });
+  `);
+  const options = { command:process.execPath, server, project, registry:temp, configPath, medical:false };
+  await checkServer(project);
+  for (const host of agentHostIds) await probeMcpRuntime(host, options);
+  // The portable launcher uses the local runtime as its working directory,
+  // but must still bind the same original project argument.
+  await checkServer(temp);
+  await writeFile(configPath, JSON.stringify({mcpServers:{editorlm:{type:"stdio",...portableGuidanceInvocation("mcp")}}}));
+  try {
+    await registerClaudeGuidance(project, { mode:"native", node:process.execPath, loader:join(temp,"claudeGuidance.js"), registry:temp, project });
+    await verifyInstalledHostSetup("claude-code", options);
+  } finally { await registerClaudeGuidance(project); }
+  await checkServer(project);
+  // A missing working directory can deliver late ENOTCONN errors on both output pipes.
+  await assert.rejects(probeMcpRuntime(agentHostIds[0], { ...options, project:join(project, "missing") }), /runtime|ENOENT/);
+  await probeMcpRuntime(agentHostIds[0], options);
+});
+
 test("Claude setup probes the portable launcher and rejects changed launcher bytes", { skip: process.platform !== "win32" }, async () => {
   const { registerClaudeGuidance } = await import("../src/integrations/claudeGuidanceRegistration.js");
   const { portableGuidanceInvocation } = await import("../src/integrations/claudePortableLauncher.js");

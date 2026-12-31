@@ -2,6 +2,12 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
 
+/** Convert only at the SQLite boundary. Keep room for journal sidecars.
+ * Project identities, source links and stored relative paths never change. */
+export function sqliteFilePath(file: string): string {
+  return process.platform === "win32" && file.length >= 240 ? path.toNamespacedPath(file) : file;
+}
+
 type DirectoryIndex = Map<string, string[]>;
 const operation = new AsyncLocalStorage<Map<string, Promise<DirectoryIndex>>>();
 

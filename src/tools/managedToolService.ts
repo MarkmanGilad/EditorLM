@@ -1104,13 +1104,17 @@ export class ManagedToolService {
     try {
     await new Promise<void>((resolve, reject) => {
       const command = pythonToolLaunch(this.projectRoot, scriptPath, args);
+      // spawn's own timeout can stay referenced for the entire deadline if
+      // Windows fails before a PID exists. An abort deadline also covers a
+      // running child without keeping the extension host alive after failure.
+      const timeoutMs = script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000;
       const child = spawn(python, command.argv, {
         cwd: command.cwd, windowsHide: true, stdio: ["ignore", conversion ? "pipe" : "ignore", "pipe"],
-        timeout: script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000, killSignal: "SIGKILL", signal,
+        killSignal: "SIGKILL", signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
         env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: runtimeVersion,
           EDITORLM_NODE_EXECUTABLE: process.execPath,
           EDITORLM_SOURCE_OPERATION: JSON.stringify({ domain: "extraction", operation }), OMP_THREAD_LIMIT: "1", EDITORLM_OCR_REQUEST_ID: request.id,
-          EDITORLM_PROCESS_DEADLINE: String((Date.now() + (script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000)) / 1000) },
+          EDITORLM_PROCESS_DEADLINE: String((Date.now() + timeoutMs) / 1000) },
       });
       // Metadata only, bounded to the current conversion. Never write it to the diagnostics log.
       child.stdout?.setEncoding("utf8");
@@ -1121,7 +1125,12 @@ export class ManagedToolService {
       let launchError: NodeJS.ErrnoException | undefined;
       child.stderr?.setEncoding("utf8");
       child.stderr?.on("data", (chunk: string) => { stderrTail = (stderrTail + chunk).slice(-65_536); });
-      child.once("error", error => { launchError = error; });
+      // A Windows launch failure can arrive separately on the process and
+      // either output pipe. Keep the first failure until the worker closes.
+      const failed = (error: NodeJS.ErrnoException) => { launchError ??= error; };
+      child.on("error", failed);
+      child.stdout?.on("error", failed);
+      child.stderr?.on("error", failed);
       child.once("close", code => {
         if (code === 0 && !launchError) resolve();
         else {

@@ -15,13 +15,24 @@ import { readSourceText } from "../src/sources/sourceText.js";
 import { configureAzureOcr } from "../src/sources/azureOcrWork.js";
 import { waitForSourceProcessing } from "./sourceProcessingFixtures.js";
 
-test("actual source worker prepares cloud payload, persists result before acknowledgement and retains source", async t => {
+async function testFolder(t: import("node:test").TestContext, prefix: string, deep: boolean) {
+  const parent = await fs.mkdtemp(path.join(tmpdir(), prefix));
+  t.after(() => fs.rm(parent, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
+  let root = parent;
+  if (deep) {
+    while (root.length < 300) root = path.join(root, "מסמכים בעברית ; English #1");
+    await fs.mkdir(root, { recursive: true });
+  }
+  return root;
+}
+
+for (const deep of [false, true]) test("actual source worker prepares cloud payload, persists result before acknowledgement and retains source" + (deep ? " in a deep Hebrew project" : ""), async t => {
   const runtime = path.join(process.env.LOCALAPPDATA ?? "", "EditorLM/runtime/python-3.12.10/Scripts/python.exe");
   if (process.platform !== "win32" || !await fs.access(runtime).then(() => true, () => false)) {
     t.skip("Installed document Python required; no download permitted."); return;
   }
-  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-cloud-ocr-worker-"));
-  const source = "sources/printed.png";
+  const root = await testFolder(t, "editorlm-cloud-ocr-worker-", deep);
+  const source = deep ? "sources/צילום #1 (סרוק).png" : "sources/printed.png";
   const raw = JSON.stringify({ status: "succeeded", analyzeResult: { modelId: "prebuilt-read", apiVersion: "2024-11-30", pages: [{
     pageNumber: 1, width: 1600, height: 800, unit: "pixel", angle: 0,
     lines: [{ content: "Synthetic cloud OCR 123456", polygon: [80,100,900,100,900,160,80,160] }],
@@ -93,16 +104,15 @@ test("actual source worker prepares cloud payload, persists result before acknow
     assert.deepEqual(await fs.readFile(path.join(root, source)), original);
   } finally {
     disposeSourceProcessingQueues(); configureAzureOcr(undefined);
-    await fs.rm(root, { recursive: true, force: true });
   }
 });
 
-test("mixed PDF retry after denied OCR journal rename recognizes only the eleven scans", async t => {
+for (const deep of [false, true]) test("mixed PDF retry after denied OCR journal rename recognizes only the eleven scans" + (deep ? " in a deep Hebrew project" : ""), async t => {
   const runtime = path.join(process.env.LOCALAPPDATA ?? "", "EditorLM/runtime/python-3.12.10/Scripts/python.exe");
   if (process.platform !== "win32" || !await fs.access(runtime).then(() => true, () => false)) {
     return t.skip("Installed document Python required");
   }
-  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-ocr-retry-"));
+  const root = await testFolder(t, "editorlm-ocr-retry-", deep);
   const source = "sources/article.pdf";
   const native = "sources/text-layer.pdf";
   const fsModule: typeof fs = require("node:fs/promises");
@@ -187,6 +197,5 @@ for filename,body in [('article.pdf',scan),('text-layer.pdf',cover)]:
     assert.equal(finished.lastAttempt.ocrRetry, undefined);
   } finally {
     disposeSourceProcessingQueues(); configureAzureOcr(undefined);
-    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 });

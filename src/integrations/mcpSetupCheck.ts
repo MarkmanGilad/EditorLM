@@ -4,7 +4,7 @@ import { copilotAgentHost } from "../core/agentHosts.js";
 import { unhandledAgentHost } from "../core/agentHosts.js";
 import { spawn } from "node:child_process";
 import * as fs from "node:fs/promises";
-import { join } from "node:path";
+import { join, toNamespacedPath } from "node:path";
 import { addEditorLmMcpSection, editorLmMcpTools } from "./codexMcpConfig.js";
 import { ownedCodexSection } from "./codexMcpOwnership.js";
 import { claudeMcpRegistration, updateClaudeMcpConfig } from "./claudeMcpConfig.js";
@@ -76,7 +76,11 @@ export async function probeMcpRuntime(host: AgentHost, options: McpSetupCheck, p
     const invocation = portableClaude ? portableGuidanceInvocation("mcp") : {
       command: options.command, args: [options.server, "--bridge-registry", options.registry, "--agent-host", host, "--project-root", options.project],
     };
-    const child = spawn(invocation.command, invocation.args.map(arg => arg.replace("${CLAUDE_PROJECT_DIR}", options.project)), { cwd: options.project, windowsHide: true, stdio: "pipe" });
+    // Keep the real project directory. In particular the portable launcher
+    // resolves its relative script there. The bridge uses the original path.
+    const longProject = process.platform === "win32" && options.project.length >= 259;
+    const cwd = longProject ? toNamespacedPath(options.project) : options.project;
+    const child = spawn(invocation.command, invocation.args.map(arg => arg.replace("${CLAUDE_PROJECT_DIR}", options.project)), { cwd, windowsHide: true, stdio: "pipe" });
     let finished = false, output = "", received = 0;
     let phase = 1;
     const finish = (error?: Error) => {
@@ -89,9 +93,14 @@ export async function probeMcpRuntime(host: AgentHost, options: McpSetupCheck, p
     };
     const timer = setTimeout(() => finish(Error("timeout")), options.timeoutMs ?? 15_000);
     const send = (id: number, method: string, params?: unknown) => child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
-    child.on("error", () => finish(Error(portableClaude ? "launcher" : "runtime")));
-    child.on("exit", () => { if (!finished) finish(Error(portableClaude ? "launcher" : "runtime")); });
-    child.stdin.on("error", () => finish(Error(portableClaude ? "launcher" : "runtime")));
+    const failed = () => finish(Error(portableClaude ? "launcher" : "runtime"));
+    // A failed Windows spawn can report ENOTCONN separately on each pipe,
+    // even after the child has emitted its own error. Always drain all three.
+    child.on("error", failed);
+    child.on("exit", failed);
+    child.stdin.on("error", failed);
+    child.stdout.on("error", failed);
+    child.stderr.on("error", failed);
     child.stderr.on("data", () => {}); // Drain, but never expose paths, credentials or uncontrolled errors in the UI.
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => {

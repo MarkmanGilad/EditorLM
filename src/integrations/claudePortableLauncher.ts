@@ -16,12 +16,21 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 $OutputEncoding = [Console]::OutputEncoding
 try {
-  $project = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+  # The Windows filesystem provider can reject an extended-length path.
+  # Hash the same ordinary absolute directory that the installer registered.
+  $project = [IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($PSScriptRoot))
+  if ($project.StartsWith('\\?\UNC\', [StringComparison]::OrdinalIgnoreCase)) { $project = '\\' + $project.Substring(8) }
+  elseif ($project.StartsWith('\\?\') -and $project.Substring(4) -match '^[a-z]:\\') { $project = $project.Substring(4) }
   $sha = [Security.Cryptography.SHA256]::Create()
   try { $key = -join ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($project.ToLowerInvariant())) | ForEach-Object { $_.ToString('x2') }) } finally { $sha.Dispose() }
   $binding = Join-Path $env:LOCALAPPDATA ('EditorLM/claude-guidance/' + $key + '/binding.json')
   $config = Get-Content -LiteralPath $binding -Raw -Encoding UTF8 | ConvertFrom-Json
   if ($config.project -ine $project) { throw 'wrong_project' }
+  # Windows PowerShell cannot start a child in this long working directory.
+  # Every invocation below receives the verified project explicitly.
+  if ($project.Length -ge 259 -or $PSScriptRoot.StartsWith('\\?\')) {
+    Set-Location -LiteralPath ([IO.Path]::GetDirectoryName($config.loader))
+  }
   if ($Kind -eq 'mcp') { & $config.node (Join-Path (Split-Path $config.loader) 'server.js') --bridge-registry $config.registry --agent-host claude-code --project-root $project }
   elseif ($config.mode -ne 'native') { throw 'native_guidance_disabled' }
   elseif ($Kind -eq 'workflow') { & $config.node $config.loader --bridge-registry $config.registry --project-root $project --workflow }

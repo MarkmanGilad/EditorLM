@@ -76,6 +76,52 @@ function recovery(root:string,allow = true) {
   return {policy,calls};
 }
 
+for (const minLength of [195, 321]) test("Windows keeps source notes and the search index usable in deep project and backup folders of at least " + minLength + " characters", { skip: process.platform !== "win32" }, async t => {
+  const temp = await fs.realpath(os.tmpdir());
+  assert.doesNotMatch(temp, /dropbox/i);
+  const parent = await fs.mkdtemp(path.join(temp, "elm-long-tags-"));
+  t.after(() => fs.rm(parent, { recursive: true, force: true, maxRetries: 5 }));
+  let root = parent;
+  while (root.length < minLength) root = path.join(root, "מחקר מעמיק ; Source (Hebrew) #1");
+  const project = path.join(root, options.projectName);
+  const archive = path.join(root, "גיבוי בדיקה.zip");
+  const restored = path.join(root, "עותק לשחזור");
+  await fs.mkdir(project, { recursive: true });
+  assert.ok(path.join(project, tagBackups, "0".repeat(60)).length > 260);
+  await initializeTestProject(project);
+  const draft = "work/טיוטה.md";
+  const text = "לבדיקת השמירה נבחר ביטוי בתוך מסמך.";
+  await fs.writeFile(path.join(project, draft), text);
+  const saved = await saveExample(project, draft, "ביטוי");
+  await backupTags(project, saved.token);
+  const { availableBackups, restoreTags } = await import("../src/tagging/store.js");
+  const [copy] = availableBackups(project);
+  assert.ok(copy && copy.size > 0);
+  const change = new TagEdit(readTags(project));
+  change.memo(saved.id, "עדכון זמני");
+  const updated = await writeTags(project, saved.token, change.changes());
+  await restoreTags(project, copy.name, updated);
+  assert.equal(readTags(project).passages.get(saved.id)?.note?.text, "הערה פנימית");
+  const store = new EmbeddingIndexStore(project);
+  const index = path.join(project, ".editorlm/index.sqlite");
+  const live = new DatabaseSync(path.toNamespacedPath(index));
+  try {
+    live.exec("PRAGMA wal_autocheckpoint=0; INSERT OR REPLACE INTO metadata VALUES('index_generation', '47')");
+    assert.equal(store.indexGeneration(), 47);
+    assert.ok((await fs.stat(index+"-wal")).size > 0);
+    const manifest = await packProject(project, archive, options);
+    await verifyProjectBackup(archive, manifest);
+    await unpackProject(archive, restored);
+    const reopened = new EmbeddingIndexStore(restored, true);
+    try { assert.equal(reopened.indexGeneration(), 47); } finally { reopened.close(); }
+  } finally { live.close(); store.close(); }
+  for (const dir of [project, restored]) {
+    assert.equal(await fs.readFile(path.join(dir, draft), "utf8"), text);
+    assert.equal(readTags(dir).passages.get(saved.id)?.note?.text, "הערה פנימית");
+  }
+  assert.ok(!(await fs.readdir(root)).some(name=>name.startsWith(".editorlm-export-")));
+});
+
 test("a portable project includes current notes, reviews and references, never history or internal backup bytes", async t => {
   const {root,project,archive,db,saved,target} = await fixture(t);
   const previous = new TagEdit(readTags(project));

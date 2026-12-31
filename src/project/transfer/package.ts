@@ -8,6 +8,7 @@ import * as path from "node:path";
 import { tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { backup, DatabaseSync } from "node:sqlite";
+import { sqliteFilePath } from "../../shared/projectPaths.js";
 import { readProjectLayoutVersion } from "../../core/projectLayout.js";
 import { registryRelative, safeProjectFile, type RegistryRecord } from "../../sources/sourceRegistry.js";
 import { inspectProjectMigration } from "../projectMigrationInspection.js";
@@ -210,10 +211,17 @@ function within(parent: string, child: string): boolean {
   return !path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep);
 }
 
+// Keep the selected folder in its normal form for containment and identity
+// checks. Windows mkdtemp otherwise rejects long prefixes before creation.
+async function transferDirectory(folder: string, prefix: string) {
+  const created = await fs.mkdtemp(path.toNamespacedPath(path.join(folder, prefix)));
+  return path.join(folder, path.basename(created));
+}
+
 async function snapshotDirectory(root: string): Promise<string> {
   const temp = await fs.realpath(tmpdir());
   if (within(await fs.realpath(root), temp)) throw new TransferPackageError("transfer_target_invalid", "Select a project outside the temporary directory root.");
-  return fs.mkdtemp(path.join(temp, "editorlm-transfer-snapshot-"));
+  return transferDirectory(temp, "editorlm-transfer-snapshot-");
 }
 
 function snapshotError(error: unknown): never {
@@ -286,11 +294,11 @@ export async function packProject(root: string, destination: string, options: Pa
     let indexBackup: string | undefined;
     if (index) {
       indexBackup = path.join(snapshot, "index.sqlite");
-      const database = new DatabaseSync(index.absolute, { readOnly: true });
-      try { await backup(database, indexBackup); } finally { database.close(); }
+      const database = new DatabaseSync(sqliteFilePath(index.absolute), { readOnly: true });
+      try { await backup(database, sqliteFilePath(indexBackup)); } finally { database.close(); }
     }
     // Never truncate an existing backup on failure, cancellation or a changed source.
-    packaging = await fs.mkdtemp(path.join(folder, ".editorlm-export-"));
+    packaging = await transferDirectory(folder, ".editorlm-export-");
     const archive = path.join(packaging, "project.zip");
     writer = await ZipWriter.create(archive);
     for (const entry of entries) {
@@ -446,7 +454,7 @@ async function settleImportedIndex(root: string): Promise<void> {
     if (hasWal) throw new TransferPackageError("transfer_content_mismatch", "The ZIP contains index updates without the index database.");
     return;
   }
-  const database = new DatabaseSync(index, { readOnly: true });
+  const database = new DatabaseSync(sqliteFilePath(index), { readOnly: true });
   const snapshot = `${index}.import-${randomBytes(4).toString("hex")}`;
   try {
     const checks = database.prepare("PRAGMA quick_check").all();
@@ -454,12 +462,12 @@ async function settleImportedIndex(root: string): Promise<void> {
       throw new TransferPackageError("transfer_content_mismatch", "The project index failed integrity checking.");
     // Preserve committed WAL rows from the archive without copying connection
     // state. This runs solely in the new private staging folder.
-    if (hasWal) await backup(database, snapshot);
+    if (hasWal) await backup(database, sqliteFilePath(snapshot));
   } finally { database.close(); }
   if (hasWal) await fs.rename(snapshot, index);
   // A backup may retain WAL mode. Finish a self-contained staged database;
   // the normal index runtime chooses its own journal mode when opened later.
-  const standalone = new DatabaseSync(index);
+  const standalone = new DatabaseSync(sqliteFilePath(index));
   try { standalone.exec("PRAGMA journal_mode=DELETE"); }
   finally { standalone.close(); }
   await fs.rm(wal, { force: true });
@@ -533,7 +541,7 @@ async function keepRecovery(reader: ZipReader, archive: string, staging: string,
     const parent = await destinationFolder(base);
     if (!(await fs.lstat(base)).isDirectory() || within(await fs.realpath(staging), parent)
         || within(path.join(await fs.realpath(path.dirname(target)), path.basename(target)), parent)) throw Error();
-    folder = await fs.mkdtemp(path.join(parent, "tagging-"));
+    folder = await transferDirectory(parent, "tagging-");
     for (const {name, entry, hash} of originals) {
       // Re-read the original bytes. SQLite may already have recovered a hot
       // journal inside staging, so a copy from there could lose evidence.

@@ -282,6 +282,51 @@ print(json.dumps([{ "readable": n, "reasons": ocr.text_anomalies("a"*n+"@"*(100-
   ]);
 });
 
+for (const fault of ["launch", "deadline"] as const) test("the Windows extraction queue recovers after a " + fault + " failure", { timeout: 45_000 }, async t => {
+  if (!runtime || !await fs.access(runtime).then(() => true, () => false)) {
+    t.skip("Installed document Python required."); return;
+  }
+  const root = await fs.mkdtemp(path.join(tmpdir(), "elm-pipe-check-"));
+  try {
+    await fs.mkdir(path.join(root, "sources"));
+    await fs.cp(path.resolve("resources/project-shell/tools"), path.join(root, ".editorlm/tools"), { recursive: true });
+    await writeProjectSettings(root, { conversation: "English", artifact: "English", layoutVersion: 2 });
+    const source = "sources/fixture.csv", original = "name,value\nfixture,1203\n";
+    await fs.writeFile(path.join(root, source), original);
+    await processExistingBasicTextSources(root);
+    const before = (await readSourceRegistry(root)).sources[source]!.lastProcessed;
+    const service = new ManagedToolService(root, async () => { throw Error("No viewer expected"); });
+    const cp: typeof import("node:child_process") = require("node:child_process");
+    const start = cp.spawn;
+    const deadline = AbortSignal.timeout.bind(AbortSignal);
+    const limit = t.mock.method(AbortSignal, "timeout", (ms: number) =>
+      deadline(fault === "deadline" && ms === 120_000 ? 300 : ms));
+    let failed = 0;
+    const stub = t.mock.method(cp, "spawn", (cmd: string, argv: string[], options: import("node:child_process").SpawnOptions) => {
+      if (!options.env?.EDITORLM_SOURCE_OPERATION) return start(cmd, argv, options);
+      failed++;
+      if (fault === "deadline") {
+        // Bound the fixture even if the shorter deadline stops working.
+        return start(process.execPath, ["-e", "setTimeout(() => {}, 3500)"], options);
+      }
+      return start(cmd, argv, { ...options, cwd: path.join(root, "missing", ...Array(8).fill("deleted-working-directory-123456")) });
+    });
+    await service.extractSource(source);
+    const state = await waitForSourceProcessing(root, source);
+    stub.mock.restore();
+    limit.mock.restore();
+    assert.ok(failed > 0);
+    assert.equal(state.versions[state.currentVersion].domains.extraction.status, "failed");
+    assert.deepEqual(state.lastProcessed, before);
+    assert.match(state.lastAttempt.error, fault === "launch" ? /executable or working directory was not found/ : /process was terminated/);
+    assert.equal(await fs.readFile(path.join(root, source), "utf8"), original);
+    await service.extractSource(source);
+    const done = await waitForSourceProcessing(root, source);
+    assert.equal(done.versions[done.currentVersion].domains.extraction.status, "finished");
+    assert.match(await fs.readFile(path.join(root, done.lastProcessed.parsedTextPath), "utf8"), /1203/);
+  } finally { await removeSourceProcessingFixture(root); }
+});
+
 test("automatic CSV and RTF processing uses real managed workers and publishes current canonical text", async t => {
   if (!runtime || !await fs.access(runtime).then(() => true, () => false)) {
     t.skip("Installed managed Python runtime is required for this end-to-end test."); return;

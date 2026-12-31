@@ -6,6 +6,7 @@ import { tagLock } from "./storagePath.js";
 import { checkScratch, finishScratch, pendingScratch, reserveScratch, settleScratch } from "./publication.js";
 import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { sqliteFilePath } from "../shared/projectPaths.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { ensureProjectIdentity, readProjectIdentity } from "../usage/projectIdentity.js";
@@ -54,7 +55,7 @@ function inspect(root: string) {
 }
 
 function connect(file: string, readOnly: boolean) {
-  const db = new DatabaseSync(file, { readOnly });
+  const db = new DatabaseSync(sqliteFilePath(file), { readOnly });
   try {
     db.exec("PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=250");
     if (!readOnly) db.exec("PRAGMA synchronous=FULL; PRAGMA secure_delete=ON");
@@ -373,7 +374,7 @@ async function saveBackup(root: string, token: string) {
     stage = reserveScratch(root, project, output + ".tmp", token);
     // SQLite takes one consistent, compact snapshot without copying deleted pages.
     // No file copy of a live database, and no backup callback waiting on an idle host.
-    db.prepare("VACUUM INTO ?").run(stage.file);
+    db.prepare("VACUUM INTO ?").run(sqliteFilePath(stage.file));
     checkScratch(stage);
     const state = load(stage.file, project, true);
     if (state.token !== token || tagToken(root) !== token) throw new TagError("changed");

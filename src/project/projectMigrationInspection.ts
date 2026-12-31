@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { sqliteFilePath } from "../shared/projectPaths.js";
 import { embeddingIndexSchemaVersion } from "../embedding/models.js";
 import { validateCoreSkillDeclaration } from "./coreSkillDeclaration.js";
 import * as fs from "node:fs/promises";
@@ -64,7 +65,7 @@ async function inspectOnce(root: string): Promise<MigrationInspection> {
       if (manifest && (manifest.schemaVersion !== 2 || manifest.envelopeFormatVersion !== "4")) return { state: "upgrade_available", reasons: ["Managed skill envelopes require an upgrade."] };
     }
     if (await exists(path.join(root, ".editorlm/index.sqlite"))) {
-      const index = new DatabaseSync(path.join(root, ".editorlm/index.sqlite"), { readOnly: true });
+      const index = new DatabaseSync(sqliteFilePath(path.join(root, ".editorlm/index.sqlite")), { readOnly: true });
       try {
         const version = Number(index.prepare("SELECT value FROM metadata WHERE key='schema_version'").get()?.value);
         if (version !== embeddingIndexSchemaVersion) return { state: [5, 6, 7].includes(version) ? "upgrade_available" : "unsupported", reasons: [`Embedding index schema ${version} requires compatibility review.`] };
