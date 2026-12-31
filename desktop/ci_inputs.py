@@ -5,7 +5,7 @@ import json
 import zipfile
 from pathlib import Path
 
-from package_pilot import ROOT, VIEWERS, checked
+from package_pilot import ROOT, checked, verified_viewers
 
 
 def bundle(platform, assets, config, out):
@@ -15,9 +15,9 @@ def bundle(platform, assets, config, out):
     dependencies = {pkg["name"]:pkg for pkg in manifest if pkg["name"] in names}
     if names != dependencies.keys():
         raise ValueError("Required document tool is absent from the pinned manifest")
-    inputs = dict(VIEWERS)
+    inputs = verified_viewers(assets)
     for row in dependencies.values():
-        inputs["third-party/" + row["path"]] = row["sha256"]
+        inputs.append(checked(assets / "third-party" / row["path"], row["sha256"]))
     gate = json.loads((config/"gate-public.json").read_text(encoding="utf-8-sig"))
     service = json.loads((config/"service-public.json").read_text(encoding="utf-8-sig"))
     if (set(gate) != {"origin","publicKey"} or gate["origin"] not in {"https://test-account.editorlm.com", "https://editorlm.com"}
@@ -27,8 +27,8 @@ def bundle(platform, assets, config, out):
             or service["accountDeployment"]["origin"] != gate["origin"] or not service["publishableKey"].startswith("sb_publishable_")):
         raise ValueError("Expected reviewed public desktop configuration")
     with zipfile.ZipFile(out,"x",zipfile.ZIP_STORED) as archive:
-        for name,sha in inputs.items():
-            archive.write(checked(assets/name,sha),"assets/"+name)
+        for file in inputs:
+            archive.write(file, "assets/" + file.relative_to(assets).as_posix())
         for name,public in (("gate-public",gate),("service-public",service)):
             archive.writestr("config/"+name+".json",json.dumps(public))
         ocr = config / "ocr-public.json"

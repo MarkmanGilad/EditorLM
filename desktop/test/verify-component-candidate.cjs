@@ -2,6 +2,7 @@
 // Private QA. Do not select the user's profile, a release key or a network grant.
 // Run with scripts/test-report.cjs. Arguments are an installed application resources/app,
 // two complete component archives, their SHA-256 values, and optionally a test editor.
+// For reviewed viewer replacements append --reviewed-files <file> <independent sha256>.
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -11,7 +12,17 @@ const {gunzipSync} = require('node:zlib');
 const {join} = path;
 const hash = b => crypto.createHash('sha256').update(b).digest('hex');
 const json = p => JSON.parse(fs.readFileSync(p,'utf8'));
-const [app,previousFile,previousDigest,candidateFile,candidateDigest,host] = process.argv.slice(2);
+const {verifyTransition,verifyInstalled} = require('./reviewed-component-files.cjs');
+const args = process.argv.slice(2);
+const flag = args.indexOf('--reviewed-files');
+let receipt;
+if (flag !== -1) {
+  assert(flag >= 5 && args.length === flag+3, 'Expected --reviewed-files <json> <independent-sha256>');
+  receipt = {file:args[flag+1],sha256:args[flag+2]};
+  args.splice(flag);
+}
+assert(args.length === 5 || args.length === 6, 'Unexpected candidate check arguments');
+const [app,previousFile,previousDigest,candidateFile,candidateDigest,host] = args;
 
 async function main() {
   const tmp=fs.realpathSync(os.tmpdir());
@@ -47,14 +58,8 @@ async function main() {
   const old=read(previousFile,previousDigest), next=read(candidateFile,candidateDigest);
   assert.equal(next.version,target);
   assert(tools.compare(old.version,base)>0 && tools.compare(target,old.version)>0);
-  const oldFiles=new Map(old.files.map(row=>[row.path,row]));
-  const newFiles=new Map(next.files.map(row=>[row.path,row]));
-  assert.equal(newFiles.size,next.files.length);
-  for(const name of oldFiles.keys()) assert(newFiles.has(name),'Dropped prior component file '+name);
-  for (const name of ['desktop-service.json','desktop-ocr.json']) {
-    const id='editorlm.editorlm/'+name;
-    assert.equal(oldFiles.get(id).data,newFiles.get(id).data);
-  }
+  const expected = verifyTransition(old.files,next.files,receipt);
+  const newFiles = new Map(next.files.map(row=>[row.path,row]));
   for (const name of ['integrations/externalPdf.js','shared/issueReport.js','mcp/issueApproval.js',
        'integrations/mcpRuntime.js','sources/azureOcrWork.js','gateway/ocrGatewayClient.js','integrations/schoolMcp.js']) {
     const file='out/src/'+name;
@@ -98,10 +103,7 @@ async function main() {
     const state=await tools.components(options());
     assert.equal(state.version,target);
     assert.equal(transfers,2,'Exactly one download for each revision');
-    for(const row of next.files) {
-      const file=join(state.folder,row.path);
-      assert(fs.lstatSync(file).isFile() && fs.readFileSync(file).equals(Buffer.from(row.data,'base64')),row.path);
-    }
+    verifyInstalled(state.folder,expected);
     let siblings=0;
     const ids=new Set(next.files.map(row=>row.path.split('/')[0]));
     for(const entry of fs.readdirSync(builtin,{withFileTypes:true})) {
@@ -123,6 +125,7 @@ async function main() {
     blocked=true;
     assert.equal((await tools.components(options())).folder,state.folder);
     await run('reopened');
+    verifyInstalled(state.folder,expected);
     assert.equal((await tools.components({...options(),envelope:undefined})).folder,state.folder);
     assert.equal(transfers,2);
     blocked=false;
@@ -136,6 +139,7 @@ async function main() {
     corrupt=false;
     const trial=await tools.components({...options(),userData:rollback});
     assert.equal(trial.version,target);
+    verifyInstalled(trial.folder,expected);
     const persistence=tools.compare(target,'2.7.60')>=0 && require('./tagging-persistence.cjs');
     const tagged=join(root,'project-with-tags');
     const saved=persistence && await persistence.seed(join(trial.folder,'editorlm.editorlm'),tagged);
@@ -146,15 +150,17 @@ async function main() {
     if (saved) await persistence.registerOnFallback(join(recovered.folder,'editorlm.editorlm'),tagged,saved);
     const direct=await tools.components({...options(),userData:join(root,'direct')});
     assert.equal(direct.version,target);
+    verifyInstalled(direct.folder,expected);
     await direct.confirm();
     if (saved) await persistence.editAgain(join(direct.folder,'editorlm.editorlm'),tagged,saved);
     platform='macos';
     const portable=await tools.components({...options(),userData:join(root,'portable')});
     assert.equal(portable.version,target);
+    verifyInstalled(portable.folder,expected);
     await portable.confirm();
     assert.equal(json(join(builtin,'editorlm','package.json')).version,base);
     console.log(JSON.stringify({base,previous:old.version,target,digest:candidateDigest,files:next.files.length,siblings,
-      windowsWorkbench:!!workbench,fixtureKeys:true,simulatedGrants:true,activeDownloads:1,reopenDownloads:0,
+      reviewedFiles:receipt?.sha256,windowsWorkbench:!!workbench,fixtureKeys:true,simulatedGrants:true,activeDownloads:1,reopenDownloads:0,
       tagRecovery:!!saved,preservesSource:true,corruptionRejected:true,rollbackToConfirmed:true,macEnvelopePortableOnly:true,nativeMac:false}));
   } finally {
     global.fetch=originalFetch;

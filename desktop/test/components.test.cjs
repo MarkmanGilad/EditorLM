@@ -542,6 +542,26 @@ test('packaging rejects unadapted viewers and missing navigation, direction, ref
     'editorlm-preview-refresh.cjs':'markdownSnapshot watchLocalFile'
   };
   const full=[...core,...all];
+  // A late opener can still have a supported core with PDF.js 4. Verify
+  // the shared evidence contract before exercising the 6.x-only hooks.
+  assert.deepEqual(check(core).files,core);
+  const assets = 'resources/pdf-viewer/assets/';
+  const pdf = assets+'pdf.js/';
+  const updated = Object.fromEntries(Object.entries(coreAdaptations).map(([n,m])=>[n,m.join(' ')]));
+  updated[assets+'main.mjs'] += ' editorlmHost as vscode workerSrc wasmUrl standardFontDataUrl';
+  updated[assets+'pdfReadingTags.mjs'] += ' eventBus.on( eventBus.off(';
+  updated['out/src/integrations/pdfViewer.js'] += ' resourceRoot wasm-unsafe-eval';
+  updated[pdf+'web/viewer.mjs'] += ' editorlmHost = acquireVsCodeApi() VSCodeLinkService';
+  for (const part of ['build/pdf.mjs','build/pdf.worker.mjs','build/pdf.renderer.mjs','build/pdf.sandbox.mjs','web/viewer.mjs'])
+    updated[pdf+part] = (updated[pdf+part] || '') + ' pdfjsVersion = 6.5.438';
+  for (const name of ['jbig2','openjpeg','qcms_bg','quickjs-eval'])
+    updated[pdf+'web/wasm/'+name+'.wasm'] = Buffer.from('0061736d01000000','hex');
+  const candidate = changes => pack('editorlm',{...updated,...changes},{main});
+  check(candidate({}));
+  assert.throws(()=>check(candidate({[assets+'main.mjs']:updated[assets+'main.mjs']+' acquireVsCodeApi()'})),/PDF webview API/);
+  assert.throws(()=>check(candidate({[assets+'pdfReadingTags.mjs']:updated[assets+'pdfReadingTags.mjs'].replace('eventBus.on(', 'eventBus._on(')})),/adaptation/);
+  assert.throws(()=>check(candidate({[pdf+'build/pdf.renderer.mjs']:'wrong renderer'})),/adaptation/);
+  assert.throws(()=>check(candidate({[pdf+'web/wasm/qcms_bg.wasm']:'invalid'})),/PDF decoder/);
   checkStagedExtensions(full,markdown);
   assert.throws(()=>checkStagedExtensions(all,markdown),/Missing staged/);
   for (const name of Object.keys(markdown))
@@ -575,6 +595,7 @@ test('packaging rejects unadapted viewers and missing navigation, direction, ref
   }
   for (const marker of ['recoverAzureOcr','checkSchoolAccess','openSystemPdf','editorlm.openSlideAt',
     'registerClaudeGuidance','prepareDesktopMcp','codexQueuePatchVersionFamily','RegistryBusyError','initialPage',
+    'resultObj.editorlmEvidence','dataset.editorlmEvidence','open-(?:pdf|media|slide)','evidenceLink','printPdf',
     'attachPdfTags','pdfQuad','currentText','sameText','afterprint','editorlm-reading-tags/v1','TagResults','registerWebviewViewProvider']) {
     const broken = core.map(row => ({...row,
       data:Buffer.from(Buffer.from(row.data,'base64').toString().replace(marker,'missing')).toString('base64')}));
@@ -633,4 +654,82 @@ test('packaging rejects unadapted viewers and missing navigation, direction, ref
   assert.throws(()=>check([...mail,mail[0]]),/duplicate/);
   assert.throws(()=>check([...mail,{...mail[1],path:mail[1].path.replace('dist','Dist')}]),/duplicate/);
   assert.throws(()=>check([...mail,{...mail[1],path:'editorlm.email-reader/../secret'}]),/Invalid/);
+});
+
+test('accept only a fully reviewed viewer replacement and reject stale files after installation', async t=>{
+  const {collect, verifyTransition, verifyInstalled} = require('./reviewed-component-files.cjs');
+  const {createHash}=require('node:crypto');
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'reviewed-files-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const core='editorlm.editorlm',office='editorlm.office-open-xml-viewer';
+  const encode=text=>Buffer.from(text).toString('base64');
+  const row=(name,text)=>({path:name,data:encode(text)});
+  const pkg=(id,version)=>row(id+'/package.json',JSON.stringify({
+    publisher:'editorlm',name:id.split('.')[1],version,main:'extension.js'
+  }));
+  const oldWorker=office+'/dist/assets/render-worker-a.js';
+  const worker=office+'/dist/assets/render-worker-b.js';
+  const pdf=core+'/resources/pdf-viewer/assets/';
+  const shared=[row(core+'/desktop-service.json','service'),row(core+'/desktop-ocr.json','ocr'),
+    row(core+'/extension.js','core'),row(office+'/extension.js','office'),row(office+'/layout.js','layout')];
+  const previous=[pkg(core,'2.7.63'),pkg(office,'0.86.6'),...shared,row(oldWorker,'old'),row(pdf+'old.mjs','old')];
+  const next=[pkg(core,'2.7.64'),pkg(office,'0.92.0'),...shared,row(worker,'current'),row(pdf+'new.mjs','new')];
+  async function stage(folder,rows){
+    for(const file of rows){
+      const target=path.join(folder,file.path);
+      await fs.mkdir(path.dirname(target),{recursive:true});
+      await fs.writeFile(target,Buffer.from(file.data,'base64'));
+    }
+  }
+  async function proof(name,rows){
+    const dir=path.join(root,name);
+    await stage(dir,rows);
+    const bytes=Buffer.from(JSON.stringify(collect([path.join(dir,office),path.join(dir,core)])));
+    const receipt={file:path.join(root,name+'.json'),sha256:createHash('sha256').update(bytes).digest('hex')};
+    await fs.writeFile(receipt.file,bytes);
+    return receipt;
+  }
+  const receipt=await proof('approved',next);
+  const check=rows=>verifyTransition(previous,rows,receipt);
+  const approved=check([...next].reverse());
+  assert.throws(()=>verifyTransition(previous,next),/Dropped prior/);
+  assert.throws(()=>verifyTransition(previous,next,{...receipt,sha256:'0'.repeat(64)}),/checksum/);
+  assert.throws(()=>check(next.filter(f=>!f.path.startsWith(office+'/'))),/previous extension/);
+  const missingCore=next.filter(f=>f.path!==core+'/extension.js');
+  const badApproval=await proof('core-without-entry',missingCore);
+  assert.throws(()=>verifyTransition(previous,missingCore,badApproval),/Dropped prior/);
+  const unchanged=[...previous];
+  assert.doesNotThrow(()=>verifyTransition(previous,unchanged));
+  const partial=next.map(f=>f.path===worker?{...f,data:encode('bad'),bytes:Buffer.from('current')}:f);
+  assert.throws(()=>check(partial),/reviewed file list/);
+  for(const obsolete of [row(oldWorker,'old'),row(pdf+'old.mjs','old')])
+    assert.throws(()=>check([...next,obsolete]),/reviewed file list/);
+  for(const file of [worker,office+'/layout.js',pdf+'new.mjs']){
+    assert.throws(()=>check(next.filter(f=>f.path!==file)),/reviewed file list/);
+    assert.throws(()=>check(next.map(f=>f.path===file?{...f,data:encode('wrong')}:f)),/reviewed file list/);
+  }
+  for(const name of ['desktop-service.json','desktop-ocr.json']){
+    const changed=next.map(row=>row.path===core+'/'+name?{...row,data:encode('changed')}:row);
+    const altered=await proof('altered-'+name,changed);
+    assert.throws(()=>verifyTransition(previous,changed,altered),/Missing or changed/);
+    assert.throws(()=>check(next.filter(f=>f.path!==core+'/'+name)),/Dropped prior/);
+  }
+  for(const [id,version] of [[core,'2.7.63'],[office,'0.86.6'],[office,'0.86.5']]){
+    const stale=next.map(f=>f.path===id+'/package.json'?pkg(id,version):f);
+    const matching=await proof('stale-'+version,stale);
+    assert.throws(()=>verifyTransition(previous,stale,matching),/newer version/);
+  }
+  assert.throws(()=>check([...next,next[0]]),/Duplicate/);
+  assert.throws(()=>check([...next,row(worker.replace('/dist/','/Dist/'),'same')]),/Duplicate/);
+  assert.throws(()=>verifyTransition([...previous,previous[0]],next,receipt),/Duplicate/);
+  const installed=path.join(root,'installed');
+  await stage(installed,next);
+  verifyInstalled(installed,approved);
+  await stage(installed,[row(oldWorker,'old')]);
+  assert.throws(()=>verifyInstalled(installed,approved),/Stale/);
+  await fs.unlink(path.join(installed,oldWorker));
+  await stage(installed,[row(worker,'altered')]);
+  assert.throws(()=>verifyInstalled(installed,approved),/altered/);
+  await fs.unlink(path.join(installed,worker));
+  assert.throws(()=>verifyInstalled(installed,approved),/missing/);
 });

@@ -3,6 +3,17 @@ import { URI } from 'vscode-uri';
 vi.mock('vscode', async () => ({
   Uri: Object.assign((await import('vscode-uri')).URI, { joinPath: (await import('vscode-uri')).Utils.joinPath }),
 }));
+const disk = vi.hoisted(() => ({
+  refresh: () => {},
+  dispose: vi.fn(),
+}));
+vi.mock('../../../../../../resources/preview-refresh.cjs', () => ({
+  watchLocalFile: (_uri: URI, refresh: () => void) => {
+    disk.refresh = refresh;
+    disk.dispose.mockClear();
+    return disk;
+  },
+}));
 vi.mock('../config', () => ({ shouldUseGoogleFonts: () => false }));
 vi.mock('../webviewHtml', () => ({ getWebviewHtml: (...args: unknown[]) => String(args[4]) }));
 vi.mock('../openDocumentLink', () => ({ openDocumentLink: vi.fn() }));
@@ -46,7 +57,11 @@ it.each(['docx', 'xlsx', 'pptx'] as const)('reinitializes a recreated %s webview
   expect(postMessage).toHaveBeenCalledTimes(1);
   await receive({ type: 'webview-ready', selectionSession: 1 });
   expect(postMessage).toHaveBeenCalledTimes(1);
+  disk.refresh();
+  expect(postMessage).toHaveBeenCalledTimes(2);
+  expect(postMessage.mock.calls[1][0]).toMatchObject({ type: 'ooxml-init', fileType, selectionSession: 3 });
   dispose();
-  await receive({ type: 'webview-ready', selectionSession: 2 });
-  expect(postMessage).toHaveBeenCalledTimes(1);
+  expect(disk.dispose).toHaveBeenCalledOnce();
+  await receive({ type: 'webview-ready', selectionSession: 3 });
+  expect(postMessage).toHaveBeenCalledTimes(2);
 });

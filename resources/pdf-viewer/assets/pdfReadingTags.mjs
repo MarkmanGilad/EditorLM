@@ -61,10 +61,10 @@ export function attachPdfTags(app, api) {
         if (pageNumber) refreshes.set(pageNumber, (refreshes.get(pageNumber) || 0) + 1);
         schedule();
       };
-      for (const event of events) app.eventBus._on(event, changed);
+      for (const event of events) app.eventBus.on(event, changed);
     },
     dispose() {
-      for (const event of events) app.eventBus._off(event, changed);
+      for (const event of events) app.eventBus.off(event, changed);
     },
     visible() {
       const pages = [];
@@ -77,7 +77,11 @@ export function attachPdfTags(app, api) {
         const viewport = view.viewport;
         // PDF.js moves .endOfContent between parents during selection. This is
         // not a page redraw (and changes childElementCount for tagged PDFs).
-        const stamp = [viewport.width, viewport.height, viewport.rotation, refreshes.get(number)].join('/');
+        // PDF.js can complete another canvas pass over the same empty text
+        // layer during an OCR drag. Keep the original word surfaces until
+        // the page, geometry or text actually changes.
+        const empty = surface.matches('.textLayer') && !surface.querySelector('span[dir]');
+        const stamp = [viewport.width, viewport.height, viewport.rotation, empty ? 0 : refreshes.get(number)].join('/');
         pages.push({
           number, surface, parent, stamp, width, height,
           // The local text layer uses CSS pixels. Revert the full PageViewport

@@ -10,6 +10,7 @@ export const editorLmPdfViewType = "editorlm.pdfView";
 interface PdfViewerConfig {
   url: string;
   docBaseUrl: string;
+  resourceRoot: string;
   defaultZoomValue: string;
   sidebarViewOnLoad: number;
   initialPage?: number;
@@ -158,14 +159,15 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
     const deletion = document.onDidDelete(() => panel.dispose());
     panel.onDidDispose(() => { change.dispose(); deletion.dispose(); });
 
-    const documentDirectory = vscode.Uri.file(path.dirname(document.uri.fsPath));
+    const documentDirectory = vscode.Uri.joinPath(document.uri.with({ query: "", fragment: "" }), "..");
+    const resourceRoot = panel.webview.asWebviewUri(documentDirectory).toString().replace(/\/?$/, "/");
     const viewerRoot = vscode.Uri.joinPath(this.context.extensionUri, "resources", "pdf-viewer");
     panel.webview.options = {
       enableScripts: true,
       localResourceRoots: [documentDirectory, viewerRoot],
     };
     trackPdfView(document.uri, panel);
-    panel.webview.html = this.getHtml(document.uri, panel.webview, initialPage);
+    panel.webview.html = this.getHtml(document.uri, panel.webview, resourceRoot, initialPage);
     let printing = false;
     panel.webview.onDidReceiveMessage(async (message: unknown) => {
       if (!message || typeof message !== "object") return;
@@ -200,21 +202,30 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
       if (!("open" in message)) return;
       const requested = (message as { open?: unknown }).open;
       if (typeof requested !== "string") return;
-      const [resourcePath, fragment = ""] = requested
-        .replace(/^https:\/\/file\+\.vscode-resource\.vscode-cdn\.net/, "")
-        .split("#", 2);
-      if (resourcePath) {
-        void vscode.commands.executeCommand(
-          "vscode.openWith",
-          vscode.Uri.file(decodeURIComponent(resourcePath)).with({ fragment }),
-          editorLmPdfViewType,
-          { preview: false },
-        );
+      if (!requested.startsWith(resourceRoot)) return;
+      let target: vscode.Uri;
+      try {
+        // The PDF.js local-link service can request another PDF in this
+        // document's directory. Never interpret the URL as a native file path.
+        const [relativePath, fragment = ""] = requested.slice(resourceRoot.length).split("#", 2);
+        const segments = decodeURIComponent(relativePath).split("/");
+        if (segments.some(segment => !segment || segment === "." || segment === ".." || /[:\\\0]/.test(segment))
+            || !/\.pdf$/i.test(segments.at(-1)!)) return;
+        target = vscode.Uri.joinPath(documentDirectory, ...segments).with({ fragment: decodeURIComponent(fragment) });
+      } catch {
+        // Ignore malformed URI components from the document.
+        return;
+      }
+      if (pdfFragmentPage(target.fragment) !== undefined && ["file", "vscode-remote"].includes(target.scheme)) {
+        // Preserve the requested page even when the workbench drops the fragment.
+        await this.openPreviewPage(target);
+      } else {
+        await vscode.commands.executeCommand("vscode.openWith", target, editorLmPdfViewType, { preview: false });
       }
     });
   }
 
-  private getHtml(documentUri: vscode.Uri, webview: vscode.Webview, initialPage?: number): string {
+  private getHtml(documentUri: vscode.Uri, webview: vscode.Webview, resourceRoot: string, initialPage?: number): string {
     const assets = (...segments: string[]) => webview.asWebviewUri(
       vscode.Uri.joinPath(this.context.extensionUri, "resources", "pdf-viewer", "assets", ...segments),
     );
@@ -223,6 +234,7 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
     const config: PdfViewerConfig = {
       url: webview.asWebviewUri(sourceUri).toString(),
       docBaseUrl: webview.asWebviewUri(sourceUri).toString(),
+      resourceRoot,
       defaultZoomValue: configuration.get("pdfDefaultZoomValue", "auto"),
       sidebarViewOnLoad: configuration.get("pdfSidebarViewOnLoad", 0),
       initialPage,
@@ -235,12 +247,12 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
       .replace(/>/g, "&gt;");
 
     return this.viewerHtml
-      .replace('<link rel="resource" type="application/l10n" href="locale/locale.json">', "")
+      .replace('<link rel="resource" type="application/l10n" href="locale/locale.json" />', "")
       .replace('<script src="../build/pdf.mjs" type="module"></script>', "")
       .replace('<script src="viewer.mjs" type="module"></script>', "")
-      .replace('<link rel="stylesheet" href="viewer.css">', "")
+      .replace('<link rel="stylesheet" href="viewer.css" />', "")
       .replace("<title>PDF.js viewer</title>", `
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src ${webview.cspSource}; script-src 'unsafe-inline' ${webview.cspSource}; worker-src blob: ${webview.cspSource}; style-src 'unsafe-inline' ${webview.cspSource}; img-src * ${webview.cspSource} data:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src ${webview.cspSource} blob: data:; script-src ${webview.cspSource} 'wasm-unsafe-eval'; worker-src ${webview.cspSource} blob:; style-src ${webview.cspSource} 'unsafe-inline'; img-src ${webview.cspSource} blob: data:; font-src ${webview.cspSource} data:; media-src blob:; base-uri 'none'; form-action 'none';">
 <meta id="pdf-view-config" data-config="${encodedConfig}">
 <title>PDF.js viewer</title>
 <link rel="stylesheet" href="${assets("pdf.js", "web", "viewer.css")}">

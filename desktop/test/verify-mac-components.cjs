@@ -85,7 +85,23 @@ function verifyReleaseContents(bundle,tools,base,target) {
   assert(Array.isArray(bundle.files) && bundle.files.length > 0 && bundle.files.length <= 25000);
   const tagging = tools.compare(target,'2.7.60') >= 0;
   const expected = new Set(['editorlm.editorlm']);
-  if (tagging && tools.compare(base,'2.7.60') < 0) expected.add('editorlm.office-open-xml-viewer');
+  const office = 'editorlm.office-open-xml-viewer';
+  if (tagging && tools.compare(base,'2.7.60') < 0) expected.add(office);
+  else if (tagging) {
+    // A base with tagging already has Office. Only the reviewed 0.92.3
+    // replacement is optional here. Hash the 15 unmodified extension/ files
+    // from the VSIX pinned in package_pilot.py, independent of ZIP metadata.
+    const entries = bundle.files.filter(f=>f?.path?.startsWith(office+'/'));
+    if (entries.length) {
+      const hashes = entries.map(({path,data,executable})=>{
+        assert(typeof data === 'string' && (executable === undefined || executable === false), 'Unexpected Office file');
+        return [path.slice(office.length+1),sha(Buffer.from(data,'base64'))];
+      }).sort(([a],[b])=>a < b ? -1 : a > b ? 1 : 0);
+      assert.equal(sha(JSON.stringify(hashes)),'51034c787fa0a9fc0e61f73f3856be99bfd2bf461a62434aaaf664b1a3af8220',
+        'Expected the reviewed Office 0.92.3 files');
+      expected.add(office);
+    }
+  }
   const seen = new Set();
   for (const file of bundle.files) {
     assert(tools.validComponentPath(file?.path) && !file.path.toLowerCase().includes('/school-mcp/'), 'Unexpected path');

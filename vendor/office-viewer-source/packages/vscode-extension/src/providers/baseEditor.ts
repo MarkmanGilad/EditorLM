@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { openDocumentLink } from '../openDocumentLink';
+import { watchLocalFile } from '../../../../../../resources/preview-refresh.cjs';
 import { trackWord } from '../wordReading.cjs';
 import { trackPresentation } from '../slideNavigation.cjs';
 import { getWebviewHtml } from '../webviewHtml';
@@ -105,8 +106,14 @@ export abstract class BaseEditorProvider
     };
     trackPresentation(document.uri, view);
     trackWord(document.uri, view);
+    // A save can replace the file atomically or write multiple batches.
+    // Reuse the same closed-package check as the other desktop previews.
+    const disk = watchLocalFile(document.uri, () => renderWebview(view), undefined, () =>
+      vscode.window.showWarningMessage('The Office preview still shows the previous save. ' +
+        'The new file is incomplete or busy. EditorLM will keep checking.'));
     openViews.add(view);
     webviewPanel.onDidDispose(() => {
+      disk.dispose();
       openViews.delete(view);
       selection.dispose();
     });

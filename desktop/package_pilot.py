@@ -20,10 +20,30 @@ PYTHON = {
     "darwin": ("aarch64-apple-darwin", "9d6d9d0d85feda3f9cb4eb3e048f0fed21ed280feda087927eaa4fbc7124826f"),
 }
 VIEWERS = {
-    "office-viewer/editorlm-office-0.86.5.vsix": "c6a5e3fc47044a7af8ef368e7151877a86aab1cee77d6ecf80ba5881f5b640a5",
+    "office-viewer/editorlm-office-0.92.3.vsix": "3991cafce74903e1924d1ccdac72ba6d9faf0434f8f64c23fc661ef7289ef850",
     "email-reader/editorlm-email-0.2.7.vsix": "22a1b69cac0a38c6198e449c6aec3baae341a8fecab91547c37735dca6eb76c5",
     "rtf-editor/editorlm-rtf-3.3.11.vsix": "6302e365518752c9406423bb50023e18ed7f6e62056332421531ea73049e5827",
 }
+
+
+def viewer_input(kind):
+    """Resolve the reviewed, platform-independent viewer from its maintained source version."""
+    source, prefix = {
+        "office-viewer": ("office-viewer-build", "editorlm-office-"),
+        "rtf-editor": ("rtf-markdown-editor", "editorlm-rtf-"),
+    }[kind]
+    version = json.loads((ROOT / "vendor" / source / "package.json").read_bytes())["version"]
+    name = prefix + version + ".vsix"
+    if [key for key in VIEWERS if key.startswith(kind + "/")] != [kind + "/" + name]:
+        raise ValueError("Review the desktop viewer pin for " + kind)
+    return name, VIEWERS[kind + "/" + name]
+
+
+def verified_viewers(assets):
+    """Reject stale or missing inputs before touching a platform archive or the stock editor."""
+    for kind in ("office-viewer", "rtf-editor"):
+        viewer_input(kind)
+    return [checked(assets / relative, sha) for relative, sha in VIEWERS.items()]
 
 
 def stage_runtime(app, cache, assets):
@@ -119,9 +139,10 @@ def add_extensions(app, assets, config, vsix=None, vsix_sha256=None):
 def add_viewers(extensions, assets):
     """Use the identical pinned inputs and adaptations in installers and editor acceptance."""
     from evidence_viewers import adapt_desktop_links
+    packages = verified_viewers(assets)
     adapt_desktop_links(extensions / "markdown-language-features", "markdown-language-features")
-    for relative, sha in VIEWERS.items():
-        with zipfile.ZipFile(checked(assets/relative, sha)) as z:
+    for package in packages:
+        with zipfile.ZipFile(package) as z:
             manifest = json.loads(z.read("extension/package.json"))
             folder = extensions / (manifest["publisher"] + "." + manifest["name"])
             folder.mkdir()
@@ -137,9 +158,11 @@ def add_viewers(extensions, assets):
             adapt_desktop_links(folder, manifest["name"])
             if manifest["name"] == "office-open-xml-viewer":
                 manifest = json.loads((folder / "package.json").read_bytes())
-                # Desktop uses the viewer for documents. Its optional Copilot server is not part of this edition.
-                manifest["contributes"]["configuration"]["properties"]["ooxmlViewer.mcpServer.enabled"]["default"] = "never"
-                write_json(folder / "package.json", manifest)
+                # Keep install and component bytes identical on Windows and macOS.
+                # The maintained viewer ships with its optional Copilot server disabled.
+                if (manifest["contributes"]["configuration"]["properties"]["ooxmlViewer.mcpServer.enabled"]["default"] != "never"
+                        or package.name != f"editorlm-office-{manifest['version']}.vsix"):
+                    raise ValueError("Review Office viewer version or optional MCP server")
 
 
 def package(args):

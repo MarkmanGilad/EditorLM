@@ -41,10 +41,11 @@ test("separate PDF citation views keep their own pages when resolved out of orde
   const panels: any[] = [];
   let openedConfig: { initialPage: number } | undefined;
   function resolvePanel(uri: Uri) {
-    const panel = { active: false, visible: true, viewColumn: 1, lastPage: undefined as number | undefined,
+    const panel = { receive: async (_message: unknown) => {}, active: false, visible: true, viewColumn: 1, lastPage: undefined as number | undefined,
       onDidDispose() {}, reveal() { panel.active = true; }, webview: {
       options: {}, html: "", asWebviewUri: (value: Uri) => value,
-      onDidReceiveMessage() {}, postMessage(message: { page: number }) { panel.lastPage = message.page; messages.push(message.page); },
+      onDidReceiveMessage(listener: (message: unknown) => Promise<void>) { panel.receive = listener; },
+      postMessage(message: { page: number }) { panel.lastPage = message.page; messages.push(message.page); },
     } };
     panels.push(panel);
     provider.resolveCustomEditor({ uri, onDidChange() {}, onDidDelete() {} }, panel);
@@ -81,6 +82,19 @@ test("separate PDF citation views keep their own pages when resolved out of orde
   const direct = resolvePanel(source.with({ fragment: "page=4" }));
   assert.equal(direct.initialPage, 4);
   assert.equal(direct.url, source.toString());
+  const panel = panels.at(-1);
+  assert.doesNotMatch(panel.webview.html, /href="(?:locale\/locale.json|viewer\.css)"|src="(?:viewer|\.\.\/build\/pdf)\.mjs"/);
+  assert.match(panel.webview.html, /script-src [^;]*'wasm-unsafe-eval'/);
+  assert.doesNotMatch(panel.webview.html, /script-src [^;]*'unsafe-inline'|img-src \*/);
+  const count = panels.length;
+  for (const open of ["https://example.invalid/sample.pdf", direct.resourceRoot + "invalid.txt",
+    direct.resourceRoot + "%2e%2e%2freport.pdf", direct.resourceRoot + "bad%ZZ.pdf"]) {
+    await panel.receive({ open });
+  }
+  assert.equal(panels.length, count, "only a local sibling PDF can open through the viewer");
+  await panel.receive({ open: direct.resourceRoot + encodeURIComponent("דוח נוסף #2.pdf") + "#page=3" });
+  assert.equal(panels.length, count + 1);
+  assert.equal(openedConfig?.initialPage, 3);
   assert.equal(resolvePanel(source.with({ query: "editorlmPdfView=v&page=8", fragment: "page=2" })).initialPage, 8);
 });
 

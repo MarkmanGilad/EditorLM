@@ -17,3 +17,24 @@
 body {
   padding: 0;
 }
+
+body.vscode-light,
+body.vscode-high-contrast-light {
+  color-scheme: light;
+}
+
+body.vscode-dark,
+body.vscode-high-contrast {
+  color-scheme: dark;
+}
+
+#viewer-alert.editorlm-worker-error {
+  position: fixed;
+  inset-inline: 1rem;
+  bottom: 1rem;
+  z-index: 100;
+  padding: 0.75rem;
+  background: Canvas;
+  color: CanvasText;
+  border: 1px solid;
+}

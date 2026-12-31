@@ -79,6 +79,28 @@ describe('VS Code find popup', () => {
   it.each([
     { ctrlKey: true },
     { metaKey: true },
+  ])('opens when the Find key is pressed on a Hebrew keyboard', (modifier) => {
+    const { elements, keyTarget } = setup();
+    const event = key('כ', { ...modifier, code: 'KeyF' });
+    keyTarget.dispatch('keydown', event);
+    expect(elements.root.hidden).toBe(false);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { isComposing: true },
+    { shiftKey: true },
+    { altKey: true },
+  ])('leaves composing and modified Hebrew keys alone', (modifier) => {
+    const { elements, keyTarget } = setup();
+    const event = key('כ', { ...modifier, ctrlKey: true, code: 'KeyF' });
+    keyTarget.dispatch('keydown', event);
+    expect(elements.root.hidden).toBe(true);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+  it.each([
+    { ctrlKey: true },
+    { metaKey: true },
   ])('opens for Ctrl/Cmd+F and focuses the query', (modifier) => {
     const { elements, input, keyTarget } = setup();
     const event = key('f', modifier);

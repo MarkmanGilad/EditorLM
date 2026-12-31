@@ -8,9 +8,16 @@ execFileSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--conf
 execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '--project', 'tsconfig.json'], { cwd: build, stdio: 'inherit' });
 execFileSync(process.execPath, ['build.mjs'], { cwd: build, stdio: 'inherit' });
 const vsce = process.env.EDITORLM_VSCE_PATH || require.resolve('@vscode/vsce/vsce');
-const output = path.join(root, 'release/office-viewer/editorlm-office-0.86.6.vsix');
+const version = JSON.parse(fs.readFileSync(path.join(build, 'package.json'), 'utf8')).version;
+if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('Review the Office viewer version');
+const output = path.join(root, 'release/office-viewer/editorlm-office-' + version + '.vsix');
 fs.mkdirSync(path.dirname(output), { recursive: true });
-execFileSync(process.execPath, [vsce, 'package', '--no-dependencies', '--out', output], { cwd: path.join(build, 'extension'), stdio: 'inherit' });
+// VSCE honors SOURCE_DATE_EPOCH for ZIP order and entry timestamps. Pin the
+// metadata to the renderer release so repeated builds of these bytes agree.
+execFileSync(process.execPath, [vsce, 'package', '--no-dependencies', '--out', output], {
+  cwd: path.join(build, 'extension'), stdio: 'inherit',
+  env: { ...process.env, TZ: 'UTC', SOURCE_DATE_EPOCH: String(Date.UTC(2026, 11, 28) / 1000) },
+});
 execFileSync(process.env.EDITORLM_TEST_SERVICE_PYTHON || 'python', [path.join(root, 'scripts/verify-office-vsix.py'), output, path.join(build, 'extension/dist')], { stdio: 'inherit' });
 // Exercise the bytes that will ship, not only the development dist directory.
 // Use the isolated Chromium profile selected by qa-browser.cjs.

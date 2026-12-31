@@ -20,9 +20,10 @@ declare function acquireVsCodeApi(): {
 };
 
 import { XlsxViewer } from '@silurus/ooxml-xlsx';
-import { DocxDocument, DocxScrollViewer } from '@silurus/ooxml-docx';
+import { DocxDocument, DocxScrollViewer, googleFonts } from '@silurus/ooxml-docx';
 import { createDocumentLinkHandler } from './documentLinks';
-import { preserveExternalAnchors } from './docxAnchors';
+import { prepareDocxPreview } from './docxAnchors';
+import { openWordViewport } from './docxViewport';
 import { loadParserAsset } from './parserAsset';
 import { PptxScrollViewer } from '@silurus/ooxml-pptx';
 import { svgExtents, type ZoomableViewer } from '@silurus/ooxml-core';
@@ -170,7 +171,8 @@ window.addEventListener('message', async (event: MessageEvent) => {
 
   let buffer: ArrayBuffer;
   try {
-    const res = await fetch(msg.url);
+    // A full range bypasses stale webview bytes after same-size, same-mtime saves.
+    const res = await fetch(msg.url, { headers: { Range: 'bytes=0-' } });
     if (!res.ok) throw new Error(`Fetch failed: ${res.status} ${res.statusText}`);
     buffer = await res.arrayBuffer();
   } catch (err) {
@@ -201,7 +203,7 @@ async function initXlsx(buffer: ArrayBuffer, useGoogleFonts: boolean): Promise<v
     wasmUrl: await loadParserAsset('xlsx'),
     math,
     ...fullRenderers,
-    useGoogleFonts,
+    ...(useGoogleFonts ? { fonts: [googleFonts()] } : {}),
     showZoomSlider: false,
     enableElementSelection: true,
     findHighlightColors,
@@ -240,11 +242,11 @@ async function initDocx(buffer: ArrayBuffer, useGoogleFonts: boolean): Promise<v
   // The parser transfers the ArrayBuffer. Hash the original bytes before normalization.
   const digest = crypto.subtle.digest('SHA-256', buffer).then(bytes =>
     Array.from(new Uint8Array(bytes), x => x.toString(16).padStart(2, '0')).join('')).catch(() => '');
-  const document = await DocxDocument.load(await preserveExternalAnchors(buffer), {
+  const document = await DocxDocument.load(await prepareDocxPreview(buffer), {
     wasmUrl: await loadParserAsset('docx'),
     math,
     ...fullRenderers,
-    useGoogleFonts,
+    ...(useGoogleFonts ? { fonts: [googleFonts()] } : {}),
     progressiveLayout: true,
     mode: 'main',
   });
@@ -276,6 +278,7 @@ async function initDocx(buffer: ArrayBuffer, useGoogleFonts: boolean): Promise<v
       },
     });
     viewer.setScale(1);
+    openWordViewport(viewerContainer, vscodeApi, selectionSession, digest);
   } catch (error) {
     links.dispose();
     document.destroy();
@@ -300,7 +303,7 @@ async function initPptx(buffer: ArrayBuffer, useGoogleFonts: boolean): Promise<v
     wasmUrl: await loadParserAsset('pptx'),
     math,
     ...fullRenderers,
-    useGoogleFonts,
+    ...(useGoogleFonts ? { fonts: [googleFonts()] } : {}),
     progressiveLayout: true,
     enableTextSelection: true,
     enableElementSelection: true,
