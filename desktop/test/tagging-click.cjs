@@ -139,15 +139,38 @@ async function chord(page,key,alt=false) {
   if (alt) await page.keyboard.up('Alt');
   await page.keyboard.up('Control');
 }
-async function frameContaining(page,selector) {
+// VSCodium replaces the inner frame while opening a custom editor. Query the
+// current document and its dimensions in one operation without retaining an
+// element from the outgoing frame. The caller still drags with the real mouse.
+async function frameContaining(page,selector,layer,timeout=18000) {
   return until(selector,()=>findFrame(page,async frame=>{
-    const handle=await frame.$(selector);
-    if (handle && await handle.boundingBox()) return frame;
-  }),18000);
+    const painted = await frame.evaluate((css,required)=>{
+      const item=document.querySelector(css);
+      if (!item || (required && !document.querySelector(required))) return false;
+      const r=item.getBoundingClientRect();
+      return r.width>0 && r.height>0 && getComputedStyle(item).visibility!=='hidden';
+    },selector,layer);
+    if (painted && !frame.detached) return frame;
+  }),timeout);
+}
+
+async function closeCurrent(page,file) {
+  const name=p.basename(file);
+  const inspect = async closed=>page.evaluate((label,closed)=>{
+    const tab=[...document.querySelectorAll('.tabs-container .tab')].find(el=>
+      el.textContent.includes(label) && el.getClientRects().length);
+    return closed ? !tab : !!tab?.classList.contains('active');
+  },name,closed);
+  await until('active previous tab '+name,()=>inspect(false));
+  await chord(page,'w');
+  await until('tab closed '+name,()=>inspect(true));
 }
 async function drag(page,doc) {
   const isWord = doc===word;
   const selector = isWord ? '[data-source-path="[1]"][data-source-story=body]' : '.textLayer span[dir]';
+  await until('active tab '+doc,()=>page.evaluate(name=>
+    [...document.querySelectorAll('.tabs-container .tab.active')].some(tab=>
+      tab.textContent.includes(name) && tab.getClientRects().length),p.basename(doc)));
   const frame = await frameContaining(page,selector);
   await frame.waitForSelector('.elm-reading-ui:not([hidden])',{timeout:12000});
   const area = await until('complete reading layer',()=>frame.evaluate((selector,isWord,words)=>{
@@ -237,8 +260,7 @@ async function verify(page,test,report) {
         return range && range[0]===range[1] && range[0]>test.checked[md].quote.length;
       });
     }
-    await chord(page,'w');
-    await delay(450);
+    await closeCurrent(page,file);
   }
   const query = await readTagQuery(test.root,'find_tagged',{scope:'passages',all_tagged:true});
   fs.writeFileSync(reportPath('agent-read.json'),JSON.stringify(query,null,2));
@@ -274,7 +296,7 @@ async function verify(page,test,report) {
       fs.appendFileSync(reportPath('click-verification.jsonl'),JSON.stringify({path,id,reopened:false,range:lastMarkdownRange(),checkedMs})+'\n');
       await page.screenshot({path:reportPath('return-md.png')});
       console.log('Explorer click returned to the saved Markdown selection',checkedMs,'ms');
-      await chord(page,'w');
+      await closeCurrent(page,path);
       return;
     }
     await verifyTarget(page,path,id,quote,suffix,false,started);
@@ -289,7 +311,19 @@ async function verify(page,test,report) {
   assert.equal(state.passages.size,3);
   test.commit = state.token;
   test.evidence = evidence;
-  if (await sidebarVisible(page)) await chord(page,'b');
+  if (await sidebarVisible(page)) {
+    // The last editor may still be transferring keyboard focus to the Word
+    // webview. Click the selected Explorer action instead of toggling by key.
+    const explorer=await until('selected Explorer action',async()=>page.evaluate(()=>{
+      for (const node of document.querySelectorAll('.activitybar .action-item.checked')) {
+        const label=node.querySelector('[aria-label]')?.getAttribute('aria-label') || node.getAttribute('aria-label') || '';
+        if (!label.includes('Explorer')) continue;
+        const r=node.getBoundingClientRect(), x=r.left+r.width/2, y=r.top+r.height/2;
+        if (r.width && r.height && node.contains(document.elementFromPoint(x,y))) return {x,y};
+      }
+    }));
+    await page.mouse.click(explorer.x,explorer.y);
+  }
   await until('closed sidebar',async()=>!(await sidebarVisible(page)));
 }
 
@@ -305,11 +339,7 @@ async function verifyTarget(page,path,id,quote,suffix,reopened,started) {
   const isWord = path===word;
   const selector = reopened ? '.elm-reading-chip' : '.elm-reading-chip.elm-destination';
   const layer = isWord ? '[data-source-path="[1]"][data-source-story=body]' : '.textLayer span[dir]';
-  const frame=await until('destination in the requested editor '+path,()=>findFrame(page,async frame=>{
-    const marker = await frame.$(selector);
-    if (!marker || !await marker.boundingBox() || !await frame.$(layer)) return;
-    return frame;
-  }));
+  const frame=await frameContaining(page,selector,layer,25000);
   const result = await frame.evaluate((isWord,layer,quote,selector)=>{
     const targets = Array.from(document.querySelectorAll(selector))
       .map(el=>el.getBoundingClientRect());

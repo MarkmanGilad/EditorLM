@@ -245,6 +245,16 @@ async function diagnostics(page,report) {
         url:location.protocol, title:document.title, body:document.body?.innerText.slice(0,1500),
         anchors:[...document.querySelectorAll('a')].slice(0,14).map(a=>[a.textContent,a.getAttribute('href')]),
         structure:document.body?.innerHTML.slice(0,2400),
+        reading:{
+          visible:document.visibilityState,
+          ready:!!document.querySelector('.elm-reading-ui:not([hidden])'),
+          pdfText:document.querySelectorAll('.textLayer span[dir]').length,
+          wordRuns:document.querySelectorAll('[data-ooxml-selection-run="docx"]').length,
+          wordPaths:[...new Set(Array.from(document.querySelectorAll('[data-source-story="body"][data-source-path]'),
+            el=>el.dataset.sourcePath))].slice(0,12),
+          marks:document.querySelectorAll('.elm-reading-chip').length,
+        },
+        actions:[...document.querySelectorAll('.activitybar .action-item.checked')].map(el=>el.outerHTML.slice(0,450)),
         rendered:[...document.querySelectorAll('canvas,svg,[data-slide-index]')].slice(0,10).map(n=>n.outerHTML.slice(0,200)),
       }))]));
     } catch {}
