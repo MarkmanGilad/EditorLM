@@ -542,6 +542,26 @@ test('packaging rejects unadapted viewers and missing navigation, direction, ref
     'editorlm-preview-refresh.cjs':'markdownSnapshot watchLocalFile'
   };
   const full=[...core,...all];
+  // A late opener can still have a supported core with PDF.js 4. Verify
+  // the shared evidence contract before exercising the 6.x-only hooks.
+  assert.deepEqual(check(core).files,core);
+  const assets = 'resources/pdf-viewer/assets/';
+  const pdf = assets+'pdf.js/';
+  const updated = Object.fromEntries(Object.entries(coreAdaptations).map(([n,m])=>[n,m.join(' ')]));
+  updated[assets+'main.mjs'] += ' editorlmHost as vscode workerSrc wasmUrl standardFontDataUrl';
+  updated[assets+'pdfReadingTags.mjs'] += ' eventBus.on( eventBus.off(';
+  updated['out/src/integrations/pdfViewer.js'] += ' resourceRoot wasm-unsafe-eval';
+  updated[pdf+'web/viewer.mjs'] += ' editorlmHost = acquireVsCodeApi() VSCodeLinkService';
+  for (const part of ['build/pdf.mjs','build/pdf.worker.mjs','build/pdf.renderer.mjs','build/pdf.sandbox.mjs','web/viewer.mjs'])
+    updated[pdf+part] = (updated[pdf+part] || '') + ' pdfjsVersion = 6.5.438';
+  for (const name of ['jbig2','openjpeg','qcms_bg','quickjs-eval'])
+    updated[pdf+'web/wasm/'+name+'.wasm'] = Buffer.from('0061736d01000000','hex');
+  const candidate = changes => pack('editorlm',{...updated,...changes},{main});
+  check(candidate({}));
+  assert.throws(()=>check(candidate({[assets+'main.mjs']:updated[assets+'main.mjs']+' acquireVsCodeApi()'})),/PDF webview API/);
+  assert.throws(()=>check(candidate({[assets+'pdfReadingTags.mjs']:updated[assets+'pdfReadingTags.mjs'].replace('eventBus.on(', 'eventBus._on(')})),/adaptation/);
+  assert.throws(()=>check(candidate({[pdf+'build/pdf.renderer.mjs']:'wrong renderer'})),/adaptation/);
+  assert.throws(()=>check(candidate({[pdf+'web/wasm/qcms_bg.wasm']:'invalid'})),/PDF decoder/);
   checkStagedExtensions(full,markdown);
   assert.throws(()=>checkStagedExtensions(all,markdown),/Missing staged/);
   for (const name of Object.keys(markdown))
@@ -575,6 +595,7 @@ test('packaging rejects unadapted viewers and missing navigation, direction, ref
   }
   for (const marker of ['recoverAzureOcr','checkSchoolAccess','openSystemPdf','editorlm.openSlideAt',
     'registerClaudeGuidance','prepareDesktopMcp','codexQueuePatchVersionFamily','RegistryBusyError','initialPage',
+    'resultObj.editorlmEvidence','dataset.editorlmEvidence','open-(?:pdf|media|slide)','evidenceLink','printPdf',
     'attachPdfTags','pdfQuad','currentText','sameText','afterprint','editorlm-reading-tags/v1','TagResults','registerWebviewViewProvider']) {
     const broken = core.map(row => ({...row,
       data:Buffer.from(Buffer.from(row.data,'base64').toString().replace(marker,'missing')).toString('base64')}));

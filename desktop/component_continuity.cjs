@@ -115,7 +115,10 @@ const coreAdaptations = {
   'resources/tagging/results.js':['TagResults','tagDifference'],
   'resources/tagging/toolbar.js':['dictionary','searchBox'],
   'resources/tagging/rows.js':['function isolated','Tag passage'],
-  'resources/pdf-viewer/assets/main.mjs':['initialPage','goToPage','attachPdfTags'],
+  'resources/pdf-viewer/assets/main.mjs':['initialPage','goToPage','attachPdfTags','bytes=0-','evidenceLink','printPdf'],
+  'resources/pdf-viewer/assets/pdf.js/build/pdf.mjs':['data.editorlmEvidence','dataset.editorlmEvidence'],
+  'resources/pdf-viewer/assets/pdf.js/build/pdf.worker.mjs':['resultObj.editorlmEvidence','open-(?:pdf|media|slide)'],
+  'resources/pdf-viewer/assets/pdf.js/web/viewer.mjs':['PDFViewerApplicationOptions'],
   'resources/pdf-viewer/assets/pdfReadingTags.mjs':['attachPdfTags','installReadingTags','convertToPdfPoint','pdfQuad'],
   'resources/pdf-viewer/assets/readingTags.mjs':['installReadingTags','editorlm-reading-tags/v1','elm-reading-chip','@media print','afterprint','sameText','currentText']
 };
@@ -134,6 +137,26 @@ function checkAdaptations(id, group) {
     const main = manifest.main.replace(/^\.\//,'');
     if (main !== 'out/src/extension.js') throw Error('Review the active EditorLM entry point');
     for (const [name,markers] of Object.entries(coreAdaptations)) requireText(name,...markers);
+    // Older signed cores use PDF.js 4. Keep that path intact. PDF.js 6 owns
+    // the local-link service and must share the webview API with EditorLM.
+    const assets = 'resources/pdf-viewer/assets/';
+    const pdf = assets+'pdf.js/';
+    const controller = requireText(assets+'main.mjs');
+    if (group.has(pdf+'build/pdf.renderer.mjs') || controller.includes('editorlmHost')) {
+      const viewer = requireText(pdf+'web/viewer.mjs','editorlmHost = acquireVsCodeApi()','VSCodeLinkService');
+      requireText(assets+'main.mjs','editorlmHost as vscode','workerSrc','wasmUrl','standardFontDataUrl');
+      requireText(assets+'pdfReadingTags.mjs','eventBus.on(','eventBus.off(');
+      requireText('out/src/integrations/pdfViewer.js','resourceRoot','wasm-unsafe-eval');
+      if ((viewer+controller).match(/\bacquireVsCodeApi\s*\(/g)?.length !== 1)
+        throw Error('Review PDF webview API initialization');
+      for (const part of ['build/pdf.mjs','build/pdf.worker.mjs','build/pdf.renderer.mjs','build/pdf.sandbox.mjs','web/viewer.mjs'])
+        requireText(pdf+part,'pdfjsVersion = 6.5.438');
+      for (const wasm of ['jbig2','openjpeg','qcms_bg','quickjs-eval']) {
+        const content = group.get(pdf+'web/wasm/'+wasm+'.wasm')?.data;
+        if (!content || Buffer.from(content,'base64').subarray(0,8).toString('hex') !== '0061736d01000000')
+          throw Error('Missing or invalid PDF decoder '+wasm);
+      }
+    }
     if (compare(manifest.version, '2.7.60') >= 0) {
       const commands = new Set(manifest.contributes?.commands?.map(item => item.command));
       const explorer = manifest.contributes?.views?.explorer?.find(view => view.id === 'editorlm.tags');

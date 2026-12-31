@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { PDFViewerApplicationOptions } from "./pdf.js/web/viewer.mjs";
+import { PDFViewerApplicationOptions, editorlmHost as vscode } from "./pdf.js/web/viewer.mjs";
 
 import { attachPdfTags } from "./pdfReadingTags.mjs";
 
@@ -36,7 +36,6 @@ const config = loadConfig();
 // The desktop webview caches ordinary GETs by file size and modified time.
 // A sync client can preserve both when it replaces a PDF.
 if (!config.browserPrint) config.httpHeaders = { Range: "bytes=0-" };
-const vscode = acquireVsCodeApi();
 
 document.addEventListener("click", event => {
   const href = event.target.closest?.("a[data-editorlm-evidence]")?.dataset.editorlmEvidence;
@@ -60,6 +59,19 @@ if (config.browserPrint) {
 
 PDFViewerApplicationOptions.set("defaultUrl", "");
 PDFViewerApplicationOptions.set("disablePreferences", true);
+// The webview document has a different origin from its local modules.
+// Keep optional fonts, CMaps, colour profiles and workers on the same asset root.
+for (const [key, relative] of Object.entries({
+  workerSrc: "build/pdf.worker.mjs",
+  sandboxBundleSrc: "build/pdf.sandbox.mjs",
+  cMapUrl: "web/cmaps/",
+  iccUrl: "web/iccs/",
+  standardFontDataUrl: "web/standard_fonts/",
+  wasmUrl: "web/wasm/",
+  imageResourcesPath: "web/images/",
+})) {
+  PDFViewerApplicationOptions.set(key, new URL("./pdf.js/" + relative, import.meta.url).href);
+}
 PDFViewerApplicationOptions.set(
   "defaultZoomValue",
   config.defaultZoomValue ?? "auto"
@@ -112,6 +124,8 @@ let pendingViewUpdate = (async () => {
 })().catch(console.error);
 
 window.addEventListener("message", event => {
+  // The desktop host may dispatch a synthetic message with an empty origin.
+  if (event.origin && event.origin !== window.origin) return;
   if (!["goToPage", "reload"].includes(event.data?.action)) return;
   pendingViewUpdate = pendingViewUpdate.then(() => updateView(event)).catch(console.error);
 });
