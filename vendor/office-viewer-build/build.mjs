@@ -8,7 +8,7 @@ const published = path.join(here, 'node_modules/@silurus/ooxml/dist');
 const out = path.join(here, 'extension');
 await fs.mkdir(path.join(out, 'dist'), { recursive: true });
 const packageJson = JSON.parse(await fs.readFile(path.join(source, 'package.json'), 'utf8'));
-packageJson.version = '0.92.0';
+packageJson.version = JSON.parse(await fs.readFile(path.join(here, 'package.json'), 'utf8')).version;
 packageJson.publisher = 'editorlm';
 packageJson.contributes.configuration.properties['ooxmlViewer.mcpServer.enabled'].default = 'never';
 packageJson.displayName = 'EditorLM Office Viewer';
@@ -78,4 +78,4 @@ for (const [file, text] of docs) {
   await fs.writeFile(file, text.replace(overlap, (condition, _bounds, first, domain, second) =>
     condition.slice(0, -1) + '&&!' + spacing + '(' + [domain, first, second].join(',') + '))'));
 }
-console.log('Built EditorLM Office Viewer 0.92.0 from maintained source + pinned 0.92.0 renderer.');
+console.log('Built EditorLM Office Viewer', packageJson.version, 'from maintained source + pinned 0.92.0 renderer.');

@@ -8,7 +8,9 @@ execFileSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--conf
 execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '--project', 'tsconfig.json'], { cwd: build, stdio: 'inherit' });
 execFileSync(process.execPath, ['build.mjs'], { cwd: build, stdio: 'inherit' });
 const vsce = process.env.EDITORLM_VSCE_PATH || require.resolve('@vscode/vsce/vsce');
-const output = path.join(root, 'release/office-viewer/editorlm-office-0.92.0.vsix');
+const version = JSON.parse(fs.readFileSync(path.join(build, 'package.json'), 'utf8')).version;
+if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('Review the Office viewer version');
+const output = path.join(root, 'release/office-viewer/editorlm-office-' + version + '.vsix');
 fs.mkdirSync(path.dirname(output), { recursive: true });
 // VSCE honors SOURCE_DATE_EPOCH for ZIP order and entry timestamps. Pin the
 // metadata to the renderer release so repeated builds of these bytes agree.
