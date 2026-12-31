@@ -17,7 +17,7 @@ import { CapabilityManager } from "../src/capabilities/manager.js";
 
 // Execute the real webview script against a minimal DOM. No VS Code, downloads
 // or browser installation; these assertions cover behavior, not visual layout.
-function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unknown, locale = "en", error = "", catalog: CapabilityRelease[] = []) {
+function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unknown, locale = "en", error = "", catalog: CapabilityRelease[] = [], platform: string = process.platform) {
   class Element {
     hidden = false; disabled = false; checked = false; value = ""; type = ""; textContent = "";
     onclick?: () => void;
@@ -44,13 +44,18 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
   const listeners: Record<string, (event: any) => void> = {};
   const messages: any[] = [];
   const form = {
-    querySelectorAll: (selector: string) => selector === "input,select" ? [...inputs, ...["interface", "conversation", "artifact"].map(id => elements.get(id)!)] : inputs.filter(input => input.checked),
+    querySelectorAll: (selector: string) => selector === "input[name=provider]" ? inputs : selector === "input,select" ? [...inputs, ...["interface", "conversation", "artifact"].map(id => elements.get(id)!)] : inputs.filter(input => input.checked),
     querySelector: () => inputs.find(input => input.checked),
     addEventListener: (name: string, callback: (event: any) => void) => { listeners[name] = callback; },
   };
   let receive!: (event: any) => void;
   let stored = saved;
-  const html = capabilitySetupHtml(catalog, error, locale, defaults);
+  const html = capabilitySetupHtml(catalog, error, locale, defaults, platform);
+  if (html.includes('id="startup-mode"')) {
+    elements.set("startup-mode", new Element("startup-mode"));
+    elements.set("startup-note", new Element("startup-note"));
+    elements.get("install")!.textContent = "Apply settings";
+  }
   const script = html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)![1];
   runInNewContext(script, {
     acquireVsCodeApi: () => ({ getState: () => stored, setState: (state: unknown) => { stored = state; }, postMessage: (message: unknown) => messages.push(message) }),
@@ -748,6 +753,94 @@ test("desktop project settings show installed assistants, open each one and link
   }
 });
 
+
+test("Mac launch preferences preserve a separate project draft on cancel, failure, save and reopen", () => {
+  const saved = process.env.EDITORLM_DESKTOP_SESSION_FILE;
+  try {
+    process.env.EDITORLM_DESKTOP_SESSION_FILE = "test-session.json";
+    const providers = ["provider.codex", "provider.claude-code", "provider.github-copilot"];
+    const catalog = providers.map(id => ({schemaVersion:1, keyId:"fixture", minimumClientVersion:"1.4.0", targets:[], dependencies:[],
+      components:[], assets:[], id, category:"provider", version:"1.4.0", defaultLocale:"en",
+      locales:{en:{title:id, description:"Assistant"}}} as CapabilityRelease));
+    const defaults = {maintenance:true, ids:[providers[0]], artifact:"French", revision:"r",
+      startupAgentIds:[providers[1], providers[0]]};
+    for (const locale of ["en", "he"]) {
+      const page = render(defaults, undefined, locale, "", catalog, "darwin");
+      const mode = page.elements.get("startup-mode")!, apply = page.elements.get("install")!;
+      const toggle = () => { mode.checked = !mode.checked; page.change(mode.id); };
+      const checked = () => page.inputs.map(box => box.checked);
+      assert.equal(mode.checked, false);
+      page.inputs[2].checked = true;
+      page.change("artifact");
+      const draft = JSON.stringify(page.saved());
+      toggle();
+      assert.deepEqual(checked(), [true,true,false]);
+      assert.match(apply.textContent, /next launch|לפתיחה הבאה/);
+      for (const input of page.inputs) input.checked = false;
+      page.change("artifact");
+      assert.equal(apply.disabled, true);
+      page.submit();
+      assert.equal(page.messages.length, 1); // ready only
+      assert.equal(JSON.stringify(page.saved()), draft);
+      const reopened = render(defaults, page.saved(), locale, "", catalog, "darwin");
+      assert.equal(reopened.elements.get("startup-mode")!.checked, false);
+      assert.deepEqual(reopened.inputs.map(input => input.checked), [true,false,true]);
+      toggle();
+      assert.deepEqual(checked(), [true,false,true]);
+      toggle();
+      assert.deepEqual(checked(), [true,true,false]);
+      for (const startupResult of ["consent","missing","busy","changed","saved","saved"]) {
+        page.submit();
+        const count: number = page.messages.length;
+        page.submit();
+        assert.equal(page.messages.length, count);
+        assert.equal(page.elements.get("choices")!.disabled,true);
+        assert.deepEqual(JSON.parse(JSON.stringify(page.messages.at(-1))), {
+          action:"saveStartupAgents",confirmed:true,hosts:defaults.startupAgentIds,revision:"r"
+        });
+        page.receive({startupResult,startupHostIds:[providers[1],providers[2],"external.invalid"]});
+        const status = page.elements.get("startup-note")!.textContent;
+        assert.ok(status.length);
+        assert.doesNotMatch(status,/external.invalid|GitHub Copilot|\{names\}/);
+        if (startupResult === "saved") assert.match(status,/Claude Code.*Codex/);
+        if (["missing","consent"].includes(startupResult)) {
+          assert.match(status,/Claude Code/);
+          assert.doesNotMatch(status,/Codex/);
+        }
+        assert.equal(JSON.stringify(page.saved()),draft);
+        if (startupResult === "saved") {
+          assert.deepEqual(checked(), [true,false,true]);
+          assert.equal(mode.checked,false);
+          assert.equal(apply.textContent,"Apply settings");
+          toggle();
+        } else assert.equal(mode.checked,true);
+      }
+      toggle();
+      assert.equal(page.messages.some(m => ["install","saveDraft"].includes(m.action)),false);
+      page.submit();
+      assert.equal(page.messages.at(-1).action, "install");
+      assert.deepEqual([...page.messages.at(-1).ids],[providers[0],providers[2]]);
+      assert.equal(page.messages.at(-1).artifact,"French");
+      const single = render(defaults,undefined,locale,"",catalog,"darwin");
+      single.elements.get("startup-mode")!.checked=true;
+      single.change("startup-mode");
+      single.inputs[0].checked=false;
+      single.change("artifact");
+      single.submit();
+      single.receive({startupResult:"saved"});
+      const result=single.elements.get("startup-note")!.textContent;
+      assert.match(result,locale === "he" ? /נכין את .*Claude Code/ : /will prepare .*Claude Code/);
+      assert.doesNotMatch(result,/Codex|יוכנו/);
+    }
+    for (const platform of ["win32", "linux"]) assert.doesNotMatch(
+      capabilitySetupHtml(catalog, "", "en", defaults, platform), /id="startup-mode"/);
+    assert.doesNotMatch(capabilitySetupHtml(catalog.slice(0,1), "", "en", defaults, "darwin"), /id="startup-mode"/);
+    delete process.env.EDITORLM_DESKTOP_SESSION_FILE;
+    assert.doesNotMatch(capabilitySetupHtml(catalog, "", "en", defaults, "darwin"), /id="startup-mode"/);
+  } finally {
+    if (saved === undefined) delete process.env.EDITORLM_DESKTOP_SESSION_FILE; else process.env.EDITORLM_DESKTOP_SESSION_FILE = saved;
+  }
+});
 
 test("shared project settings explain unavailable saved assistants and block Apply and Reinstall", () => {
   const saved = process.env.EDITORLM_DESKTOP_SESSION_FILE;

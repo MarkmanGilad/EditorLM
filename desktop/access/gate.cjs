@@ -10,7 +10,7 @@ const {showUpdateProgress, downloadProgress, revealDownload} = require('./update
 const {checkForUpdate, waitForUpdateStep} = require('./manual-update.cjs');
 const {updateStatus} = require('./update-status.cjs');
 const {prepareAgents, settleLaunchChecks, bundledCopilotVersion, preparationMessage, planAgents, backgroundAgents} = require('./prepare-agents.cjs');
-const {selectedAgents, wantsPackage, agentAdditions, agentAction} = require('./agent-selection.cjs');
+const {selectedAgents, wantsPackage, agentAdditions, agentAction, startupAction, startupPreferences} = require('./agent-selection.cjs');
 const {openWindowsUpdate} = require('./windows-update.cjs');
 const macUpdate = require('./macos-update.cjs');
 const {clearIncompleteGitConfig} = require('./inherited-git-config.cjs');
@@ -42,6 +42,8 @@ function preparationProgress(selected, setTask, status) {
   let codexReady = false, audioPending;
   function report(name, step, bytes, total) {
     if (groupCodex && name === 'Codex Audio') {
+      // On macOS a required dependency can be discovered only after Codex installs.
+      if (step === 'required') audioPending = true;
       if (step === 'ready' && audioPending) {
         audioPending = false;
         if (codexReady) report('Codex', 'ready');
@@ -117,6 +119,7 @@ async function unlock() {
   const setupSelection = startFromSetup && selectedAgents(process.env.EDITORLM_SETUP_AGENTS);
   delete process.env.EDITORLM_SETUP_AGENTS;
   delete process.env.EDITORLM_DESKTOP_SELECTED_AGENTS;
+  delete process.env.EDITORLM_DESKTOP_AGENT_PREFERENCES;
   delete process.env.EDITORLM_DESKTOP_COPILOT_VERSION;
   delete process.env.EDITORLM_SETUP_FIRST_AGENT;
   delete process.env.EDITORLM_DESKTOP_FIRST_AGENT;
@@ -124,7 +127,7 @@ async function unlock() {
   delete process.env.EDITORLM_DESKTOP_RESUME_AGENT;
   delete process.env.EDITORLM_DESKTOP_WAIT_CHAT;
   const agentsStop = new AbortController();
-  let background, additions;
+  let background, additions, preferences;
   // A cancelled save can veto will-quit. Only cancel the writer on real exit.
   app.once('quit', () => agentsStop.abort());
   // Inno sets this only for a confirmed in-app update. It affects window
@@ -145,10 +148,12 @@ async function unlock() {
   const platform = process.platform === 'win32' ? 'windows' : 'macos';
   const baseFile = path.join(__dirname, 'product-version.json');
   const base = fs.existsSync(baseFile) ? JSON.parse(fs.readFileSync(baseFile, 'utf8')).version : undefined;
-  // Existing installations retain their profile. Only a new Windows
-  // selection opts into on-demand downloads.
-  const selective = platform === 'windows' && Boolean(base);
-  const startup = selective ? require('./startup-timing.cjs').startupTiming(
+  // The signed Desktop builds share the account form. A profile without
+  // agentSelection predates the checkboxes, so its firstAgent is only a preference.
+  const selective = Boolean(base);
+  // The native frame readiness hook is installed on Windows only.
+  const windowsStartup = platform === 'windows' && selective;
+  const startup = windowsStartup ? require('./startup-timing.cjs').startupTiming(
     ms => updates.atomicJson(path.join(app.getPath('userData'), 'startup-timing.json'), ms), undefined, setupLaunch) : undefined;
   let chosen = selective ? (setupSelection || [choices[0]]) : undefined;
   let leaseTimer, saving = false, quitting = false, admittedUser;
@@ -157,7 +162,7 @@ async function unlock() {
   // Windows can paint a white native frame before the first "show"
   // callback. Only the editor constructor consults this main-process hook.
   // Sign-in, progress and trust windows keep their normal visibility.
-  if (selective) app.editorlmHoldStartupEditor = win => {
+  if (windowsStartup) app.editorlmHoldStartupEditor = win => {
     if (!preparingWorkspace || reviewingTrust || closing) return false;
     if (win) hidden.add(win);
     return true;
@@ -689,7 +694,7 @@ async function unlock() {
           // Only a checked copy can be offered later from Settings.
           const progress = preparationProgress(selected, setTask, status);
           const options = {appRoot:app.getAppPath(), executable:process.execPath, signal:agentsStop.signal,
-            extensions:path.join(app.getPath('home'), '.editorlm-desktop', 'extensions'), userData:privateRoot, catalog, platform,
+            extensions:path.join(app.getPath('home'), '.editorlm-desktop', 'extensions'), userData:privateRoot, catalog, platform, selected,
             report:progress.report};
           const [copilotVersion, plan] = await settleLaunchChecks([
             checkCopilot(wantCopilot),
@@ -704,9 +709,26 @@ async function unlock() {
           }
           startup?.mark('agentPlan');
           progress.planned(plan.foreground);
+          const profile = session;
+          const allowed = () => admitted && !quitting && !closing && !agentsStop.signal.aborted &&
+            workspacePresented && !preparingWorkspace && profile === session && admittedUser === session?.userId && expiry() > Date.now();
+          if (selective && platform === 'macos' && !peer) {
+            process.env.EDITORLM_DESKTOP_AGENT_PREFERENCES = '1';
+            preferences = startupPreferences(profile, allowed,
+              () => additions?.busy() || background?.status().some(item => !['ready','failed'].includes(item.phase)),
+              async ids => {
+                // Verify only local packages. Additional downloads belong to
+                // the existing approved project setup, never this preference.
+                const missing = new Set();
+                if (ids.includes('github.copilot-chat') && (!copilotVersion || await checkCopilot(false) !== copilotVersion))
+                  missing.add('github.copilot-chat');
+                const check = await planAgents({...options, report() {}}, ids[0], ids);
+                for (const id of [...check.foreground, ...check.deferred])
+                  missing.add(id === 'openai.codex-audio' ? 'openai.chatgpt' : id);
+                return ids.filter(id => missing.has(id));
+              }, persist);
+          }
           if (selected && !peer) {
-            const allowed = () => admitted && !quitting && !closing && !agentsStop.signal.aborted &&
-              workspacePresented && !preparingWorkspace && admittedUser === session?.userId && expiry() > Date.now();
             additions = agentAdditions(allowed, (ids, signal, report) => {
               for (const id of ids) prepareHome(id);
               return prepareAgents({...options, ids, report, signal:AbortSignal.any([signal,agentsStop.signal])});
@@ -739,7 +761,7 @@ async function unlock() {
             else await fs.promises.rm(path.join(privateRoot, 'agent-preparation-failure.json'), {force:true}).catch(()=>{});
           }
           startup?.mark('agents');
-          if (selective && !peer && !process.argv.some(evidenceUrl) && !waitingEvidence.length)
+          if (windowsStartup && !peer && !process.argv.some(evidenceUrl) && !waitingEvidence.length)
             process.env.EDITORLM_DESKTOP_WAIT_CHAT = '1';
           process.env.EDITORLM_DESKTOP_FIRST_AGENT = plan.first;
           process.env.EDITORLM_DESKTOP_BACKGROUND_AGENTS = plan.deferred.join(',');
@@ -757,7 +779,9 @@ async function unlock() {
         if (!expiry() || expiry() <= Date.now()) { status('נדרש אימות מנוי מחודש לפני הכניסה לעורך.', 'unavailable'); return; }
       }
       await startBroker(path.dirname(file), async action => {
-        if (agentAction(action)) return additions?.request(action);
+        const startupRequest = startupAction(action);
+        if (startupRequest) return preferences?.request(startupRequest);
+        if (agentAction(action)) return preferences?.busy() ? undefined : additions?.request(action);
         if (action === '/agent-status' || action === '/agent-retry') {
           if (!admitted || closing || !expiry() || expiry() <= Date.now()) return undefined;
           if (action === '/agent-retry' && workspacePresented) void background?.start();

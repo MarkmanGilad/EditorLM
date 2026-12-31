@@ -7,7 +7,7 @@ import * as registry from "../src/core/agentHosts.js";
 import { enableChatForSelectedCopilot } from "../src/ui/copilotDefault.js";
 
 for (const platform of ["win32", "darwin", "linux"]) test(`native ${platform} provider rechecks selection, consent, trust, platform and definition integrity`, async () => {
-  let selected = true, consent = true, enabled = true, disabled = false;
+  let selected = true, consent = true, enabled = true, disabled = false, chosen = false;
   let provider: any, installs = 0;
   const project = resolve("synthetic-project");
   const workspace: any = { isTrusted: true, workspaceFolders: [{ uri: { scheme: "file", fsPath: project } }],
@@ -22,7 +22,7 @@ for (const platform of ["win32", "darwin", "linux"]) test(`native ${platform} pr
   const exports: any = {};
   const processStub = { platform };
   const dependencies: Record<string, any> = {
-    vscode, "node:path": { resolve }, "../core/agentHosts.js": registry,
+    vscode, "node:path": { resolve }, "../core/agentHosts.js": { ...registry, desktopAgentSelected: () => chosen },
     "../core/usageConsent.js": { hasUsageConsent: async () => consent, missingHostConsent: async () => consent ? [] : ["github-copilot"] },
     "../capabilities/projectState.js": { readProjectCapabilitiesOptional: async () => ({ hosts: selected ? ["github-copilot"] : ["codex"], enabled: enabled ? { "provider.github-copilot": {} } : {} }) },
     "./nodeRuntime.js": { findSqliteCapableNodeRuntime: async () => "node" },
@@ -33,7 +33,11 @@ for (const platform of ["win32", "darwin", "linux"]) test(`native ${platform} pr
   runInNewContext(await readFile("out/src/integrations/copilotMcpProvider.js", "utf8"), { exports, process: processStub, require: (name: string) => { assert.ok(dependencies[name], name); return dependencies[name]; } });
   const context = { subscriptions: [], globalStorageUri: { fsPath: "storage" }, extensionPath: "extension", extension: { packageJSON: { version: "2.5.26" } } };
   exports.registerCopilotMcpProvider(context);
-  await exports.applyCopilotMcpRegistration(context, "registry", project);
+  assert.equal(await exports.applyCopilotMcpRegistration(context, "registry", project), false);
+  assert.equal(Boolean(provider), false);
+  assert.equal(installs, 0);
+  chosen = true;
+  await exports.applyCopilotMcpRegistration(context, "registry", project, true);
   assert.equal(installs, 1);
   const [definition] = await provider.provideMcpServerDefinitions();
   assert.ok(definition instanceof Definition);
@@ -44,12 +48,12 @@ for (const platform of ["win32", "darwin", "linux"]) test(`native ${platform} pr
   assert.equal(await provider.resolveMcpServerDefinition(copy), definition);
   copy.command = "untrusted-command";
   await assert.rejects(provider.resolveMcpServerDefinition(copy), /capability_provider_not_enabled/);
-  for (const change of [() => selected = false, () => consent = false, () => enabled = false, () => disabled = true,
+  for (const change of [() => selected = false, () => chosen = false, () => consent = false, () => enabled = false, () => disabled = true,
     () => workspace.isTrusted = false, () => processStub.platform = "freebsd"]) {
     change();
     assert.equal((await provider.provideMcpServerDefinitions()).length, 0);
     await assert.rejects(provider.resolveMcpServerDefinition(definition), /capability_provider_not_enabled/);
-    selected = consent = enabled = workspace.isTrusted = true; disabled = false; processStub.platform = platform;
+    selected = chosen = consent = enabled = workspace.isTrusted = true; disabled = false; processStub.platform = platform;
   }
   await exports.disableCopilotMcp(context, project);
   assert.equal((await provider.provideMcpServerDefinitions()).length, 0);

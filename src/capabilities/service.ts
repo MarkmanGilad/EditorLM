@@ -33,7 +33,7 @@ export interface CapabilityServiceOptions {
   confirm(plan: ResolvedCapabilities, setup?: CapabilitySetupSelection): Promise<boolean>;
   requiresConfirmation?(plan: ResolvedCapabilities): Promise<boolean>;
   confirmChange(action: string, ids: string[]): Promise<boolean>;
-  installHost(host: AgentHost): Promise<void>;
+  installHost(host: AgentHost, reason?: "rollback"): Promise<void>;
   /** Active local configuration/runtime check; never an assistant session observation. */
   isHostConfigured?(host: AgentHost): Promise<boolean>;
   disableHost?(host: AgentHost): Promise<void>;
@@ -80,7 +80,7 @@ export class CapabilityService {
           rollbackUninstalledCore: !receipt.before.enabled["editorlm.core"],
         });
         for (const host of new Set<AgentHost>([...current.hosts, ...(receipt.intendedHosts ?? [])])) if (receipt.beforeInitialized === false || !receipt.before.hosts.includes(host)) await this.options.disableHost?.(host);
-        for (const host of receipt.removedHosts ?? []) await this.options.installHost(host);
+        for (const host of receipt.removedHosts ?? []) await this.options.installHost(host, "rollback");
         if (receipt.beforeInitialized !== false) await this.options.syncHosts?.();
       },
       commit: async operationId => {

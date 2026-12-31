@@ -44,9 +44,48 @@ test("desktop registration honors broker state and a declared audio dependency",
   manifest = {};
   assert.equal(await inspect(id), false);
   assert.equal(await inspect(audio), true);
-  manifest.extensionDependencies = [audio];
-  assert.equal(await inspect(audio), false);
+  for (const dependency of [audio, "OpenAI.codex-audio"]) {
+    manifest.extensionDependencies = [dependency];
+    assert.equal(await inspect(audio), false);
+  }
   assert.equal(checks, 4);
+});
+
+test("the Mac preference handler rejects missing consent, stale accounts, concurrent setup and withdrawn trust", async () => {
+  const source = await readFile("out/src/integrations/capabilityIntegration.js", "utf8");
+  const handler = source.slice(source.indexOf('if (message.action === "saveStartupAgents")'),source.indexOf('if (message.action === "saveDraft")'));
+  assert.match(handler,/saveDesktopStartupAgents/);
+  const results: string[] = [];
+  const writes: string[] = [];
+  let consent = false, subject = "owner";
+  const context = {
+    settingsRevision:"r", startupChoice:{subject:"owner",current:"legacy"}, disposed:false, project:"project",
+    catalog:[{id:"provider.codex"}], busy:false, confirmation:undefined, operationId:undefined,
+    agentHosts_js_2:registry, panel:{visible:true,webview:{postMessage:({startupResult}:{startupResult:string})=>results.push(startupResult)}},
+    vscode:{workspace:{isTrusted:true,workspaceFolders:[{uri:{fsPath:"project"}}]}},
+    usageConsent_js_1:{missingHostConsent:async()=>consent ? [] : ["codex"]},
+    accountIdentity_js_1:{accessTokenSubject:()=>subject}, account:{getActiveAccessToken:async()=>undefined},
+    desktopSession_js_1:{saveDesktopStartupAgents:async (previous:string, hosts:string[])=>{
+      writes.push(previous+":"+hosts.join(","));
+      return {current:"openai.chatgpt",hosts};
+    }}
+  };
+  const run=runInNewContext(`(async message=>{${handler}})`,context);
+  const valid={action:"saveStartupAgents",revision:"r",confirmed:true,hosts:["provider.codex"]};
+  await run(valid); assert.equal(results.pop(),"consent");
+  consent=true;
+  for (const patch of [{hosts:[]},{hosts:["provider.unknown"]},{confirmed:false},{revision:"old"}]) {
+    await run({...valid,...patch}); assert.equal(results.pop(),"changed");
+  }
+  subject="other"; await run(valid); assert.equal(results.pop(),"changed"); subject="owner";
+  context.vscode.workspace.isTrusted=false; await run(valid); assert.equal(results.pop(),"changed");
+  context.vscode.workspace.isTrusted=true;
+  context.busy=true; await run(valid); assert.equal(results.pop(),"busy"); context.busy=false;
+  assert.equal(writes.length,0);
+  const one=run(valid);
+  await run(valid); await one;
+  assert.deepEqual(results,["busy","saved"]);
+  assert.deepEqual(writes,["legacy:codex"]);
 });
 
 test("desktop settings remember a newly selected provider only after success and do not redownload it", async () => {
@@ -117,6 +156,24 @@ test("installation and disable dispatch invoke only the selected native adapter"
     calls.length = 0; await assert.rejects(run("unknown")); assert.deepEqual(calls, []);
   }
 });
+test("rollback and resume cannot silently add another agent with historical consent", async () => {
+  const source = await readFile("out/src/integrations/capabilityIntegration.js", "utf8");
+  const allowed = new Set(["codex"]);
+  const ctx = {
+    agentHosts_js_1: { ...registry, desktopAgentSelected: (host: string) => allowed.has(host) },
+    usageConsent_js_1: { missingHostConsent: async () => [] },
+  };
+  const install = runInNewContext(`(${findExpression(source, "installHost")})`, ctx);
+  const requiresConfirmation = runInNewContext(`(${findExpression(source, "requiresConfirmation")})`, ctx);
+  for (const host of ["claude-code", "github-copilot"]) {
+    const plan = { releases: [{ components: [{ type: "provider", config: { host } }] }] };
+    assert.equal(await requiresConfirmation(plan), true);
+    await install(host, "rollback"); // no registration or launcher call exists in this context
+    allowed.add(host);
+    assert.equal(await requiresConfirmation(plan), false);
+  }
+});
+
 test("workflow bridge forwards the validated host unchanged to the authenticated service client", async () => {
   const source = await readFile("out/src/integrations/editorLmBridge.js", "utf8");
   const file = ts.createSourceFile("bridge.js", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);

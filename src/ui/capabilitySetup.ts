@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { setupFolderTreeCss, setupFolderTreeHtml, mountSetupFolderTree, displaySetupLocation } from "./setupFolderTree.js";
 import { capabilityLabel, compareVersions, type CapabilityRelease } from "../capabilities/contracts.js";
 
-export function capabilitySetupHtml(catalog: CapabilityRelease[], error = "", locale = "en", defaults: { ids?: string[]; conversation?: string; artifact?: string; maintenance?: boolean; revision?: string; preProject?: boolean; projectLocation?: string; documentsRoot?: string; existingLocation?: string; reviewToken?: string; selectionUnavailable?: boolean; incompleteSetup?: boolean; includedOcrAvailable?: boolean; preinstalledAgents?: boolean; saveUserDefaults?: boolean; userDefaultsRevision?: string } = {}, platform: string = process.platform): string {
+export function capabilitySetupHtml(catalog: CapabilityRelease[], error = "", locale = "en", defaults: { ids?: string[]; startupAgentIds?: string[]; conversation?: string; artifact?: string; maintenance?: boolean; revision?: string; preProject?: boolean; projectLocation?: string; documentsRoot?: string; existingLocation?: string; reviewToken?: string; selectionUnavailable?: boolean; incompleteSetup?: boolean; includedOcrAvailable?: boolean; preinstalledAgents?: boolean; saveUserDefaults?: boolean; userDefaultsRevision?: string } = {}, platform: string = process.platform): string {
   const unified = defaults.preinstalledAgents === true && !defaults.maintenance;
   // Settings of an existing desktop project. Only the presentation changes; the selection logic is the same.
   const desktop = Boolean(defaults.maintenance) && Boolean(process.env.EDITORLM_DESKTOP_SESSION_FILE);
@@ -17,6 +17,9 @@ export function capabilitySetupHtml(catalog: CapabilityRelease[], error = "", lo
   const nonce = randomBytes(16).toString("base64");
   const he = locale === "he";
   const t = (en: string, hebrew: string) => he ? hebrew : en;
+  const startupChoice = desktop && platform === "darwin" && !preinstalled && !sharedChoicesUnavailable && !error &&
+    defaults.startupAgentIds?.length && defaults.startupAgentIds.every(id => catalog.some(r => r.category === "provider" && r.id === id))
+    ? `<label class="startup-switch"><input type="checkbox" id="startup-mode" aria-describedby="startup-note">${t("Choose which assistants to prepare on this Mac", "בחירת הסוכנים שיוכנו במק הזה")}</label><p class="hint" id="startup-note" role="status" aria-live="polite"></p>` : "";
   const escape = (text: string) => text.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]!));
   const cards = (category: string) => catalog.filter(release => release.category === category).map(release => {
     const label = { ...capabilityLabel(release, locale) };
@@ -44,6 +47,9 @@ export function capabilitySetupHtml(catalog: CapabilityRelease[], error = "", lo
   #project-folder-step button{margin-bottom:12px}#agent-visibility{margin:20px 0;padding:16px;border:1px solid var(--vscode-widget-border,#555);border-radius:10px}#agent-visibility button{margin:4px 0;margin-inline-end:8px}
   #project-choice .fields{grid-template-columns:1fr 2fr}#project-name{min-width:0;width:100%;background:var(--vscode-input-background,#292929);color:var(--vscode-input-foreground,#eee)}#destination{direction:ltr;text-align:${he ? "right" : "left"};overflow-wrap:anywhere}#selected-location{overflow-wrap:anywhere}
   .agent-open{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.agent-open button{min-height:34px;padding:6px 12px;font-size:13px}
+  .startup-switch{display:flex;align-items:center;gap:8px;margin:12px 0}#startup-note:empty{display:none}
+  main:has(#startup-mode:checked) header :is(h1,.hint),
+  form:has(#startup-mode:checked) :is(#choices > :not(#assistants),#assistants > :not(h2,.startup-switch,#startup-note,.cards),#setup-note,#download-summary,#maintenance,#agent-visibility){display:none}
   ${setupFolderTreeCss}
   @media(max-width:520px){main{padding:24px 16px}.fields,#project-choice .fields{grid-template-columns:1fr;gap:12px}h1{font-size:24px}footer>button{flex:1}#confirmation,#progress{padding:16px}}
   </style></head><body><main><header><div class="eyebrow">EditorLM</div><h1>${defaults.maintenance ? (defaults.saveUserDefaults ? t("Your settings", "ההגדרות שלך") : t("Your project settings", "הגדרות הפרויקט שלך")) : t("Make EditorLM yours", "נתאים את EditorLM לצרכים שלך")}</h1><p class="hint">${defaults.maintenance ? desktop ? t("Choose languages and components for this project. Apply settings makes the changes immediately and installs the selected components and available updates. The EditorLM application itself is not updated here.", "בחר שפות ורכיבים לפרויקט הזה. ״החל הגדרות״ מבצע את השינויים מיד ומתקין את הרכיבים שנבחרו ואת העדכונים הזמינים. אפליקציית EditorLM עצמה אינה מתעדכנת כאן.") : t("Select components to use in this project; clear a selection to turn it off. Review and confirm with Apply changes. Component versions are updated when available; this does not update the EditorLM application (VSIX).", "סמן רכיבים לשימוש בפרויקט; הסר סימון כדי להפסיק להשתמש בהם. לחץ על ״החל שינויים״ לבדיקה ולאישור. גרסאות הרכיבים יעודכנו אם קיים עדכון; אפליקציית EditorLM עצמה (VSIX) אינה מתעדכנת כאן.") : preinstalled ? t("Choose your languages. You can change them later.", "בחר את השפות שלך. אפשר לשנות אותן בהמשך.") : t("Choose your languages and AI assistant. You can add more later.", "בחר שפות וסוכן AI. אפשר להוסיף עוד בהמשך.")}</p></header>
@@ -52,7 +58,7 @@ export function capabilitySetupHtml(catalog: CapabilityRelease[], error = "", lo
   ${sharedChoicesUnavailable ? `<p class="failure-banner attention" role="alert">${t("This project also uses assistants unavailable on this computer. Changes and reinstallation are disabled here to preserve its shared settings. Manage these choices in the environment where all selected assistants are available.", "הפרויקט משתמש גם בסוכנים שאינם זמינים במחשב הזה. שינוי הגדרות והתקנה מחדש מושבתים כאן כדי לשמור את ההגדרות המשותפות. יש לנהל את הבחירות בסביבה שבה כל הסוכנים שנבחרו זמינים.")}</p>` : ""}
   <form><fieldset id="choices">${unified && defaults.preProject ? `<section class="choice" id="project-choice"><h2>${t("Project folder", "תיקיית הפרויקט")}</h2><div class="fields"><label>${t("Open or create", "סוג הפרויקט")}<select id="folder-mode"><option value="new">${t("New project", "פרויקט חדש")}</option><option value="existing">${t("Existing folder", "תיקייה קיימת")}</option></select></label><label id="name-field">${t("Project name", "שם הפרויקט")}<input id="project-name" maxlength="200" required></label></div><p><strong>${t("Location", "מיקום")}</strong>: <bdi id="selected-location">${escape(displaySetupLocation(defaults.projectLocation ?? "", defaults.documentsRoot ?? ""))}</bdi></p><button class="secondary" id="choose-location" type="button">${t("Choose folder…", "בחירת תיקייה…")}</button>${setupFolderTreeHtml(he)}<p class="hint">${t("Choose a folder in Documents or create a subfolder.", "בחר תיקייה בתוך Documents או צור תת־תיקייה.")}</p><p id="destination" class="hint"></p></section>` : ""}<section class="choice"><h2>${t("Your languages", "השפות שלך")}</h2><div class="fields">${fields.map(([id, label]) => `<label>${label}<select id="${id}"><option value="English">English</option><option value="Hebrew">עברית</option>${id === "interface" ? "" : '<option value="French">Français</option>'}</select></label>`).join("")}</div>
   ${cards("ocr-language") ? `<details id="ocr-options"><summary>${t("Scans in another language?", "יש סריקות בשפה נוספת?")}</summary><small>${t("Add a language only for scans you need to read. Writing in another language does not require this.", "הוסף שפה רק עבור סריקות שצריך לקרוא. כתיבה בשפה אחרת אינה מחייבת זאת.")}</small><div class="cards">${cards("ocr-language")}</div></details>` : ""}</section>
-  ${preinstalled ? "" : `<section class="choice" id="assistants"><h2>${desktop ? t("Assistants", "הסוכנים") : t("Choose your AI assistant", "בחר את סוכן ה־AI שלך")}</h2><p class="hint">${selective ? t("Select assistants to use in this project. Saving downloads any missing extensions. Other projects keep their settings.", "סמנו את הסוכנים לפרויקט הזה. השמירה תוריד תוספים שחסרים במחשב. הבחירות בפרויקטים אחרים יישמרו.") : desktop ? t("The assistants below are installed with EditorLM. EditorLM tools are set up for the selected assistants. Sign in to your provider account in the assistant’s own panel; EditorLM does not check that account.", "הסוכנים שלהלן מותקנים יחד עם EditorLM. כלי EditorLM מוגדרים לסוכנים המסומנים. אפשר להתחבר לכל סוכן בחלון השיחה שלו. החשבון אצל ספק הסוכן נפרד מחשבון EditorLM.") : t("Select the agents you want to connect. You can also continue without an agent.", "בחר את הסוכנים שברצונך לחבר. אפשר להמשיך גם ללא סוכן.")}</p><div class="cards">${cards("provider")}</div>${desktop ? desktopOpenAgents : ""}<p id="selection-hint" class="hint">${t("You can connect an agent later in Settings.", "אפשר לחבר סוכן בהמשך דרך ההגדרות.")}</p></section>`}${desktopSections}
+  ${preinstalled ? "" : `<section class="choice" id="assistants"><h2>${desktop ? t("Assistants", "הסוכנים") : t("Choose your AI assistant", "בחר את סוכן ה־AI שלך")}</h2>${startupChoice}<p class="hint">${selective ? t("Select assistants to use in this project. Saving downloads any missing extensions. Other projects keep their settings.", "סמנו את הסוכנים לפרויקט הזה. השמירה תוריד תוספים שחסרים במחשב. הבחירות בפרויקטים אחרים יישמרו.") : desktop ? t("The assistants below are installed with EditorLM. EditorLM tools are set up for the selected assistants. Sign in to your provider account in the assistant’s own panel; EditorLM does not check that account.", "הסוכנים שלהלן מותקנים יחד עם EditorLM. כלי EditorLM מוגדרים לסוכנים המסומנים. אפשר להתחבר לכל סוכן בחלון השיחה שלו. החשבון אצל ספק הסוכן נפרד מחשבון EditorLM.") : t("Select the agents you want to connect. You can also continue without an agent.", "בחר את הסוכנים שברצונך לחבר. אפשר להמשיך גם ללא סוכן.")}</p><div class="cards">${cards("provider")}</div>${desktop ? desktopOpenAgents : ""}<p id="selection-hint" class="hint">${t("You can connect an agent later in Settings.", "אפשר לחבר סוכן בהמשך דרך ההגדרות.")}</p></section>`}${desktopSections}
   ${cards("expertise") ? `<section class="choice"><h2>${t("Specialist add-ons", "תוספות מקצועיות")}<span class="optional">${t("Optional", "לא חובה")}</span></h2><p class="hint">${t("Only choose what you need for your work.", "בחר רק את מה שנחוץ לעבודה שלך.")}</p><div class="cards">${cards("expertise")}</div></section>` : ""}</fieldset>
   <p id="setup-note" class="hint privacy">${unified ? t("This button approves creation of sources and work, downloads the selected EditorLM packages, and configures their tools for Codex, Claude Code and GitHub Copilot. Sign in through an assistant’s extension whenever you want to use it. You can continue without signing in to any assistant; no model is chosen for you.", "הכפתור מאשר יצירת sources ו־work, הורדת חבילות EditorLM שנבחרו והגדרת כליהן עבור Codex, Claude Code ו־GitHub Copilot. התחבר דרך תוסף הסוכן כשתרצה להשתמש בו. אפשר להמשיך בלי להתחבר לאף סוכן; לא ייבחר עבורך מודל.") : defaults.preProject ? t("Next: choose a project folder. Nothing is downloaded until you confirm.", "השלב הבא: בחירת תיקייה לפרויקט. שום דבר לא יורד לפני אישורך.") : desktop ? t("Your documents stay in the project folder on this computer. You’ll review your choices before they are applied.", "המסמכים שלך נשמרים בתיקיית הפרויקט במחשב הזה. תוכל לבדוק את הבחירות לפני שיוחלו.") : t("Your documents stay in this workspace’s file storage. You’ll review your choices before installing.", "המסמכים שלך נשמרים באחסון הקבצים של סביבת העבודה. תוכל לבדוק את הבחירות לפני ההתקנה.")}</p><p id="download-summary" class="hint"></p><p id="initial-error" class="error" role="alert" dir="ltr" lang="en">${escape(error)}</p>
   <section id="project-folder-step" hidden aria-labelledby="project-folder-title"><h2 id="project-folder-title" tabindex="-1">${t("A folder for your project", "תיקייה לפרויקט שלך")}</h2>
@@ -81,16 +87,61 @@ const form=document.querySelector('form'),el=id=>document.getElementById(id);con
 for(const input of form.querySelectorAll('input,select')){if(input.type==='checkbox')input.checked=(previous.ids||[]).includes(input.value);else if(previous[input.id])input.value=previous[input.id];}
 if(el('folder-mode')){el('folder-mode').value=previous.folderMode||'new';el('project-name').value=previous.projectName||'';}
 el('interface').value=${JSON.stringify(he ? "Hebrew" : "English")};
+// The Mac's next-launch choice is a separate transaction. Only the project
+// draft is stored in webview state, including when the window is closed.
+const startup=${startupChoice ? "el('startup-mode')" : "null"},install=el('install'),projectLabel=install.textContent;
+const startupLabels=${JSON.stringify(Object.fromEntries(visibleHosts.map(host => [agentHosts[host].providerId, agentHosts[host].label])))};
+const startupText=${JSON.stringify({
+    save:t("Save for next launch","שמירה לפתיחה הבאה"),
+    hint:t("Only the selected assistants will be prepared for all projects on this Mac. Nothing will be removed. Uncheck to return to your project draft.","רק הסוכנים המסומנים יוכנו בכל הפרויקטים במק הזה. דבר לא יוסר. הסירו את הסימון כדי לחזור לשינויים בפרויקט."),
+    empty:t("Select at least one assistant, or uncheck to cancel.","בחרו לפחות סוכן אחד או הסירו את הסימון לביטול."),
+    saved:t("EditorLM will prepare {names} on this Mac next time. Apply project changes separately.","בפתיחה הבאה במק הזה נכין את {names}. שינויים בפרויקט יש להחיל בנפרד."),
+    changed:t("Nothing saved. Reopen Settings and try again.","השינוי לא נשמר. פתחו שוב את ההגדרות ונסו שנית."),
+    busy:t("Wait for setup to finish, then try again.","המתינו לסיום ההכנה ונסו שוב."),
+    missing:t("Install {names} first. Uncheck the box at the top of this section and add the missing assistants in project settings.","צריך להתקין תחילה את {names}. בטלו את הסימון בראש הסעיף והוסיפו את החסר בהגדרות הפרויקט."),
+    consent:t("Approve {names} in project settings first. Uncheck the box at the top of this section to return.","צריך לאשר תחילה את {names} בהגדרות הפרויקט. כדי לחזור אליהן בטלו את הסימון בראש הסעיף.")
+  })};
+let startupIds=defaults.startupAgentIds,projectIds=[],startupSaving;
+if(startup) startup.checked=false;
+const selectedProviders=()=>[...form.querySelectorAll('input[name=provider]:checked')].map(input=>input.value);
+function updateStartup(){
+  const empty=!selectedProviders().length;
+  install.disabled=empty||running||startupSaving;
+  el('startup-note').textContent=empty?startupText.empty:startupText.hint;
+}
+function changeMode(){
+  if(startup.checked) projectIds=selectedProviders();
+  const ids=startup.checked?startupIds:projectIds;
+  for(const box of form.querySelectorAll('input[name=provider]')) box.checked=ids.includes(box.value);
+  install.textContent=startup.checked?startupText.save:projectLabel;
+  el('startup-note').textContent='';
+  update();
+}
 function selection(){return {revision:defaults.revision,ids:[...new Set([...fixedProviders,...[...form.querySelectorAll('input[type=checkbox]:checked')].map(input=>input.value)])],hosts:fixedProviders.length?fixedProviders:[...form.querySelectorAll('input[name=provider]:checked')].map(input=>input.value),interface:el('interface').value,conversation:el('conversation').value,artifact:el('artifact').value,...(el('folder-mode')?{folderMode:el('folder-mode').value,projectName:el('project-name').value}:{}),approved:unified};}
-function update(){api.setState({...selection(),revision:defaults.revision});const selected=!!form.querySelector('input[name=provider]:checked');el('install').disabled=running||sharedChoicesUnavailable||!partialAcknowledged||${Boolean(error) && !defaults.selectionUnavailable};if(el('selection-hint'))el('selection-hint').hidden=selected;updateAgentVisibility();updateSummary();}
+function update(){if(startup?.checked){updateStartup();return;}api.setState({...selection(),revision:defaults.revision});const selected=!!form.querySelector('input[name=provider]:checked');el('install').disabled=running||sharedChoicesUnavailable||!partialAcknowledged||${Boolean(error) && !defaults.selectionUnavailable};if(el('selection-hint'))el('selection-hint').hidden=selected;updateAgentVisibility();updateSummary();}
 function updateSummary(){if(!unified)return;const chosen=new Set(['editorlm.core',...selection().ids]);let changed=true;while(changed){changed=false;for(const r of releaseCatalog)if(chosen.has(r.id))for(const d of r.dependencies)if(!chosen.has(d.id)){chosen.add(d.id);changed=true;}}const bytes=releaseCatalog.filter(r=>chosen.has(r.id)).reduce((n,r)=>n+r.assets.reduce((sum,a)=>sum+a.size,0),0);el('download-summary').textContent=${JSON.stringify(t("Selected package downloads: ", "הורדת חבילות שנבחרו: "))}+(bytes/1000000).toFixed(1)+' MB';if(el('folder-mode')){const fresh=el('folder-mode').value==='new';el('selected-location').textContent=displayLocation(locations[el('folder-mode').value])||${JSON.stringify(t('Choose an existing folder', 'בחר תיקייה קיימת'))};el('name-field').hidden=!fresh;el('project-name').required=fresh;el('install').textContent=fresh?${JSON.stringify(t("Create and open project", "צור ופתח פרויקט"))}:${JSON.stringify(t("Set up and open folder", "הגדר ופתח תיקייה"))};el('destination').textContent=el('selected-location').textContent+(fresh?' / '+el('project-name').value:'');}}
 function updateAgentVisibility(){if(${JSON.stringify(selective)}||fixedProviders.length){el('agent-visibility').hidden=true;return;}const selected=selection().hosts;let unselected=false;for(const host of ${JSON.stringify(visibleHosts)}){const button=el('manage-'+host);button.hidden=selected.includes('provider.'+host);unselected=unselected||!button.hidden;}el('agent-visibility').hidden=!partialAcknowledged||!!defaults.preProject||!unselected||running||!['','cancelled','completed'].includes(currentState);}
 function choicesVisible(visible){el('choices').hidden=!visible;el('setup-note').hidden=!visible;if(el('maintenance'))el('maintenance').hidden=!visible;}
 if(el('desktop-diagnostics'))el('desktop-diagnostics').onclick=()=>api.postMessage({action:'desktopDiagnostics'});
 for(const button of document.querySelectorAll('[data-focus-host]'))button.onclick=()=>api.postMessage({action:'focusAgent',host:button.dataset.focusHost});
 if(el('office-settings-button'))el('office-settings-button').onclick=()=>api.postMessage({action:'officeSettings'});
-form.addEventListener('change',event=>{update();if(!sharedChoicesUnavailable&&(defaults.preProject||defaults.saveUserDefaults))api.postMessage({action:'saveDraft',...selection(),userDefaultsRevision:defaults.userDefaultsRevision,locale:el('interface').value==='Hebrew'?'he':'en'});else if(event.target.id==='interface')api.postMessage({action:'locale',locale:el('interface').value==='Hebrew'?'he':'en'});});update();
-form.addEventListener('submit',event=>{event.preventDefault();if(running||el('install').disabled)return;if(unified&&defaults.preProject){running=true;update();api.postMessage({action:'chooseProject',...selection()});return;}if(defaults.preProject){if(!el('project-folder-step').hidden){el('open-project').onclick();return;}choicesVisible(false);el('project-folder-step').hidden=false;el('install').hidden=true;el('project-folder-title').focus();return;}running=true;update();api.postMessage({action:'install',...selection()});});
+form.addEventListener('change',event=>{
+  if(startup && event.target===startup){changeMode();return;}
+  if(startup?.checked){updateStartup();return;}
+  update();if(!sharedChoicesUnavailable&&(defaults.preProject||defaults.saveUserDefaults))api.postMessage({action:'saveDraft',...selection(),userDefaultsRevision:defaults.userDefaultsRevision,locale:el('interface').value==='Hebrew'?'he':'en'});else if(event.target.id==='interface')api.postMessage({action:'locale',locale:el('interface').value==='Hebrew'?'he':'en'});});update();
+form.addEventListener('submit',event=>{event.preventDefault();if(running||startupSaving||el('install').disabled)return;
+  if(startup?.checked){
+    const selected=selectedProviders();
+    if(!selected.length)return;
+    // Preserve the first assistant when the same set is saved again.
+    const hosts=[...new Set([...startupIds.filter(id=>selected.includes(id)),...selected])];
+    startupSaving=hosts;
+    el('choices').disabled=true;
+    install.disabled=true;
+    api.postMessage({action:'saveStartupAgents',confirmed:true,hosts,revision:defaults.revision});
+    return;
+  }
+  if(unified&&defaults.preProject){running=true;update();api.postMessage({action:'chooseProject',...selection()});return;}if(defaults.preProject){if(!el('project-folder-step').hidden){el('open-project').onclick();return;}choicesVisible(false);el('project-folder-step').hidden=false;el('install').hidden=true;el('project-folder-title').focus();return;}running=true;update();api.postMessage({action:'install',...selection()});});
 if(el('choose-location'))el('choose-location').onclick=()=>{if(running)return;api.postMessage({action:'chooseLocation',folderMode:el('folder-mode').value});};
 if(el('project-name'))el('project-name').oninput=update;
 el('open-project').onclick=()=>{if(running)return;running=true;update();el('open-project').disabled=true;el('folder-back').disabled=true;el('folder-error').textContent='';api.postMessage({action:'chooseProject',...selection()});};
@@ -105,6 +156,22 @@ for(const button of document.querySelectorAll('[data-action]')){button.disabled=
 for(const id of ['confirm','cancel'])el(id).onclick=()=>{api.postMessage({action:'confirmSetup',confirmationId,accepted:id==='confirm'});el('confirm').disabled=true;el('cancel').disabled=true;};
 const states=${JSON.stringify(he ? {awaiting_confirmation:"בודק את הבחירות שלך…",downloading:"מוריד את מה שבחרת…",verifying:"בודק שההורדה תקינה…",applying:preinstalled ? "מחיל הגדרות ומכין את כלי הסוכנים…" : "מכין את הפרויקט שלך…",checking_setup:preinstalled ? "בודק את הכלים והחיבור לסוכנים…" : "בודק את הכלים והגדרות ה־MCP במחשב…",awaiting_host_reload:"בדיקת ההגדרה לא הושלמה. הפרטים מופיעים למטה.",completed:preinstalled ? "ההגדרה הושלמה. הכלים והחיבור לסוכנים נבדקו." : "ההתקנה הושלמה. הכלים והגדרות ה־MCP נבדקו.",cancelled:"לא בוצעה התקנה. אפשר לשנות את הבחירות.",failed:"EditorLM setup could not finish. See the error and named-agent details below."} : {awaiting_confirmation:"Checking your choices…",downloading:"Downloading your selections…",verifying:"Checking the download…",applying:preinstalled ? "Applying settings and preparing assistant tools…" : "Preparing your project…",checking_setup:"Checking local tools and MCP settings…",awaiting_host_reload:"Setup verification did not finish. See the details below.",completed:preinstalled ? "Setup complete. Local tools and MCP settings verified." : "Installation complete. Local tools and MCP settings verified.",cancelled:"Nothing was installed. You can change your choices.",failed:"EditorLM setup could not finish. See the error and named-agent details below."})};
 window.addEventListener('message',event=>{const data=event.data;
+if(startup && data.startupResult && startupSaving){
+  const savedHosts=startupSaving;
+  startupSaving=undefined;
+  el('choices').disabled=false;
+  if(data.startupResult==='saved'){
+    startupIds=savedHosts;
+    startup.checked=false;
+    changeMode();
+  }else updateStartup();
+  const ids=data.startupResult==='saved'?savedHosts:data.startupHostIds;
+  const names=Array.isArray(ids)?ids.filter(id=>savedHosts.includes(id)&&Object.hasOwn(startupLabels,id))
+    .map(id=>'\\u2068'+startupLabels[id]+'\\u2069').join(', '):'';
+  const text=Object.hasOwn(startupText,data.startupResult)?startupText[data.startupResult]:startupText.changed;
+  el('startup-note').textContent=text.includes('{names}')&&!names?startupText.changed:text.replace('{names}',names);
+  return;
+}
 if(typeof data.location==='string'){locations[data.folderMode==='existing'?'existing':'new']=data.location;update();return;}
 if(data.folderError){running=false;update();el('open-project').disabled=false;el('folder-back').disabled=false;el(unified?'initial-error':'folder-error').textContent=data.folderError;return;}
 if(data.resumeChoices){running=false;el('choices').disabled=false;el('project-folder-step').hidden=true;el('install').hidden=false;el('open-project').disabled=false;el('folder-back').disabled=false;choicesVisible(true);update();return;}

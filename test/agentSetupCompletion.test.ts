@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { initializeEditorLmChatSetting, reconcileChatSettingOwner, type ChatSettingOwner } from "../src/ui/copilotDefault.js";
+import { desktopAgentSelected } from "../src/core/agentHosts.js";
 import { createSetupResume, type SetupResumeResult } from "../src/integrations/setupResume.js";
 import { createOncePerOperation, followSetupInBackground, type FollowedState } from "../src/integrations/setupFollower.js";
 import { agentPanelCommands, openAgentPanels, hideUnselectedCopilotChat, syncCopilotChatVisibility } from "../src/integrations/agentPanels.js";
@@ -336,6 +337,7 @@ test("cloud completion opens all three preinstalled panels through the existing 
   const show = runInNewContext(source.slice(start, end) + ";showInstalledAgents", {
     vscode: { workspace: { workspaceFolders: [{ uri: { fsPath: "/srv/editorlm/user/Documents/test" } }] },
       commands: { getCommands: async () => [], executeCommand: async (command: string) => calls.push(command) } },
+    agentHosts_js_1: { desktopAgentSelected },
     projectState_js_1: { readProjectCapabilities: async () => ({ hosts }) },
     agentPanels_js_1: { openAgentPanels, syncCopilotChatVisibility, chatVisibilitySelectionKey: "visibility" },
   });

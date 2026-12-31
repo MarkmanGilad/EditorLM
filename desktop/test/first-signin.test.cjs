@@ -41,6 +41,14 @@ test('startup shows selected Codex ready only after the requested foreground aud
   retry.report('Codex Audio', 'ready');
   assert.deepEqual(retry.tasks.at(-1), ['Codex', 'done', 'מותקן']);
 
+  const manifest = fixture();
+  manifest.planned([codex]);
+  manifest.report('Codex Audio', 'required');
+  manifest.report('Codex', 'ready');
+  assert.deepEqual(manifest.tasks, [['Codex', 'run', 'רכיב הקול']]);
+  manifest.report('Codex Audio', 'ready');
+  assert.deepEqual(manifest.tasks.at(-1), ['Codex', 'done', 'מותקן']);
+
   const concurrent = fixture();
   concurrent.planned([codex, audio]);
   concurrent.report('Codex', 'downloading', 43, 100);
@@ -289,13 +297,17 @@ test('closing the last Windows editor dismisses its visible progress or hidden s
 
 // Run the actual account controller with no network, disk, browser or real identity.
 async function screen({hint='1', updated, focused=false, platform='win32', args=[], saved=false, offline=false,
-                       invalid=false, failBrowser=false, encrypted=true, browser, onStart}={}) {
+                       invalid=false, failBrowser=false, encrypted=true, browser, onStart, packaged=false}={}) {
   const app = Object.assign(new EventEmitter(), {
     getPath:()=>'/fixture', requestSingleInstanceLock:()=>true, setAsDefaultProtocolClient() {},
   });
   const ipcMain = new EventEmitter(), frame = {}, events=[], opened=[], requests=[], messages=[];
   const proc = {platform, argv:args, env:{EDITORLM_SETUP_SIGN_IN:hint, EDITORLM_SETUP_UPDATED:updated}};
-  const safeStorage = {isEncryptionAvailable:()=>encrypted, decryptString:()=>JSON.stringify({tokenEnd:Date.now()+120000})};
+  const choices=[], selections=[];
+  const safeStorage = {isEncryptionAvailable:()=>encrypted, encryptString:value=>{
+    const {firstAgent,agentSelection}=JSON.parse(value);
+    selections.push({firstAgent,agentSelection});return 'fixture';
+  }, decryptString:()=>JSON.stringify({tokenEnd:Date.now()+120000})};
   const shell = {openExternal: async url => {
     opened.push(url);
     if (failBrowser && opened.length === 1) throw new Error('No handler');
@@ -303,7 +315,7 @@ async function screen({hint='1', updated, focused=false, platform='win32', args=
   }};
   class BrowserWindow extends EventEmitter {
     webContents = Object.assign(new EventEmitter(), {mainFrame:frame, setWindowOpenHandler(){},
-      send:(_name,text,phase)=>{ events.push(phase); messages.push(text); }});
+      send:(_name,text,phase,_tasks,choose)=>{ events.push(phase); messages.push(text); choices.push(choose); }});
     show() { events.push('visible'); }
     focus() { events.push('focus'); }
     isFocused() { return focused; }
@@ -321,13 +333,21 @@ async function screen({hint='1', updated, focused=false, platform='win32', args=
     './agent-selection.cjs':require('../access/agent-selection.cjs'),
     './diagnostics.cjs':{diagnosticAction:()=>()=>{}},
     './inherited-git-config.cjs':{clearIncompleteGitConfig(){}},
-    'node:fs':{existsSync:name=>saved && name.endsWith('desktop-account.bin'),
-      readFileSync:()=>{if (!saved) throw new Error('No account');return 'fixture';}},
+    './macos-update.cjs':{installing:()=>false,takeFailure:()=>false},
+    './startup-timing.cjs':{startupTiming:()=>({mark(){}})},
+    'node:fs':{existsSync:name=>(packaged && name.endsWith('product-version.json')) || (saved && name.endsWith('desktop-account.bin')),
+      mkdirSync(){}, writeFileSync(){}, renameSync(){},
+      readFileSync:name=>{
+        if(packaged && name.endsWith('product-version.json'))return '{"version":"1.0.0"}';
+        if(!saved)throw Error('No account');
+        return 'fixture';
+      }},
   };
   const fakeFetch = async (url,options) => {
     const body=JSON.parse(options.body);
     requests.push({url,body});
     if(offline && requests.length===1)throw Error('offline');
+    if(packaged && url.endsWith('/redeem'))return {ok:true,json:async()=>({userId:'fixture',accessToken:'local',refreshToken:'local',expiresIn:1200})};
     if(!url.endsWith('/start'))return {ok:false,status:503};
     await onStart?.(requests.length);
     return {ok:true,json:async()=>({url:origin+'/auth/connect?state='+(invalid?'unknown':body.state)})};
@@ -349,7 +369,7 @@ async function screen({hint='1', updated, focused=false, platform='win32', args=
   if(rejection)throw rejection;
   assert.equal(proc.env.EDITORLM_SETUP_SIGN_IN,undefined);
   assert.equal(proc.env.EDITORLM_SETUP_UPDATED,undefined);
-  return {events, messages, opened, requests, expire:()=>{now+=900001;},
+  return {events, messages, opened, requests, choices, selections, expire:()=>{now+=900001;},
     advance(ms) {
       now+=ms;
       for (const timer of [...timers]) if (timer.deadline<=now && timers.delete(timer)) timer.callback();
@@ -357,6 +377,23 @@ async function screen({hint='1', updated, focused=false, platform='win32', args=
     action:(name, senderFrame=frame)=>ipcMain.emit('editorlm:account-action',{senderFrame},name),
     callback:state=>app.emit('second-instance',{},['editorlm://account/sign-in?state='+state+'&code='+'b'.repeat(43)])};
 }
+
+test('the packaged Mac and Windows account form saves the exact nonempty choices on sign-in', async ()=>{
+  const codex='openai.chatgpt', claude='anthropic.claude-code', copilot='github.copilot-chat';
+  for(const platform of ['darwin','win32'])
+    for(const ids of [[codex],[claude],[copilot],[codex,claude],[codex,copilot],[claude,copilot],[codex,claude,copilot]]) {
+    const view=await screen({platform,hint:'0',packaged:true});
+    assert.equal(view.choices.at(-1),true);
+    if(ids[0]!==codex || ids.length>1)view.action('agents:'+ids.join(','));
+    for(const invalid of ['first:'+claude,'agents:','agents:openai.codex-audio','agents:'+codex+','+codex])view.action(invalid);
+    view.action('agents:'+claude,{});
+    view.action('login'); await tick();
+    view.action('agents:'+claude);
+    view.callback(view.requests[0].body.state); await tick();
+    assert.deepEqual(view.selections,[{firstAgent:ids[0],agentSelection:ids.join(',')}]);
+  }
+  assert.equal((await screen({platform:'darwin',hint:'0'})).choices.at(-1),false);
+});
 
 test('the post-update window requests attention once and never authorizes sign-in', async () => {
   for (const [params, expected] of [

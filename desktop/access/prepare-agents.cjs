@@ -131,7 +131,7 @@ async function readExtensions(extensions) {
 
 // Check just the launch files on repeat starts. A pending Codex ticket still
 // requires the separate full digest and isolated version probe.
-async function registered(extensions, records, id, version, platform) {
+async function registered(extensions, records, id, version, platform, codexDependencies) {
   const row = records.find(item => item?.identifier?.id === id && (!version || item.version === version));
   if (!row || typeof row.relativeLocation !== 'string' || !row.relativeLocation || /[\\/:]|[. ]$/.test(row.relativeLocation)) return false;
   const folder = path.join(extensions,row.relativeLocation);
@@ -153,6 +153,12 @@ async function registered(extensions, records, id, version, platform) {
       }
       const readable = await settleLaunchChecks(required.map(relative => readableLaunchFile(folder,relative)));
       if (!readable.every(Boolean)) return false;
+      if (id === 'openai.chatgpt' && codexDependencies) {
+        const dependencies = manifest.extensionDependencies ?? [];
+        if (!Array.isArray(dependencies) || dependencies.some(value => typeof value !== 'string'))
+          throw Error('agent_manifest_invalid');
+        codexDependencies(dependencies.some(value => value.toLowerCase() === audio.id));
+      }
       return row.relativeLocation;
     } catch (error) {
       if (error.code === 'ENOENT') return false;
@@ -358,8 +364,16 @@ async function readCatalog(catalog, platform) {
   return [...rows, {...audio, [platform]:audio.sha256}];
 }
 
-async function prepareAgents({appRoot, executable, extensions, userData, catalog, platform, report, signal, ids=primaryIds}) {
+async function prepareAgents(options) {
+  const {appRoot, executable, extensions, userData, catalog, platform, report, signal, selected} = options;
+  let {ids = primaryIds} = options;
   const rows = await readCatalog(catalog, platform);
+  // Settings can request the pair used by Windows. On a selected Mac
+  // profile the verified Codex manifest decides whether audio is required.
+  let needsAudio = false;
+  const inspectCodex = platform === 'macos' && selected && ids.includes('openai.chatgpt')
+    ? required => { needsAudio = required; } : undefined;
+  if (inspectCodex) ids = ids.filter(id => id !== audio.id);
   if (Array.isArray(ids) && !ids.length) return;
   const target = platform === 'windows' ? 'win32-x64' : 'darwin-arm64';
   // The CLI shares a single extensions.json. Never use two writers.
@@ -368,7 +382,11 @@ async function prepareAgents({appRoot, executable, extensions, userData, catalog
   const results = await Promise.allSettled(ids.map(async id => {
     const agent = rows.find(row => row.id === id);
     if (!agent) throw Error('agent_catalog');
-    const complete = records => registered(extensions, records, id, id === audio.id ? undefined : agent.version, platform);
+    const complete = records => registered(extensions, records, id, id === audio.id ? undefined : agent.version, platform, inspectCodex);
+    const ready = () => {
+      if (id === 'openai.chatgpt' && needsAudio) report('Codex Audio', 'required');
+      report(providers[id], 'ready');
+    };
     let stage = 'registration', started = Date.now();
     try {
       const installed = await complete(initial);
@@ -379,7 +397,7 @@ async function prepareAgents({appRoot, executable, extensions, userData, catalog
           await recoverExtractions(folder,extensions);
           await fs.unlink(path.join(folder,id+'.vsix')).catch(()=>{});
         }
-        report(providers[id], 'ready');
+        ready();
         return;
       }
       stage = 'download'; started = Date.now();
@@ -413,7 +431,7 @@ async function prepareAgents({appRoot, executable, extensions, userData, catalog
         if (checksEngine(agent, platform)) await checkEngine({agent,location,executable,extensions,report,signal});
         await fs.unlink(receipt).catch(()=>{});
         await fs.unlink(file).catch(()=>{});
-        report(providers[id], 'ready');
+        ready();
       });
       installing = install.catch(() => {});
       await install;
@@ -439,6 +457,8 @@ async function prepareAgents({appRoot, executable, extensions, userData, catalog
     }
     throw failed.reason;
   }
+  // Wait for every writer of extensions.json to close before adding a dependency.
+  if (needsAudio) await prepareAgents({...options, ids:[audio.id]});
   if (ids === primaryIds) await fs.rm(evidence, {force:true}).catch(()=>{});
 }
 
@@ -454,12 +474,18 @@ async function planAgents(options, selection, selected) {
   const first = selected?.[0] ?? ([...primaryIds, bundledId].includes(selection) ? selection : existing[0]);
   if (!first) return undefined;
   const foreground = [], deferred = [];
-  const ids = [...primaryIds, audio.id].filter(id => wantsPackage(selected, id));
+  let needsAudio = false;
+  const inspectCodex = platform === 'macos' && selected ? required => { needsAudio = required; } : undefined;
+  const ids = (inspectCodex ? primaryIds : [...primaryIds, audio.id]).filter(id => wantsPackage(selected, id));
   const ready = await settleLaunchChecks(ids.map(async id => {
     const agent = rows.find(row => row.id === id);
-    return await registered(extensions, records, id, id === audio.id ? undefined : agent.version, platform) &&
+    return await registered(extensions, records, id, id === audio.id ? undefined : agent.version, platform, inspectCodex) &&
       !await pendingEngine(agent, platform, options.userData);
   }));
+  if (needsAudio) {
+    ids.push(audio.id);
+    ready.push(await registered(extensions, records, audio.id, undefined, platform));
+  }
   for (const [index, id] of ids.entries()) {
     if (ready[index]) options.report(providers[id], 'ready');
     else if (selected || id === first || existing.includes(id)) foreground.push(id);

@@ -14,7 +14,7 @@ const basePlan = { totalBytes: 0, releases: [
 ] };
 
 async function run(options: { saved?: Record<string, unknown>; approved?: boolean; files?: string[]; missingConsent?: boolean;
-  plan?: typeof basePlan; priorOperation?: boolean; incompleteShell?: boolean; accountState?: string; disconnected?: boolean } = {}) {
+  plan?: typeof basePlan; priorOperation?: boolean; selectedHosts?: string[]; incompleteShell?: boolean; accountState?: string; disconnected?: boolean } = {}) {
   const source = await readFile(resolve("out/src/integrations/capabilityIntegration.js"), "utf8");
   const start = source.indexOf("async function autoInitializeDesktopProject("), end = source.indexOf("async function openFolderWithSavedSetup(", start);
   assert.ok(start >= 0 && end > start);
@@ -40,7 +40,7 @@ async function run(options: { saved?: Record<string, unknown>; approved?: boolea
       hasExistingEditorLmProject: async () => false, hasDesktopProjectShell: async () => !options.incompleteShell },
     desktopSession_js_1: { noteDesktopIssue: (code:string) => actions.push(code) },
     accountIdentity_js_1: { accessTokenSubject: () => "owner" },
-    agentHosts_js_1: { desktopStarterHosts: () => ["codex", "claude-code"] },
+    agentHosts_js_1: { desktopStarterHosts: () => ["codex", "claude-code"], desktopAgentSelected: (host: string) => !options.selectedHosts || options.selectedHosts.includes(host) },
     agentHosts_js_2: { agentHosts: providerIds },
     usageConsent_js_1: { hasUsageConsent: async () => true, missingHostConsent: async () => options.missingConsent ? ["codex"] : [] },
     languages_js_1: { projectLanguage, setupOcrLanguages },
@@ -64,6 +64,14 @@ async function run(options: { saved?: Record<string, unknown>; approved?: boolea
     } }, project, "registry", () => { preparationCount++; });
   return { result, requested, selection, actions, accepted, values, preparationCount };
 }
+
+test("a saved multi-agent setup cannot silently expand a narrower desktop selection", async () => {
+  const saved = { accountSubject: "owner", hosts: ["codex", "claude-code"], ids: basePlan.releases.map(item => item.id) };
+  const result = await run({ saved, approved: true, selectedHosts: ["codex"] });
+  assert.equal(result.result, "needs_settings");
+  assert.equal(result.preparationCount, 0);
+  assert.deepEqual(saved.hosts, ["codex", "claude-code"]);
+});
 
 test("only an eligible empty desktop folder takes over the trust tab for automatic preparation", async () => {
   assert.equal((await run({})).preparationCount, 1);

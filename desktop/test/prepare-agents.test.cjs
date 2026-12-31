@@ -14,12 +14,13 @@ test('extraction progress counts completed files separately from archive entries
   assert.deepEqual(seen, [[1,0],[11544,62],[18471,99]]);
 });
 
-test('Windows explicit choices download only checked tools, never queue unchecked ones, and reuse each installation', async t=>{
+for (const platform of ['windows','macos']) test(platform+' explicit choices install only checked tools, never queue unchecked ones, and reuse each installation', async t=>{
   for (const choice of ['001','100','010','110','101','011','111']) {
-    const {opts,requests,audio,ids,installs}=await stagedFixture(t);
+    const {opts,requests,audio,ids,installs}=await stagedFixture(t,platform);
     const wanted=[...ids,'github.copilot-chat'].filter((_,i)=>choice[i]==='1');
+    opts.selected=wanted;
     const expected=ids.filter(id=>wanted.includes(id));
-    if (wanted.includes(ids[0])) expected.push(audio);
+    if (platform==='windows' && wanted.includes(ids[0])) expected.push(audio);
     const plan=await planAgents(opts,'openai.chatgpt',wanted);
     assert.deepEqual(plan,{first:wanted[0],foreground:expected,deferred:[]});
     await prepareAgents({...opts,ids:plan.foreground});
@@ -106,18 +107,18 @@ test('Codex extraction rejects ambiguous paths and repeated Windows file names',
 
 // Inert launch files for the test CLI. No provider code is ever run.
 const fixtureWriter = `
-  function registerFiles(dir,id) {
-    const [publisher,name]=id.split('.'),folder=p.join(dir,id);
-    const files=id==='openai.chatgpt'?['out/extension.js','bin/windows-x86_64/codex.exe']:
-      id==='anthropic.claude-code'?['start.js','extension.js','resources/native-binary/claude.exe']:['out/extension.js'];
+  function registerFiles(dir,id,platform='windows',extensionDependencies) {
+    const [publisher,name]=id.split('.'),folder=p.join(dir,id),mac=platform==='macos';
+    const files=id==='openai.chatgpt'?['out/extension.js',mac?'bin/macos-aarch64/codex':'bin/windows-x86_64/codex.exe']:
+      id==='anthropic.claude-code'?['start.js','extension.js',mac?'resources/native-binary/claude':'resources/native-binary/claude.exe']:['out/extension.js'];
     for(const file of files) {
       fs.mkdirSync(p.dirname(p.join(folder,file)),{recursive:true});
       fs.writeFileSync(p.join(folder,file),'test fixture');
     }
-    fs.writeFileSync(p.join(folder,'package.json'),JSON.stringify({publisher,name,version:'1.2.3',main:'./'+files[0]}));
+    fs.writeFileSync(p.join(folder,'package.json'),JSON.stringify({publisher,name,version:'1.2.3',main:'./'+files[0],extensionDependencies,extensionPack:id === 'openai.chatgpt' ? ['openai.codex-audio'] : []}));
   }`;
 
-async function stagedFixture(t) {
+async function stagedFixture(t,platform='windows',dependencies) {
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-install-test-'));
   t.after(()=>fs.rm(root,{recursive:true,force:true}));
   const bytes=Buffer.from('VSIX test content'), hash=createHash('sha256').update(bytes).digest('hex');
@@ -127,15 +128,15 @@ async function stagedFixture(t) {
   t.after(()=>{ audio.sha256=savedHash; });
   const events=[], requests=[];
   const opts={appRoot:root,executable:process.execPath,extensions:path.join(root,'extensions'),userData:path.join(root,'profile'),
-    catalog:path.join(root,'agents.json'),platform:'windows',report:(...args)=>events.push(args)};
+    catalog:path.join(root,'agents.json'),platform,report:(...args)=>events.push(args)};
   await fs.mkdir(path.join(root,'out')); await fs.mkdir(opts.extensions);
-  await fs.writeFile(opts.catalog,JSON.stringify(ids.map(id=>({id,version:'1.2.3',windows:hash}))));
+  await fs.writeFile(opts.catalog,JSON.stringify(ids.map(id=>({id,version:'1.2.3',[platform]:hash}))));
   const fail=path.join(root,'interrupt');
   await fs.writeFile(path.join(root,'out','cli.js'), `
     const fs=require('node:fs'),p=require('node:path'),a=process.argv,root=p.dirname(__dirname);
     if(!a.includes('--do-not-include-pack-dependencies')||process.env.EDITORLM_INSTALL_PROGRESS!=='1')process.exit(4);
     const dir=a[a.indexOf('--extensions-dir')+1],file=a[a.indexOf('--install-extension')+1],id=p.basename(file,'.vsix');
-    if(process.env.EDITORLM_VERIFIED_CODEX!==(id==='openai.chatgpt'?'1':'0'))process.exit(6);
+    if(process.env.EDITORLM_VERIFIED_CODEX!==(id==='openai.chatgpt'&&'${platform}'==='windows'?'1':'0'))process.exit(6);
     if(fs.readFileSync(file,'utf8')!=='VSIX test content')process.exit(5);
     fs.appendFileSync(p.join(root,'installs'),id+'\\n');
     console.log('EDITORLM_EXTRACT 11544 11546 18473');
@@ -148,7 +149,7 @@ async function stagedFixture(t) {
     }
     const registry=p.join(dir,'extensions.json'), rows=fs.existsSync(registry)?JSON.parse(fs.readFileSync(registry)):[];
     ${fixtureWriter}
-    registerFiles(dir,id);
+    registerFiles(dir,id,'${platform}',id==='openai.chatgpt'?${JSON.stringify(dependencies)}:undefined);
     rows.push({identifier:{id},relativeLocation:id,version:'1.2.3'});
     fs.writeFileSync(registry,JSON.stringify(rows));
     console.log('EDITORLM_EXTRACT 18471 18473 18473');`);
@@ -495,6 +496,48 @@ test('a directory, a substituted junction or an escaping main path cannot attest
   await assert.rejects(prepareAgents({...opts,ids:[codex]}),/agent_registration/);
   assert.equal(requests.length,1);
   assert.equal(await fs.readFile(path.join(other,'windows-x86_64/codex.exe'),'utf8'),'test fixture');
+});
+
+test('a selected Mac installs and repairs only the audio dependency declared by the registered Codex manifest', async t=>{
+  const {opts,ids,audio,requests,installs,events}=await stagedFixture(t,'macos',['OpenAI.codex-audio']);
+  const [codex,claude]=ids;
+  opts.selected=[codex];
+  const plan=()=>planAgents(opts,claude,opts.selected);
+  assert.deepEqual(await plan(),{first:codex,foreground:[codex],deferred:[]});
+  await prepareAgents({...opts,ids:[codex]});
+  assert.deepEqual(await installs(),[codex,audio]);
+  assert.deepEqual(events.filter(([,step])=>step==='required'),[['Codex Audio','required']]);
+  assert.deepEqual((await plan()).foreground,[]);
+  await fs.unlink(path.join(opts.extensions,audio,'out','extension.js'));
+  assert.deepEqual((await plan()).foreground,[audio]);
+  await prepareAgents({...opts,ids:[audio]});
+  assert.deepEqual(await installs(),[codex,audio,audio]);
+  assert.equal(requests.length,3);
+});
+
+test('Mac Settings adds Codex once without optional audio and ignores previous nonselected installations',async t=>{
+  const {opts,ids,audio,requests,installs}=await stagedFixture(t,'macos');
+  const [codex,claude]=ids;
+  const legacy=await planAgents(opts,claude,undefined);
+  assert.deepEqual(legacy,{first:claude,foreground:[claude],deferred:[codex,audio]});
+  await prepareAgents({...opts,ids:[claude]});
+  opts.selected=[claude];
+  const remembered=[];
+  const {agentAdditions}=require('../access/agent-selection.cjs');
+  const jobs=agentAdditions(()=>true,(ids,signal,report)=>prepareAgents({...opts,ids,signal,report}),
+    id=>remembered.push(id),()=>assert.fail('unexpected failure'),()=>assert.fail('unexpected Copilot check'));
+  assert.equal(jobs.request('/agent-add/codex').stage,'waiting');
+  for(let i=0;i<500 && !remembered.length;i++)await new Promise(resolve=>setTimeout(resolve,10));
+  assert.deepEqual(remembered,[codex]);
+  assert.deepEqual(await installs(),[claude,codex]);
+  assert.equal(requests.length,2);
+  // Simulate an optional package left by a previous installation.
+  await prepareAgents({...opts,ids:[audio]});
+  // Neither a missing launch file nor a broken optional manifest can block open.
+  await fs.unlink(path.join(opts.extensions,claude,'start.js'));
+  await fs.writeFile(path.join(opts.extensions,audio,'package.json'),'invalid');
+  assert.deepEqual(await planAgents(opts,claude,[codex]),{first:codex,foreground:[],deferred:[]});
+  assert.equal(requests.length,3);
 });
 
 test('the macOS catalog checks the Apple Silicon binaries instead of accepting Windows launch files',async t=>{

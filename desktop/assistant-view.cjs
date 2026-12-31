@@ -10,8 +10,10 @@ module.exports = function assistantViews(timeout = 60000) {
   }
   // When a folder becomes trusted the workbench submits onStartupFinished
   // again for newly registered extensions, bypassing the extension host hook.
-  function selected(id, selection = globalThis.vscode?.process?.env?.EDITORLM_DESKTOP_SELECTED_AGENTS) {
+  function selected(id, selection = globalThis.vscode?.process?.env?.EDITORLM_DESKTOP_SELECTED_AGENTS,
+                    platform = globalThis.vscode?.process?.platform) {
     if (!selection) return true;
+    if (id === 'openai.codex-audio' && platform === 'darwin') return false;
     if (id === 'openai.codex-audio') id = 'openai.chatgpt';
     if (id !== 'openai.chatgpt' && id !== 'anthropic.claude-code' && id !== 'github.copilot-chat') return true;
     return selection.split(',').includes(id);

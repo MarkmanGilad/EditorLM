@@ -88,7 +88,7 @@ test('a fresh desktop selects just the chosen providers, validates choices and r
   }
 });
 
-async function settingsProgress(respond) {
+async function settingsProgress(respond, platform='win32') {
   const filename=require.resolve('../../out/src/gateway/desktopSession.js');
   const local=createRequire(filename), file=path.join(os.tmpdir(),'session-17.json');
   const env={EDITORLM_DESKTOP_SESSION_FILE:file,EDITORLM_DESKTOP_SELECTED_AGENTS:'anthropic.claude-code'};
@@ -97,7 +97,7 @@ async function settingsProgress(respond) {
     assert.equal(name,file);
     return JSON.stringify({port:12345,secret:'0'.repeat(64)});
   }};
-  runInNewContext(await fs.readFile(filename,'utf8'),{exports:api,process:{env,platform:'win32'},
+  runInNewContext(await fs.readFile(filename,'utf8'),{exports:api,process:{env,platform},
     require:id=>id==='node:fs/promises'?reader:local(id),AbortSignal,setTimeout:cb=>setImmediate(cb),
     fetch:async(link,init)=>{
       assert.equal(init.method,'POST');
@@ -107,8 +107,40 @@ async function settingsProgress(respond) {
       return {ok:true,status:200,json:async()=>respond(action)};
     }});
   const run=host=>api.addDesktopAgent(host,(step,percent)=>updates.push([step,percent]));
-  return {env,calls,updates,run};
+  return {env,calls,updates,run,api};
 }
+
+test('only a compatible Mac launcher can store a separate next-launch preference',async()=>{
+  for (const platform of ['win32','darwin']) {
+    const {api,calls,env}=await settingsProgress(action=>action==='/agent-startup'
+      ? {current:'anthropic.claude-code'} : {current:'openai.chatgpt'},platform);
+    assert.equal(await api.desktopStartupAgents(),undefined);
+    env.EDITORLM_DESKTOP_AGENT_PREFERENCES='1';
+    if(platform==='win32'){
+      assert.equal(await api.desktopStartupAgents(),undefined);
+      assert.equal(calls.length,0);
+      continue;
+    }
+    const previous=await api.desktopStartupAgents();
+    assert.deepEqual([...previous.hosts],['claude-code']);
+    for(const ids of [[],['unknown'],['codex','codex']])
+      await assert.rejects(api.saveDesktopStartupAgents(previous.current,ids),/unavailable/);
+    const saved=await api.saveDesktopStartupAgents(previous.current,['codex']);
+    assert.deepEqual([...saved.hosts],['codex']);
+    assert.equal(env.EDITORLM_DESKTOP_SELECTED_AGENTS,'anthropic.claude-code');
+    assert.deepEqual(calls,['/agent-startup','/agent-startup/anthropic.claude-code/openai.chatgpt']);
+  }
+});
+
+test('only missing assistants from the requested list reach the Mac settings form',async()=>{
+  for(const missing of [['github.copilot-chat'],['openai.codex-audio'],['anthropic.claude-code'],['bad'],['openai.chatgpt','openai.chatgpt'],[]]){
+    const {api,env}=await settingsProgress(()=>({error:'missing',missing}),'darwin');
+    env.EDITORLM_DESKTOP_AGENT_PREFERENCES='1';
+    const result=await api.saveDesktopStartupAgents('legacy',['codex','github-copilot']);
+    if (missing[0]==='github.copilot-chat') assert.deepEqual([...result.missing],['github-copilot']);
+    else assert.equal(result,'changed');
+  }
+});
 
 test('settings polls one approved Codex job and never attributes a parallel audio percentage to Codex',async()=>{
   const {agentAdditions}=require('../access/agent-selection.cjs');

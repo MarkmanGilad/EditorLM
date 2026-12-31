@@ -1,4 +1,4 @@
-import { agentHosts, codexAgentHost, isAgentHost, type AgentHost } from "../core/agentHosts.js";
+import { agentHosts, agentHostIds, codexAgentHost, desktopStarterHosts, isAgentHost, isAgentHostList, type AgentHost } from "../core/agentHosts.js";
 import { readFile } from "node:fs/promises";
 import * as path from "node:path";
 
@@ -83,6 +83,35 @@ function agentInstallPercent(step: "extracting" | "downloading", received?: numb
   if (step === "extracting") return total <= 100 ? total : undefined;
   if (!total || total > 2**30 || received === undefined || !Number.isSafeInteger(received) || received < 0 || received > total) return;
   return Math.floor(100 * received / total);
+}
+
+function startupHosts(value: unknown): AgentHost[] | undefined {
+  if (typeof value !== "string") return;
+  if (value === "legacy") return [...desktopStarterHosts()];
+  const hosts = value.split(",").map(id => agentHostIds.find(host => agentHosts[host].extensionId.toLowerCase() === id));
+  if (isAgentHostList(hosts, { allowEmpty:false, duplicates:"reject", maxLength:agentHostIds.length })) return hosts;
+}
+
+export async function desktopStartupAgents() {
+  if (process.platform !== "darwin" || process.env.EDITORLM_DESKTOP_AGENT_PREFERENCES !== "1") return;
+  const data = await (await desktopRequest("agent-startup", 3000))?.json() as {current?: unknown} | undefined;
+  const hosts = startupHosts(data?.current);
+  if (hosts && typeof data?.current === "string") return { current:data.current, hosts };
+}
+
+export async function saveDesktopStartupAgents(expected: string, hosts: AgentHost[]) {
+  if (process.platform !== "darwin" || process.env.EDITORLM_DESKTOP_AGENT_PREFERENCES !== "1" ||
+      !startupHosts(expected) || !isAgentHostList(hosts, {allowEmpty:false, duplicates:"reject", maxLength:agentHostIds.length}))
+    throw Error("desktop_agent_selection_unavailable");
+  const current = hosts.map(host => agentHosts[host].extensionId.toLowerCase()).join(",");
+  const data = await (await desktopRequest("agent-startup/" + expected + "/" + current, 10000))?.json() as
+    {current?: unknown; error?: unknown; missing?: unknown} | undefined;
+  if (data?.current === current) return { current, hosts };
+  if (data?.error === "missing" && Array.isArray(data.missing) && data.missing.length > 0) {
+    const missing = data.missing.map(id => hosts.find(host => agentHosts[host].extensionId.toLowerCase() === id));
+    if (isAgentHostList(missing, {allowEmpty:false, duplicates:"reject", maxLength:hosts.length})) return { missing };
+  }
+  return data?.error === "busy" ? "busy" : "changed";
 }
 
 // The launcher owns verification and the single writer for extensions.json.

@@ -36,7 +36,7 @@ import { prepareMigrationShell } from "./project/projectMigrationPackages.js";
 import { CapabilityGatewayClient } from "./gateway/capabilityGatewayClient.js";
 import { readBuildTrust } from "./capabilities/trust.js";
 import { registerCopilotMcpProvider, applyCopilotMcpRegistration } from "./integrations/copilotMcpProvider.js";
-import { agentHostIds, agentHosts, desktopStarterHosts, guideAgentHost} from "./core/agentHosts.js";
+import { agentHostIds, agentHosts, copilotAgentHost, desktopAgentSelected, desktopStarterHosts, guideAgentHost } from "./core/agentHosts.js";
 import { resumeAutomaticSourceWork } from "./sources/automaticSourceExtraction.js";
 import { SourceEmbeddingMaintenance } from "./embedding/sourceEmbeddingMaintenance.js";
 import { SourcePublicationMonitor } from "./sources/sourcePublicationMonitor.js";
@@ -172,8 +172,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const mcpRegistrationPromise = bridgePromise.then(async (bridge) => {
     const root = getWorkspaceRoot();
     if (!root || !await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md"))) return;
-    const projectCapabilities = await readProjectCapabilitiesOptional(root.fsPath);
-    if (!projectCapabilities) return;
+    const savedProject = await readProjectCapabilitiesOptional(root.fsPath);
+    if (!savedProject) return;
+    // Restrict automatic panels and registration without rewriting project membership.
+    const projectCapabilities = { hosts: savedProject.hosts.filter(desktopAgentSelected) };
     if (!cloudDocumentsRoot(process.platform, true, homedir()) && await isEditorLmOwnedProfile(context.globalStorageUri.fsPath,
       vscode.workspace.getConfiguration("workbench.settings").get("applyToAllProfiles", []),
       vscode.workspace.getConfiguration().inspect<string>(installationProfileSetting)?.globalValue)) {
@@ -192,7 +194,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (projectCapabilities.hosts.includes("claude-code") && vscode.extensions.getExtension(agentHosts["claude-code"].extensionId)) {
       await applyClaudeMcpRegistration(context, bridge.registryPath, root.fsPath);
     }
-    await applyCopilotMcpRegistration(context, bridge.registryPath, root.fsPath);
+    if (projectCapabilities.hosts.includes(copilotAgentHost))
+      await applyCopilotMcpRegistration(context, bridge.registryPath, root.fsPath);
     try { await pruneUnreferencedMcpRuntimes(context); }
     catch (error) {
       // Runtime pruning is maintenance only. Another window may legitimately hold
@@ -264,7 +267,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // A fresh desktop window only selects the project and then closes. Updating
   // settings there can open a native save dialog during the folder handoff.
   void suppressMicrosoftWelcome();
-  if (context.globalStorageUri.scheme === "file") {
+  if (desktopAgentSelected(copilotAgentHost) && context.globalStorageUri.scheme === "file") {
     const chat = vscode.workspace.getConfiguration("chat");
     void initializeEditorLmChatSetting(context.globalStorageUri.fsPath, {
       profileId: vscode.workspace.getConfiguration().inspect<string>(installationProfileSetting)?.globalValue,
