@@ -59,9 +59,9 @@ function agentAdditions(allowed, install, remember, failed, checkCopilot) {
         ensureAllowed();
         remember(id);
         entry.stage = 'ready';
-      }).catch(() => {
+      }).catch(error => {
         entry.stage = 'failed';
-        if (!controller.signal.aborted) failed();
+        if (!controller.signal.aborted) failed(error?.preparation?.reason);
       });
     }
     if (job) return {stage:job.stage, ...(job.stage === 'installing' && job.progress)};

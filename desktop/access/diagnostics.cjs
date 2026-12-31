@@ -29,7 +29,15 @@ const updateLabels = Object.freeze({
   update_windows_timeout:'לא התקבלה תשובה מ־Windows לפתיחת המתקין',
   update_windows_stopped:'פתיחת המתקין נעצרה ב־Windows',
 });
-const labels = {...issues, ...updateLabels, account_unavailable:'שירות החשבון לא זמין', sign_in_required:'נדרשת כניסה',
+// Keep the local diagnosis precise while preserving the server's fixed schema.
+const localAgentLabels = Object.freeze({
+  agent_engine_timeout:'בדיקת הפעלת Codex לא הסתיימה בזמן',
+  agent_registration:'רישום הסוכן או אימות הקבצים נכשלו',
+});
+function agentFailureCode(reason) {
+  return typeof reason === 'string' && Object.hasOwn(localAgentLabels, reason) ? reason : 'agent_install_failed';
+}
+const labels = {...issues, ...updateLabels, ...localAgentLabels, account_unavailable:'שירות החשבון לא זמין', sign_in_required:'נדרשת כניסה',
   subscription_required:'נדרש מנוי', update_failed:'עדכון נכשל', agent_install_failed:'הכנת סוכן נכשלה'};
 
 function summary(report) {
@@ -72,6 +80,9 @@ async function collect({base, componentVersion, appRoot, extensionsRoot, accessS
 // that rejection, with a subset of the same approved fields. An ambiguous
 // delivery (network, timeout or server error) must never duplicate a report.
 async function sendReport(report, send) {
+  const events = report.events.map(event => Object.hasOwn(localAgentLabels, event.code)
+    ? {code:'agent_install_failed', time:event.time} : event);
+  report = {...report, events};
   try { return await send(report); }
   catch (error) {
     if (error?.status !== 400 || !report.events.some(e => Object.hasOwn(updateLabels,e.code))) throw error;
@@ -114,4 +125,4 @@ function diagnosticAction({collectReport,dialog,send}) {
     } finally { busy = false; }
   };
 }
-module.exports = {collect,diagnosticAction,issueCode,summary,sendReport};
+module.exports = {collect,diagnosticAction,issueCode,summary,sendReport,agentFailureCode};
