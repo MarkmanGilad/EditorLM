@@ -20,7 +20,7 @@ declare function acquireVsCodeApi(): {
 };
 
 import { XlsxViewer } from '@silurus/ooxml-xlsx';
-import { DocxDocument, DocxScrollViewer } from '@silurus/ooxml-docx';
+import { DocxDocument, DocxScrollViewer, googleFonts } from '@silurus/ooxml-docx';
 import { createDocumentLinkHandler } from './documentLinks';
 import { preserveExternalAnchors } from './docxAnchors';
 import { loadParserAsset } from './parserAsset';
@@ -170,7 +170,8 @@ window.addEventListener('message', async (event: MessageEvent) => {
 
   let buffer: ArrayBuffer;
   try {
-    const res = await fetch(msg.url);
+    // A full range bypasses stale webview bytes after same-size, same-mtime saves.
+    const res = await fetch(msg.url, { headers: { Range: 'bytes=0-' } });
     if (!res.ok) throw new Error(`Fetch failed: ${res.status} ${res.statusText}`);
     buffer = await res.arrayBuffer();
   } catch (err) {
@@ -201,7 +202,7 @@ async function initXlsx(buffer: ArrayBuffer, useGoogleFonts: boolean): Promise<v
     wasmUrl: await loadParserAsset('xlsx'),
     math,
     ...fullRenderers,
-    useGoogleFonts,
+    ...(useGoogleFonts ? { fonts: [googleFonts()] } : {}),
     showZoomSlider: false,
     enableElementSelection: true,
     findHighlightColors,
@@ -244,7 +245,7 @@ async function initDocx(buffer: ArrayBuffer, useGoogleFonts: boolean): Promise<v
     wasmUrl: await loadParserAsset('docx'),
     math,
     ...fullRenderers,
-    useGoogleFonts,
+    ...(useGoogleFonts ? { fonts: [googleFonts()] } : {}),
     progressiveLayout: true,
     mode: 'main',
   });
@@ -300,7 +301,7 @@ async function initPptx(buffer: ArrayBuffer, useGoogleFonts: boolean): Promise<v
     wasmUrl: await loadParserAsset('pptx'),
     math,
     ...fullRenderers,
-    useGoogleFonts,
+    ...(useGoogleFonts ? { fonts: [googleFonts()] } : {}),
     progressiveLayout: true,
     enableTextSelection: true,
     enableElementSelection: true,

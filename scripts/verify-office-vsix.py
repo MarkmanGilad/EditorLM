@@ -8,7 +8,7 @@ with ZipFile(sys.argv[1]) as archive:
     names = archive.namelist()
     manifest = json.loads(archive.read('extension/package.json'))
     assert (manifest['publisher'], manifest['name']) == ('editorlm', 'office-open-xml-viewer')
-    assert manifest["version"] in ("0.86.5", "0.86.6")
+    assert manifest["version"] in ("0.86.5", "0.86.6", "0.92.0")
     for name in ('LICENSE.txt', 'JSZIP_LICENSE.md', 'THIRD_PARTY_NOTICES.md', 'dist/extension.js', 'dist/webview.js'):
         assert len(archive.read('extension/' + name)) > 0, name
     for file_type in ('docx', 'xlsx', 'pptx'):
@@ -19,13 +19,24 @@ with ZipFile(sys.argv[1]) as archive:
     assert 'readAsDataURL' in webview
     assert not any('/node_modules/' in name or name.endswith(('.ts', '.map')) for name in names)
     script = archive.read('extension/dist/extension.js').decode()
-    if manifest['version'] == '0.86.6':
+    if manifest['version'] in ('0.86.6', '0.92.0'):
         for token in ('editorlm-reading-tags/v1', 'wordReadingApi', 'trackWord'):
             assert token in script, token
         for token in ('editorlm-reading-tags/v1', 'elm-reading-chip', 'collectPageRuns', 'elm-word-selected', 'afterprint'):
             assert token in webview, token
+    if manifest['version'] == '0.92.0':
+        import re
+        assert manifest['contributes']['configuration']['properties']['ooxmlViewer.mcpServer.enabled']['default'] == 'never'
+        refresh = 'extension/dist/editorlm-preview-refresh.cjs'
+        assert b'closedOfficePackage' in archive.read(refresh) and 'editorlm-preview-refresh.cjs' in script
+        assert script.count('.watchLocalFile') == 1 and 'bytes=0-' in webview
+        workers = [archive.read('extension/dist/' + name)
+                   for name in set(re.findall(r'assets/render-worker-[\w-]+\.js', webview))]
+        word, = [worker for worker in workers if b'word/document.xml' in worker and b'flowBounds' in worker]
+        assert webview.count('function sharesParagraphSpacing') == word.count(b'function sharesParagraphSpacing') == 1
+        assert 'KeyF' in webview and 'scrollToSlide' in webview
     if len(sys.argv) > 2:
-        assert manifest['version'] == '0.86.6'
+        assert manifest['version'] in ('0.86.6', '0.92.0')
         built_dist = Path(sys.argv[2])
         # Newly built sources include navigation; the old pinned archive gets
         # the same implementation from the desktop adapter during staging.

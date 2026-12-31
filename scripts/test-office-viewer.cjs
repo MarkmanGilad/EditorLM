@@ -20,11 +20,13 @@ const rel = 'http://schemas.openxmlformats.org/package/2006/relationships';
   const packagedAssets = packagePath
     ? await JSZip.loadAsync(fs.readFileSync(packagePath)) : null;
   if (packagedAssets) assert(packagedAssets.file('extension/dist/webview.js'), 'Missing packaged webview');
+  const slide = 'editorlm://editorlm.editorlm/open-slide?path=' +
+    encodeURIComponent('sources/מצגת 4.2 #1.pptx') + '&slide=26&end=27';
   const zip = new JSZip();
   zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
   zip.file('_rels/.rels', `<Relationships xmlns="${rel}"><Relationship Id="main" Type="${r}/officeDocument" Target="word/document.xml"/></Relationships>`);
-  zip.file('word/_rels/document.xml.rels', `<Relationships xmlns="${rel}"><Relationship Id="rule" Type="${r}/hyperlink" TargetMode="External" Target="file:///C:/fixture/rules.html"/><Relationship Id="pdf" Type="${r}/hyperlink" TargetMode="External" Target="vscode://editorlm.editorlm/open-pdf?path=sources%2Ffixture.pdf&amp;page=3"/></Relationships>`);
-  zip.file('word/document.xml', `<w:document xmlns:w="${w}" xmlns:r="${r}"><w:body><w:p><w:r><w:t>EditorLM link verification</w:t></w:r></w:p><w:p><w:hyperlink r:id="rule" w:anchor="Seif9"><w:r><w:rPr><w:color w:val="0000FF"/><w:u w:val="single"/></w:rPr><w:t>Regulation section 9</w:t></w:r></w:hyperlink></w:p><w:p><w:hyperlink r:id="pdf"><w:r><w:rPr><w:color w:val="0000FF"/><w:u w:val="single"/></w:rPr><w:t>Evidence page 3</w:t></w:r></w:hyperlink></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>`);
+  zip.file('word/_rels/document.xml.rels', `<Relationships xmlns="${rel}"><Relationship Id="rule" Type="${r}/hyperlink" TargetMode="External" Target="file:///C:/fixture/rules.html"/><Relationship Id="pdf" Type="${r}/hyperlink" TargetMode="External" Target="vscode://editorlm.editorlm/open-pdf?path=sources%2Ffixture.pdf&amp;page=3"/><Relationship Id="slide" Type="${r}/hyperlink" TargetMode="External" Target="${slide.replaceAll('&', '&amp;')}"/></Relationships>`);
+  zip.file('word/document.xml', `<w:document xmlns:w="${w}" xmlns:r="${r}"><w:body><w:p><w:r><w:t>EditorLM link verification</w:t></w:r></w:p><w:p><w:hyperlink r:id="rule" w:anchor="Seif9"><w:r><w:rPr><w:color w:val="0000FF"/><w:u w:val="single"/></w:rPr><w:t>Regulation section 9</w:t></w:r></w:hyperlink></w:p><w:p><w:hyperlink r:id="pdf"><w:r><w:rPr><w:color w:val="0000FF"/><w:u w:val="single"/></w:rPr><w:t>Evidence page 3</w:t></w:r></w:hyperlink></w:p><w:p><w:hyperlink r:id="slide"><w:r><w:rPr><w:color w:val="0000FF"/><w:u w:val="single"/></w:rPr><w:t>שקפים 26–27</w:t></w:r></w:hyperlink></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>`);
   const bytes = await zip.generateAsync({ type: 'nodebuffer' });
   const html = `<!doctype html><html><meta charset="utf-8"><style>body{margin:0;background:#ddd}#viewer-container{height:850px;overflow:auto}#find-popup{display:none}</style><body>
     <button id="zoom-out">-</button><span id="zoom-label"></span><button id="zoom-in">+</button>
@@ -33,9 +35,10 @@ const rel = 'http://schemas.openxmlformats.org/package/2006/relationships';
     <script>window.__OOXML_FILE_TYPE__='docx';window.__OOXML_SELECTION_SESSION__=1;window.messages=[];
     window.acquireVsCodeApi=()=>({getState:()=>null,setState:()=>{},postMessage:m=>{messages.push(m);if(m.type==='webview-ready')setTimeout(()=>window.postMessage({type:'ooxml-init',fileType:'docx',url:'/fixture.docx',useGoogleFonts:false,selectionSession:1},'*'),0)}});</script><script src="/dist/webview.js"></script></body></html>`;
   let documentRequests = 0;
+  const ranges = [];
   const server = http.createServer(async (req, res) => {
     if (req.url === '/') { res.setHeader('Content-Type', 'text/html; charset=utf-8'); return res.end(html); }
-    if (req.url === '/fixture.docx') { documentRequests++; return res.end(bytes); }
+    if (req.url === '/fixture.docx') { ranges.push(req.headers.range); documentRequests++; return res.end(bytes); }
     if (req.url?.startsWith('/dist/')) {
       if (packagedAssets) {
         const asset = packagedAssets.file(`extension${req.url}`);
@@ -100,9 +103,13 @@ const rel = 'http://schemas.openxmlformats.org/package/2006/relationships';
     await page.waitForSelector('span[title="file:///C:/fixture/rules.html#Seif9"]', { timeout: 30000 });
     await page.click('span[title="file:///C:/fixture/rules.html#Seif9"]');
     await page.click('span[title^="vscode://editorlm.editorlm/open-pdf"]');
-    await page.waitForFunction(() => window.messages.filter(m => m.type === 'open-document-link').length === 2, { timeout: 5000 });
+    await page.click('span[title^="editorlm://editorlm.editorlm/open-slide"]');
+    await page.waitForFunction(() => window.messages.filter(m => m.type === 'open-document-link').length === 3, { timeout: 5000 });
     const opened = await page.evaluate(() => window.messages.filter(m => m.type === 'open-document-link'));
-    assert.deepEqual(opened.map(m => m.url), ['file:///C:/fixture/rules.html#Seif9', 'vscode://editorlm.editorlm/open-pdf?path=sources%2Ffixture.pdf&page=3']);
+    assert.deepEqual(opened.map(m => m.url), ['file:///C:/fixture/rules.html#Seif9', 'vscode://editorlm.editorlm/open-pdf?path=sources%2Ffixture.pdf&page=3', slide]);
+    if (packagedAssets && JSON.parse(await packagedAssets.file('extension/package.json').async('string')).version === '0.92.0') {
+      assert.deepEqual(ranges, ['bytes=0-', 'bytes=0-']);
+    }
     assert(opened.every(m => m.fileType === 'docx' && m.selectionSession === 1));
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ screenshot: path.join(output, 'viewer.png'), messages: await page.evaluate(() => window.messages), links: await page.$$eval('a', nodes => nodes.map(n => ({ href: n.href, text: n.textContent }))) }));

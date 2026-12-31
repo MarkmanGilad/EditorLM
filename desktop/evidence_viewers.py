@@ -1,6 +1,7 @@
 """Keep the desktop viewer adaptations scoped to the pinned packaged inputs."""
 # Upgrade inventory and acceptance checks: Docs/Implementation_Plans/Desktop_Package_Upgrade_Checks_HE.md
 from pathlib import Path
+import hashlib
 import json
 import re
 
@@ -51,6 +52,14 @@ def adapt_preview_refresh(folder, name):
     data = entry.read_bytes()
     helper = b'require("./editorlm-preview-refresh.cjs")'
     if name == "office-open-xml-viewer":
+        if json.loads((folder / "package.json").read_bytes())["version"] == "0.92.0":
+            # Source builds carry the shared observer and range read directly.
+            webview = (folder / "dist/webview.js").read_bytes()
+            shared = Path(__file__).resolve().parents[1] / "resources/preview-refresh.cjs"
+            if (data.count(b".watchLocalFile") != 1 or helper not in data or b"bytes=0-" not in webview
+                    or (entry.parent / "editorlm-preview-refresh.cjs").read_text() != shared.read_text()):
+                raise ValueError("Review Office preview refresh")
+            return
         # The maintained build already wires trackPresentation. Its minifier
         # assigns different local names than the original pinned VSIX.
         refresh = re.findall(rb'function ([\w$]+)\(e\)\{e\.selectionSession\+\+,e\.selection\.update\(null\),'
@@ -179,12 +188,22 @@ def adapt_desktop_links(folder, name):
     elif name == "office-open-xml-viewer":
         file = folder / "dist/extension.js"
         data = file.read_bytes()
-        adapt_word_story_spacing(folder, rebuilt=b'"ooxmlViewer.openSlide"' in data)
+        manifest = json.loads((folder / "package.json").read_bytes())
+        if manifest["version"] == "0.92.0":
+            web = (folder / "dist/webview.js").read_bytes()
+            workers = [(folder / "dist" / path.decode()).read_bytes()
+                       for path in set(re.findall(rb'assets/render-worker-[\w-]+\.js', web))]
+            word, = [worker for worker in workers if b'word/document.xml' in worker and b'flowBounds' in worker]
+            predicate = Path(__file__).with_name("docx-story-spacing.js").read_bytes().strip().replace(b"\r\n", b"\n")
+            if b'"ooxmlViewer.openSlide"' not in data or any(
+                    item.replace(b"\r\n", b"\n").count(predicate) != 1 for item in (web, word)):
+                raise ValueError("Review Office spacing or slide navigation")
+        else:
+            adapt_word_story_spacing(folder, rebuilt=b'"ooxmlViewer.openSlide"' in data)
         if b'"ooxmlViewer.openSlide"' in data:
             # A rebuilt maintained extension already has both handlers. Never
             # inject a second copy or accept a partial upstream implementation.
-            manifest = json.loads((folder / "package.json").read_bytes())
-            if (manifest.get("version") != "0.86.6" or b'wordReadingApi' not in data
+            if (manifest.get("version") not in ("0.86.6", "0.92.0") or b'wordReadingApi' not in data
                     or b'editorlm-reading-tags/v1' not in data
                     or b'elm-reading-chip' not in (folder / "dist/webview.js").read_bytes()):
                 raise ValueError("Review built-in Office reading integration")
@@ -238,6 +257,37 @@ def adapt_office_slides(folder, data):
     return data
 
 
+def legacy_word_reader():
+    """Keep the byte identity of the desktop's 0.86.6 overlay when the maintained renderer changes."""
+    source = (OFFICE_SOURCE / "webview/wordReading.js").read_bytes()
+    eol = b"\r\n" if b"\r\n" in source else b"\n"
+    # Only the old selection loop differs. It maps a single DOM span per XML run.
+    first = source.index(b'      // The renderer can split one source run')
+    last = source.index(b'        if (runs.length) result.push', first)
+    original = b"""      const nodes = new Map();
+      for (const el of surface.querySelectorAll('[data-ooxml-selection-run="docx"]')) {
+        nodes.set(Number(el.dataset.runIndex), el);
+      }
+      for (const [key, { order, text }] of local) {
+        const runs = [];
+        for (const run of order) {
+          const node = nodes.get(run.index);
+          if (!node || node.childNodes.length !== 1 || node.firstChild.nodeType !== Node.TEXT_NODE ||
+            node.firstChild.data !== run.text || keyFor({ story: node.dataset.sourceStory,
+              storyInstance: node.dataset.sourceStoryInstance, path: JSON.parse(node.dataset.sourcePath || 'null') }) !== key) {
+            runs.length = 0;
+            break;
+          }
+          runs.push({ start: run.start, end: run.end, node: node.firstChild });
+        }
+"""
+    source = source[:first] + original.replace(b"\n", eol) + source[last:]
+    if hashlib.sha256(source.replace(b"\r\n", b"\n")).hexdigest() != (
+            "061e43bb1bb80d2ceda10afd772d057e481ccee92709e472a21ca920fe080fa3"):
+        raise ValueError("Review the immutable Office 0.86.6 input before releasing a different adapter")
+    return source
+
+
 def adapt_office_reading(folder, data):
     """Carry the versioned Word selection bridge in the staged viewer, never mutate the VSIX."""
     helper = b'require("./editorlm-word-reading.cjs")'
@@ -248,7 +298,7 @@ def adapt_office_reading(folder, data):
     browser = folder / "dist/webview.js"
     shared = Path(__file__).resolve().parents[1] / "resources/pdf-viewer/assets/readingTags.mjs"
     install = replace_one(shared.read_bytes(), b'export function installReadingTags', b'function installReadingTags')
-    adapter = replace_one((OFFICE_SOURCE / "webview/wordReading.js").read_bytes(),
+    adapter = replace_one(legacy_word_reader(),
                           b'export function enableWordReading', b'function enableWordReading')
     script = browser.read_bytes()
     if not all(part in script for part in (b'collectPageRuns', b'data-ooxml-selection-surface', b'getScale()', b'topVisiblePage')):

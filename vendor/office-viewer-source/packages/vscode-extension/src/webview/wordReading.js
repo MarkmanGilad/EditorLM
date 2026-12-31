@@ -117,21 +117,36 @@ export function enableWordReading(viewer, doc, root, digest, api, selectionSessi
       const local = physical.get(number);
       const result = [];
       if (!local) return result;
+      // The renderer can split one source run into adjacent text boxes after
+      // a zoom or print layout. Keep their DOM order inside the logical run.
       const nodes = new Map();
       for (const el of surface.querySelectorAll('[data-ooxml-selection-run="docx"]')) {
-        nodes.set(Number(el.dataset.runIndex), el);
+        const index = Number(el.dataset.runIndex);
+        if (!nodes.has(index)) nodes.set(index, []);
+        nodes.get(index).push(el);
       }
       for (const [key, { order, text }] of local) {
         const runs = [];
         for (const run of order) {
-          const node = nodes.get(run.index);
-          if (!node || node.childNodes.length !== 1 || node.firstChild.nodeType !== Node.TEXT_NODE ||
-            node.firstChild.data !== run.text || keyFor({ story: node.dataset.sourceStory,
-              storyInstance: node.dataset.sourceStoryInstance, path: JSON.parse(node.dataset.sourcePath || 'null') }) !== key) {
+          let start = run.start;
+          for (const box of nodes.get(run.index) ?? []) {
+            const node = box.firstChild;
+            if (box.childNodes.length !== 1 || node.nodeType !== Node.TEXT_NODE || !node.length ||
+              start + node.length > run.end || !run.text.startsWith(node.data, start - run.start) ||
+              keyFor({ story: box.dataset.sourceStory, storyInstance: box.dataset.sourceStoryInstance,
+                path: JSON.parse(box.dataset.sourcePath || 'null') }) !== key) {
+              start = -1;
+              break;
+            }
+            const end = start + node.length;
+            runs.push({ start, end, node });
+            start = end;
+          }
+          // Never paint a partial, stale or duplicated source run.
+          if (start !== run.end) {
             runs.length = 0;
             break;
           }
-          runs.push({ start: run.start, end: run.end, node: node.firstChild });
         }
         if (runs.length) result.push({ key, text, runs });
       }

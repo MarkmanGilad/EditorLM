@@ -161,7 +161,7 @@
 
 | מזהה | רכיב | מה ההתאמה עושה | סוג | בדיקה |
 | --- | --- | --- | --- | --- |
-| VIEW-1 | Office ‏0.86.5 | ריווח פסקאות בכותרת עליונה ותחתונה, ב־`dist/webview.js` וב־worker ששמו כולל גיבוב קבוע בקוד | קולנית | `docx-story-spacing.test.cjs`, בודקת רק את הלוגיקה |
+| VIEW-1 | מציג Office | ריווח פסקאות בכותרות. בקלט 0.86.5 שומרים את שם קובץ העובד הקבוע, בבנייה 0.92.0 מאתרים ומאמתים גם את העובד הפעיל של Word | קולנית | `docx-story-spacing.test.cjs`, `scripts/verify-office-vsix.py` |
 | VIEW-2 | Office | מעקב דיסק, ו־`Range: bytes=0-` | קולנית | `preview-refresh.test.cjs`, בודקת רק את הלוגיקה |
 | VIEW-3 | Office | קישורי `editorlm` מתוך Word לעמוד ולשקף | קולנית | `scripts/test-pdf-evidence-click.cjs`, ‏`desktop/test/slide-citation-click.cjs` |
 | VIEW-4 | Office | `ooxmlViewer.mcpServer.enabled` = never ב־`package_pilot.py` | קולנית | — |
@@ -179,7 +179,7 @@
 
 | מזהה | מקור | שינויים | תיעוד |
 | --- | --- | --- | --- |
-| SRC-1 | `vendor/office-viewer-source` (`upstream-revision.txt`) | זהות 0.86.5, מעברים למנוע 0.86.1, קישורי Word וניווט במצגת פתוחה לפי VIEW-9 | אין `UPSTREAM.md` |
+| SRC-1 | `vendor/office-viewer-source` (`upstream-revision.txt`) | מעטפת על בסיס 0.86.1 ומנוע מוצמד 0.92.0 עם עדכוני המקלדת והגופנים. בודקים גם בחירה ביחידת טקסט מפוצלת, קישורים וניווט לשקף לפי VIEW-9 | [מדריך בדיקת 0.92.0](Desktop_Package_Upgrade_Checks_HE.md#בדיקת-מציג-office-בגרסת-0920) |
 | SRC-2 | `vendor/email-reader` (מ־0.2.6) | פענוח iconv, ‏`dir=auto`, זהות | `UPSTREAM.md` |
 | SRC-3 | `NextGenPowerToys/rtf-markdown-editor` ‏3.3.1, חבילת EditorLM ‏3.3.11 | שמירה, כיווניות וקישורי מקורות לרבות שקפים לפי VIEW-8 | [סקריפט האריזה](../../scripts/build-rtf-editor.cjs) מתעד את מקור 3.3.1. עדיין חסר `UPSTREAM.md` שמפרט את השינויים |
 | SRC-4 | `resources/pdf-viewer` (מ־0.1.11) | עמוד פתיחה, מעבר לעמוד, קישורי אסמכתאות לרבות `/open-slide` | `UPSTREAM.md` · `test/pdfPageNavigation.test.ts` · `desktop/test/slide-citation-click.cjs` |
