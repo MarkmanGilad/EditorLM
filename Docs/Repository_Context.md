@@ -935,6 +935,7 @@ Retained-disk billing checkpoint (2026-10-09): after completed shared-lifecycle 
 
 
 
+- [עיבוד מסמכים בחשבון Azure של הלקוח](Future_Plans/Desktop_Customer_Azure_Processing_Plan_HE.md) — הצעה ליישום השולחני. כוללת חיבור אישי והצטרפות בקוד ארגוני, הטמעה וחיפוש, זיהוי טקסט, פרטיות, חיוב ובדיקות קבלה. טרם אושרה לפיתוח.
 - [שמירת גרסאות ושחזור מסמכי עבודה](Future_Plans/Work_Version_History_Plan_HE.md) — הצעה לפיילוט המקומי. כוללת היסטוריה נפרדת בכל מחשב, שחזור כעותק והגנה על שינויים פתוחים.
 - [Office בדפדפן — OneDrive ובהמשך CSPP](Future_Plans/Office_Web_Personal_Connection_Plan_HE.md): מימוש OneDrive אושר ונמצא בענף `codex/office-web-wopi`; ההפעלה מיועדת תחילה לכל משתמש פעיל ב־Azure הישן, ללא המתנה ל־billing, ובהמשך לסביבה החדשה. הרישום, המאגר והקוד נפרסו במערכת הישנה; ניסוי קצר הופעל בחשבון הבדיקה של הבעלים לפני בדיקת שלושת העורכים ופתיחה לכולם. CSPP הוא שלב שני מותנה. נשמר הנתיב הקנוני לבקשת הבעלים, ללא תוכנית נפרדת לקודקס.
 

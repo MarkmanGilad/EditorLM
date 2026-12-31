@@ -8,6 +8,7 @@ The [Hebrew PDF extraction record](Hebrew_PDF_Text_Extraction_Fix_Plan_HE.md#ver
 
 | Proposal | Open decision |
 | --- | --- |
+| [Customer-managed Azure processing for Desktop](Desktop_Customer_Azure_Processing_Plan_HE.md) | Proposed personal and organization-code access to the customer's Azure resources for embeddings, search queries and OCR. Implementation awaits approval. |
 | [Tagging decision brief](Markdown_Tagging_Decision_Brief_HE.md) · [Detailed tagging plan](Markdown_Tagging_Plan_HE.md) | Pending approval. Validate Hebrew PDF extraction, then test direct selection and restored highlights in the PDF and Word viewers before usability trials. The proposed first version includes mapped scans, whole documents, manual passage selection, tag filtering by initial, and review of saved passages. File search stays with existing tools. |
 | [Product help and agent issue reporting](Agent_Product_Help_Plan_HE.md) | Proposed guide audit, full guide and chapter reads, hosted semantic help, and user-approved incident reports delivered to the administrator. |
 | [Office web: OneDrive first, CSPP second](Office_Web_Personal_Connection_Plan_HE.md) | Canonical-path exception: Phase A implementation is approved and underway on `codex/office-web-wopi`; old Azure first for all active users, independent of new billing, then the new environment. Local tests only; live setup/acceptance pending. CSPP remains conditional. |
