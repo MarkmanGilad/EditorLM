@@ -248,7 +248,7 @@ function main(argv, env) {
   }
 }
 
-module.exports = { options, proof, main, authNames, required, serviceMinimum };
+module.exports = { options, proof, main, authNames, required, serviceMinimum, material, command };
 if (require.main === module) {
   require('./test-report.cjs').superviseEntry('desktop-registration-qa');
   Promise.resolve().then(() => main(process.argv.slice(2), process.env)).then(code => { process.exitCode = code; })
