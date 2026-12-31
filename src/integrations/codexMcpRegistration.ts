@@ -1,4 +1,4 @@
-import { agentHosts } from "../core/agentHosts.js";
+import { agentHosts, codexAgentHost, desktopAgentSelected } from "../core/agentHosts.js";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -25,7 +25,7 @@ export async function isEditorLmMcpRegistered(): Promise<boolean> {
 }
 
 export async function applyInstallationMcpRegistration(context: vscode.ExtensionContext, registryPath: string): Promise<EditorLmMcpRegistrationResult> {
-  if (!await hasUsageConsent()) return { applied: false, changed: false };
+  if (!desktopAgentSelected(codexAgentHost) || !await hasUsageConsent()) return { applied: false, changed: false };
   if ((await missingHostConsent(["codex"])).length) return { applied: false, changed: false };
   if (!(await readProjectCapabilities(selectedProject())).enabled[agentHosts.codex.providerId]) return { applied: false, changed: false };
   // Reconcile on every activation so upgrades can replace an older bridge path.
@@ -36,6 +36,7 @@ export async function applyInstallationMcpRegistration(context: vscode.Extension
 }
 
 export async function enableEditorLmMcp(context: vscode.ExtensionContext, registryPath: string): Promise<EditorLmMcpRegistrationResult> {
+  if (!desktopAgentSelected(codexAgentHost)) return { applied: false, changed: false };
   if (!await hasUsageConsent() || (await missingHostConsent(["codex"])).length) {
     void vscode.window.showWarningMessage("Accept the EditorLM installation conditions before enabling its Codex tools.");
     return { applied: false, changed: false };
@@ -81,7 +82,7 @@ function selectedProject(): string {
 }
 
 export async function refreshRegisteredMcpRuntime(context: vscode.ExtensionContext): Promise<boolean> {
-  if (!await isEditorLmMcpRegistered()) return false;
+  if (!desktopAgentSelected(codexAgentHost) || !await isEditorLmMcpRegistered()) return false;
   return (await installRuntime(context)).changed;
 }
 

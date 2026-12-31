@@ -148,9 +148,9 @@ def prioritize_returning_agent(source):
     # callback must not activate a removed/replaced extension or keep Node alive.
     original = '_activateOneStartupFinished(e,n){'
     hook = ('_activateOneStartupFinished(e,n,editorlmDeferred=false){'
-            'if(!editorlmDeferred&&process.platform==="win32"){'
+            'if(!editorlmDeferred&&(process.platform==="win32"||process.platform==="darwin")){'
             'const ms=(' + provider_delay() + ')(process.env.EDITORLM_DESKTOP_RESUME_AGENT,e.identifier.value.toLowerCase(),'
-            'process.env.EDITORLM_DESKTOP_SELECTED_AGENTS);if(ms<0)return;'
+            'process.env.EDITORLM_DESKTOP_SELECTED_AGENTS,process.platform);if(ms<0)return;'
             'if(ms){setTimeout(()=>{if(this._myRegistry.getExtensionDescription(e.identifier)===e)'
             'this._activateOneStartupFinished(e,n,true)},ms).unref();return}}')
     return replace_once(source, original, hook)
@@ -404,7 +404,10 @@ def verify_editor_adaptations(payload, target):
     renderer = app / "out/vs/workbench/workbench.desktop.main.js"
     verify_workbench_hooks(renderer)
     host = app / "out" / EXTENSION_HOST
-    if host.read_bytes().count(b'function secondaryDelay(') != 1:
+    startup_host = host.read_bytes()
+    if (startup_host.count(provider_delay().encode("utf-8")) != 1 or
+            startup_host.count(b'!editorlmDeferred&&(process.platform==="win32"||process.platform==="darwin")') != 1 or
+            startup_host.count(b'process.env.EDITORLM_DESKTOP_SELECTED_AGENTS,process.platform);if(ms<0)return;') != 1):
         raise ValueError("Review packaged provider activation")
     verified = [renderer, app / "out" / CLI_MAIN, host]
     if target == "win32-x64":
@@ -428,7 +431,8 @@ def verify_editor_adaptations(payload, target):
         if product["checksums"].get(relative) != checksum:
             raise ValueError("Review staged editor checksum " + relative)
     for asset in ("agents.json", "codex-audio.json", "codex-engine.cjs", "prepare-agents.cjs", "agent-selection.cjs",
-                  "gate.cjs", "updates.cjs", "update-progress.cjs", "builtin-cache.cjs", "startup-timing.cjs"):
+                  "gate.cjs", "session-broker.cjs", "account.html", "account.js", "account.css",
+                  "updates.cjs", "update-progress.cjs", "builtin-cache.cjs", "startup-timing.cjs"):
         if (app / "out/editorlm-access" / asset).read_bytes() != (HERE / "access" / asset).read_bytes():
             raise ValueError("Review the staged launcher files: " + asset)
     verify_copilot(app / "extensions/copilot", target)

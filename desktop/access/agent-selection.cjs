@@ -23,6 +23,47 @@ function agentAction(path) {
     return {start:match[1] === 'add', id:providers[match[2]]};
 }
 
+// A separate, authenticated operation for the next launch. Never infer a
+// computer-wide preference from applying or removing a project's providers.
+function startupAction(path) {
+  if (path === '/agent-startup') return {};
+  const match = /^\/agent-startup\/([^/]+)\/([^/]+)$/.exec(path);
+  if (!match || (match[1] !== 'legacy' && !selectedAgents(match[1]))) return;
+  const ids = selectedAgents(match[2]);
+  if (ids) return {expected:match[1], ids};
+}
+
+function startupPreferences(profile, allowed, blocked, missingAgents, persist) {
+  let saving = false;
+  const current = () => profile.agentSelection ?? 'legacy';
+  async function request({expected, ids}) {
+    if (!allowed()) return;
+    if (!ids) return {current:current()};
+    if (!Array.isArray(ids) || !selectedAgents(ids.join(','))) return {error:'changed'};
+    if (saving || blocked()) return {error:'busy'};
+    if (current() !== expected) return {error:'changed'};
+    saving = true;
+    try {
+      const missing = await missingAgents(ids);
+      if (!allowed() || blocked() || current() !== expected) return {error:'changed'};
+      if (!Array.isArray(missing) || !missing.every(id => ids.includes(id))) return {error:'changed'};
+      if (missing.length) return {error:'missing', missing};
+      // The successful save takes effect on relaunch. Leave all live windows
+      // and settings, provider configuration and consents untouched.
+      const prior = profile.agentSelection;
+      profile.agentSelection = ids.join(',');
+      try { persist(); }
+      catch (error) {
+        if (prior === undefined) delete profile.agentSelection;
+        else profile.agentSelection = prior;
+        throw error;
+      }
+      return {current:current()};
+    } finally { saving = false; }
+  }
+  return {request, busy:() => saving};
+}
+
 // A user can apply settings from two windows. Use one writer across all
 // requests and reuse an active job for the same provider. Polls never retry.
 function agentAdditions(allowed, install, remember, failed, checkCopilot) {
@@ -69,6 +110,6 @@ function agentAdditions(allowed, install, remember, failed, checkCopilot) {
   function pause() {
     for (const job of jobs.values()) if (job.stage !== 'ready') job.controller.abort();
   }
-  return {request, pause};
+  return {request, pause, busy:() => [...jobs.values()].some(job => job.stage === 'waiting' || job.stage === 'installing')};
 }
-module.exports = {selectedAgents, wantsPackage, agentAction, agentAdditions};
+module.exports = {selectedAgents, wantsPackage, agentAction, agentAdditions, startupAction, startupPreferences};

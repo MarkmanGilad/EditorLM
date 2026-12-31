@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { homedir } from "node:os";
 import { cloudDocumentsRoot } from "../project/setupFolder.js";
-import { agentHosts, agentHostIds, claudeAgentHost, isAgentHost, isAgentHostList, type AgentHost } from "../core/agentHosts.js";
+import { agentHosts, agentHostIds, claudeAgentHost, desktopAgentSelected, isAgentHost, isAgentHostList, type AgentHost } from "../core/agentHosts.js";
 import { readProjectCapabilitiesOptional } from "../capabilities/projectState.js";
 import { getInterfaceLocale } from "../ui/interfaceLocale.js";
 import { desktopAgentStatus } from "../gateway/desktopSession.js";
@@ -18,7 +18,7 @@ export async function selectedProjectAgents(): Promise<AgentHost[]> {
   if (!project) return [];
   const state = await readProjectCapabilitiesOptional(project);
   if (process.env.EDITORLM_DESKTOP_SESSION_FILE && (!state?.enabled["editorlm.core"] || state.pendingReload)) return [];
-  return projectPath() === project ? state?.hosts ?? [] : [];
+  return projectPath() === project ? state?.hosts.filter(desktopAgentSelected) ?? [] : [];
 }
 
 export async function focusSelectedAgent(host: unknown): Promise<boolean> {

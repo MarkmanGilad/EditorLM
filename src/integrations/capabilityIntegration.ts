@@ -1,14 +1,14 @@
 import { assertProjectMigrationReady } from "../project/projectMigrationGate.js";
 import { inspectSetupLocation, setupLocationBranches, createSetupLocation, deleteSetupLocation } from "../project/setupFolderTree.js";
 import { hasDesktopProjectShell, hasExistingEditorLmProject, cloudDocumentsRoot, cloudProjectRoot, prepareSetupFolder, type SetupFolderChoice } from "../project/setupFolder.js";
-import { desktopAgentStatus, addDesktopAgent, noteDesktopIssue } from "../gateway/desktopSession.js";
+import { desktopAgentStatus, addDesktopAgent, desktopStartupAgents, saveDesktopStartupAgents, noteDesktopIssue } from "../gateway/desktopSession.js";
 import { portableGuidanceInvocation } from "./claudePortableLauncher.js";
 import { registerClaudeGuidance } from "./claudeGuidanceRegistration.js";
 import { refreshManagedProjectAssets } from "../project/projectAssets.js";
 import { readProjectLayoutVersion } from "../core/projectLayout.js";
-import { copilotAgentHost, cloudStarterHosts, desktopStarterHosts, hostAvailableOnPlatform, initialProviderIds } from "../core/agentHosts.js";
+import { claudeAgentHost, codexAgentHost, copilotAgentHost, cloudStarterHosts, desktopAgentSelected, desktopStarterHosts, hostAvailableOnPlatform, initialProviderIds } from "../core/agentHosts.js";
 import { applyCopilotMcpRegistration, disableCopilotMcp, verifyCopilotDefinition } from "./copilotMcpProvider.js";
-import { agentHosts, agentHostIds, hostExtensionIdsForPlatform, hostFromProviderId, isAgentHost, unhandledAgentHost } from "../core/agentHosts.js";
+import { agentHosts, agentHostIds, hostExtensionIdsForPlatform, hostFromProviderId, isAgentHost, isAgentHostList, unhandledAgentHost } from "../core/agentHosts.js";
 import * as vscode from "vscode";
 import { registerMedicalSource } from "../capabilities/medicalSource.js";
 import * as fs from "node:fs/promises";
@@ -73,10 +73,11 @@ async function revealEditorLmSidebar(): Promise<void> {
 }
 /** Cloud offers selected assistants without hiding Chat; retain the desktop setup behavior. */
 async function showInstalledAgents(hosts: AgentHost[], context: vscode.ExtensionContext, automaticDesktop = false): Promise<void> {
+  hosts = hosts.filter(desktopAgentSelected);
   if (!hosts.length) return;
   const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   const selected = root ? await readProjectCapabilities(root) : undefined;
-  if (selected) await syncCopilotChatVisibility(selected.hosts, await vscode.commands.getCommands(true), (command, ...args) => vscode.commands.executeCommand(command, ...args),
+  if (selected) await syncCopilotChatVisibility(selected.hosts.filter(desktopAgentSelected), await vscode.commands.getCommands(true), (command, ...args) => vscode.commands.executeCommand(command, ...args),
     context.workspaceState.get<string>(chatVisibilitySelectionKey), selection => context.workspaceState.update(chatVisibilitySelectionKey, selection));
   await openAgentPanels(hosts, (command, ...args) => vscode.commands.executeCommand(command, ...args),
     automaticDesktop ? vscode.extensions : undefined);
@@ -160,6 +161,9 @@ export async function autoInitializeDesktopProject(context: vscode.ExtensionCont
   const subject = accessTokenSubject(token);
   const saved = await savedUserSetupForSubject(context, subject);
   const hosts: AgentHost[] = saved?.hosts ?? [...desktopStarterHosts()];
+  // A previously approved setup may belong to a wider selection. Keep the
+  // preferences intact and ask in Settings before installing another agent.
+  if (!hosts.every(desktopAgentSelected)) return "needs_settings";
   const baseIds = ["editorlm.core", ...hosts.map(host => agentHosts[host].providerId)];
   const ids = saved?.ids ?? baseIds;
   const locale: "en" | "he" = saved?.locale ?? "en";
@@ -362,7 +366,8 @@ async function preparingDesktopExtension(id: string): Promise<boolean> {
   if (!process.env.EDITORLM_DESKTOP_SESSION_FILE || !process.env.EDITORLM_DESKTOP_FIRST_AGENT) return false;
   if (id === "openai.codex-audio") {
     const manifest = vscode.extensions.getExtension("openai.chatgpt")?.packageJSON;
-    return !manifest?.extensionDependencies?.includes(id);
+    const deps = manifest?.extensionDependencies ?? [];
+    return Array.isArray(deps) && !deps.some(dep => typeof dep === "string" && dep.toLowerCase() === id);
   }
   if (!process.env.EDITORLM_DESKTOP_BACKGROUND_AGENTS?.split(",").includes(id) ||
       vscode.extensions.getExtension(id)) return false;
@@ -417,7 +422,7 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
     },
     requiresConfirmation: async plan => {
       const hosts = plan.releases.flatMap(release => release.components.flatMap(component => component.type === "provider" && component.config?.host ? [component.config.host] : []));
-      return (await missingHostConsent(hosts)).length > 0;
+      return !hosts.every(desktopAgentSelected) || (await missingHostConsent(hosts)).length > 0;
     },
     confirm: async plan => {
       const locale = getInterfaceLocale();
@@ -439,6 +444,7 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
       return choice === label && current === subject;
     },
     isHostConfigured: async host => {
+      if (!desktopAgentSelected(host)) return false;
       for (const extensionId of hostExtensionIdsForPlatform(host, process.platform, vscode.extensions.getExtension(agentHosts[host].extensionId)?.packageJSON)) {
         if (await preparingDesktopExtension(extensionId)) continue;
         if (!await waitForExtensionRegistration(extensionId, vscodeExtensionRegistry, 10_000)) throw Error(`setup_check:${host}:extension`);
@@ -463,9 +469,11 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
       }
     },
     syncHosts: async () => {
-      if ((await readProjectCapabilities(project)).enabled[agentHosts.codex.providerId] && vscode.extensions.getExtension(agentHosts.codex.extensionId)) await applyInstallationMcpRegistration(context, registry);
+      if (desktopAgentSelected(codexAgentHost) && (await readProjectCapabilities(project)).enabled[agentHosts.codex.providerId] && vscode.extensions.getExtension(agentHosts.codex.extensionId)) await applyInstallationMcpRegistration(context, registry);
     },
-    installHost: async host => {
+    installHost: async (host, reason) => {
+      // Restoring a project receipt is not permission to expand the current profile.
+      if (reason === "rollback" && !desktopAgentSelected(host)) return;
       if ((await missingHostConsent([host])).length) throw new CapabilityContractError("capability_consent_required");
       const extensionId = agentHosts[host].extensionId;
       await installationStep(`${host}.extension`, async () => {
@@ -522,6 +530,8 @@ export async function capabilityService(context: vscode.ExtensionContext, accoun
 
 /** Reconcile Claude's project-local registration on install and every extension activation. */
 export async function applyClaudeMcpRegistration(context: vscode.ExtensionContext, registry: string, project: string, approvedInstall = false): Promise<boolean> {
+  if (!desktopAgentSelected(claudeAgentHost) || !vscode.workspace.isTrusted || !await hasUsageConsent()
+    || (await missingHostConsent([claudeAgentHost])).length) return false;
   const state = await readProjectCapabilities(project);
   if (!state.hosts.includes("claude-code") || !approvedInstall && !state.enabled[agentHosts["claude-code"].providerId]) return false;
   const node = await findSqliteCapableNodeRuntime({ includeCodexRuntime: false });
@@ -590,6 +600,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   let completionRevealedFor: string | undefined;
   let showGettingStartedOnDone = false;
   let settingsRevision: string | undefined;
+  let startupChoice: { subject:string; current:string; hosts:AgentHost[] } | undefined;
   let confirmation: { id: string; resolve: (accepted: boolean) => void } | undefined;
   let firstRun = false;
   let reviewAttempted = false;
@@ -717,6 +728,15 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       }
       if (!defaults.maintenance) showGettingStartedOnDone = true;
       settingsRevision = defaults.maintenance ? defaults.revision : undefined;
+      startupChoice = undefined;
+      if (project && settingsRevision && !operationId && !reviewToken && !defaults.incompleteSetup &&
+          process.env.EDITORLM_DESKTOP_AGENT_PREFERENCES === "1") {
+        const current = await desktopStartupAgents().catch(() => undefined);
+        if (current && current.hosts.every(host => catalog.some(item => item.id === agentHosts[host].providerId))) {
+          startupChoice = { subject, ...current };
+          defaults.startupAgentIds = current.hosts.map(host => agentHosts[host].providerId);
+        }
+      }
       panel.webview.html = capabilitySetupHtml(catalog, "", locale, defaults);
       if (project && operationId && !reviewToken) observe(await capabilityService(context, account, project, registry), operationId);
     } catch (error) {
@@ -767,9 +787,11 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         const chosen = { accountSubject: approvedSubject, locale, ids: [...new Set(["editorlm.core", ...selection.ids])], hosts,
           conversation: selection.conversation, artifact: selection.artifact };
         const saved = readUserSetup(context.globalState.get(userSetupKey(approvedSubject)), approvedSubject);
-        const reuse = managed && firstRun && !settingsRevision && missing.length === 0 && canReuseUserSetupApproval(saved, chosen, plan.releases);
+        const selected = hosts.every(desktopAgentSelected);
+        const reuse = (selected || directApproval) && managed && firstRun && !settingsRevision && missing.length === 0
+          && canReuseUserSetupApproval(saved, chosen, plan.releases);
         let directMaintenance = false;
-        if (process.env.EDITORLM_DESKTOP_SESSION_FILE && settingsRevision && selection.approved === true
+        if (selected && process.env.EDITORLM_DESKTOP_SESSION_FILE && settingsRevision && selection.approved === true
           && !resumeId && !savedDraft && missing.length === 0) {
           try { directMaintenance = matchesDisplayedReleases(displayedReleases(selection.ids), plan.releases); }
           catch { /* An unavailable or changed release requires review. */ }
@@ -832,6 +854,35 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       return;
     }
     try {
+      if (message.action === "saveStartupAgents") {
+        const report = (startupResult: string, missing?: AgentHost[]) => {
+          void panel.webview.postMessage({startupResult, startupHostIds:missing?.map(host => agentHosts[host].providerId)});
+        };
+        const before = startupChoice;
+        if (busy || confirmation || operationId) return report("busy");
+        if (!before || !project || !settingsRevision || message.confirmed !== true || message.revision !== settingsRevision ||
+            !Array.isArray(message.hosts) || !vscode.workspace.isTrusted) return report("changed");
+        busy = true;
+        try {
+          const hosts = message.hosts.map((id: unknown) => agentHostIds.find(host => agentHosts[host].providerId === id));
+          if (!isAgentHostList(hosts, {allowEmpty:false, duplicates:"reject", maxLength:agentHostIds.length}) ||
+              !hosts.every(host => catalog.some(item => item.id === agentHosts[host].providerId))) return report("changed");
+          // A launch preference never accepts new provider terms or installs tools.
+          const missing = await missingHostConsent(hosts);
+          if (missing.length) return report("consent", missing);
+          const currentSubject = accessTokenSubject(await account.getActiveAccessToken());
+          if (disposed || startupChoice !== before || !vscode.workspace.isTrusted || !panel.visible ||
+              vscode.workspace.workspaceFolders?.length !== 1 || vscode.workspace.workspaceFolders[0].uri.fsPath !== project ||
+              before.subject !== currentSubject) return report("changed");
+          const next = await saveDesktopStartupAgents(before.current, hosts);
+          if (typeof next === "string") return report(next);
+          if (next.missing) return report("missing", next.missing);
+          startupChoice = {subject:before.subject, ...next};
+          report("saved");
+        } catch { report("changed"); }
+        finally { busy = false; }
+        return;
+      }
       if (message.action === "saveDraft") {
         if (busy || confirmation || project && !cloudDocumentsRoot(process.platform, true, homedir())) return;
         const write = draftWrites.then(async () => {

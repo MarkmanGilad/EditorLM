@@ -9,7 +9,7 @@ const path = require('node:path');
 const delay = require('../provider-startup.cjs');
 const gate = fs.readFileSync(require.resolve('../access/gate.cjs'),'utf8');
 const hook = fs.readFileSync(require.resolve('../access/workbench-save.js'),'utf8');
-const {agentAction, selectedAgents, agentAdditions} = require('../access/agent-selection.cjs');
+const {agentAction, selectedAgents, agentAdditions, startupAction, startupPreferences} = require('../access/agent-selection.cjs');
 const assistantViews = require('../assistant-view.cjs');
 const first = 'openai.chatgpt';
 const claude = 'anthropic.claude-code';
@@ -37,10 +37,10 @@ test('no startup IPC or native window show bypasses the project and assistant ha
 });
 
 test('the native window is held before painting except for trust and after readiness',()=>{
-  const start = gate.indexOf('if (selective) app.editorlmHoldStartupEditor');
+  const start = gate.indexOf('if (windowsStartup) app.editorlmHoldStartupEditor');
   const end = gate.indexOf('let lastPreparingEditorClosed',start);
   assert.ok(start>0 && end>start);
-  const state={app:{},hidden:new Set(),selective:true,preparingWorkspace:true,reviewingTrust:false,closing:false};
+  const state={app:{},hidden:new Set(),windowsStartup:true,preparingWorkspace:true,reviewingTrust:false,closing:false};
   runInNewContext(gate.slice(start,end),state);
   const probe=state.app.editorlmHoldStartupEditor,win={};
   assert.equal(probe(),true);
@@ -234,6 +234,56 @@ test('installer and settings accept only exact, nonempty assistant selections',(
   assert.equal(delay(first,'vscode.git',first),0);
 });
 
+test('Mac startup preferences require a local selection, installed packages and an uninterrupted authorized session',async()=>{
+  const read = '/agent-startup';
+  const save = read + '/legacy/' + first;
+  for (const suffix of ['/', '/legacy/', '/legacy/unknown', '/legacy/openai.codex-audio', '/legacy/'+first+','+first,
+    '/legacy/'+first+'?x', '/legacy/'+first+'/extra', '/other/'+first]) assert.equal(startupAction(read+suffix),undefined);
+  assert.deepEqual(startupAction(read),{});
+  assert.deepEqual(startupAction(save),{expected:'legacy',ids:[first]});
+  let allowed=false, blocked=false, installed=false, writes=0, writeError=false, release;
+  const profile={firstAgent:claude,starterConsentVersion:2};
+  const original={...profile};
+  const prefs=startupPreferences(profile,()=>allowed,()=>blocked,
+    async ids => installed ? await new Promise(resolve=>{release=resolve;}) : ids,
+    ()=>{ if(writeError)throw Error('disk'); writes++; });
+  const request=path=>prefs.request(startupAction(path));
+  assert.equal(await request(read),undefined);
+  assert.equal(await request(save),undefined);
+  allowed=true;
+  assert.deepEqual(await request(read),{current:'legacy'});
+  blocked=true;
+  assert.deepEqual(await request(save),{error:'busy'});
+  blocked=false;
+  assert.deepEqual(await prefs.request({expected:'legacy',ids:[]}),{error:'changed'});
+  assert.deepEqual(await request(save),{error:'missing',missing:[first]});
+  installed=true;
+  const pending=request(save);
+  assert.equal(prefs.busy(),true);
+  assert.deepEqual(await request(save),{error:'busy'});
+  allowed=false;
+  release([]);
+  assert.deepEqual(await pending,{error:'changed'});
+  assert.equal(prefs.busy(),false);
+  allowed=true;
+  writeError=true;
+  const fails=request(save);
+  release([]);
+  await assert.rejects(fails,/disk/);
+  assert.deepEqual(profile,original);
+  assert.equal(writes,0);
+  writeError=false;
+  const saved=request(save);
+  release([]);
+  assert.deepEqual(await saved,{current:first});
+  assert.deepEqual(profile,{...original,agentSelection:first});
+  assert.deepEqual(await request(save),{error:'changed'}); // stale second window
+  const extend=request(read+'/'+first+'/'+claude+','+first);
+  release([]);
+  assert.deepEqual(await extend,{current:claude+','+first});
+  assert.equal(writes,2);
+});
+
 test('Settings adds only the approved assistant, shares requests, serializes extensions and handles relock',async()=>{
   let allowed=true, release, failures=0, builtin=true;
   const writes=[],remembered=[];
@@ -295,6 +345,14 @@ test('pinned host checks live registration before retrying automatic activation 
   const method=execFileSync(process.platform==='win32'?'python':'python3',['-B','-c',py],
     {cwd:path.resolve(__dirname,'..'),windowsHide:true,encoding:'utf8'});
   for(const platform of ['win32','darwin']){
+    const selected={EDITORLM_DESKTOP_SELECTED_AGENTS:first};
+    const active=[];
+    const explicit=runInNewContext('({started:active,'+method+'})',{active,process:{platform,env:selected}});
+    for (const value of [first,claude,'GitHub.copilot-chat','openai.codex-audio','vscode.git'])
+      explicit._activateOneStartupFinished({identifier:{value}},'onStartupFinished');
+    assert.deepEqual(active,platform==='darwin'?[first,'vscode.git']:[first,'openai.codex-audio','vscode.git']);
+    assert.equal(assistantViews().selected('openai.codex-audio',first,platform),platform==='win32');
+    assert.equal(assistantViews().selected('openai.codex-audio',undefined,platform),true);
     const started=[],queued=[],registry=new Map();
     const host=runInNewContext('({started,_myRegistry:registry,'+method+'})',{
       started,process:{platform,env:{EDITORLM_DESKTOP_RESUME_AGENT:first}},

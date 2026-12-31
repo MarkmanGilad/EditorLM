@@ -30,11 +30,13 @@ test('the local metadata/download routes retain the broker origin and bearer pro
       const {startBroker}=require(${JSON.stringify(require.resolve('../access/session-broker.cjs'))});
       (async()=>{await startBroker(process.argv[1],async route=>({route}));
         const {port,secret}=JSON.parse(fs.readFileSync(process.env.EDITORLM_DESKTOP_SESSION_FILE));
-        for(const route of ['update-status','download-update','workspace-agent-recovery']) {
+        for(const route of ['update-status','download-update','workspace-agent-recovery','agent-startup',
+          'agent-startup/legacy/openai.chatgpt', 'agent-startup/openai.chatgpt,anthropic.claude-code/openai.chatgpt']) {
           const url='http://127.0.0.1:'+port+'/'+route;
           const headers={Authorization:'Bearer '+secret};
           assert.equal((await fetch(url,{method:'POST'})).status,403);
           assert.equal((await fetch(url,{method:'POST',headers:{...headers,Origin:'http://hostile.invalid'}})).status,403);
+          assert.equal((await fetch(url,{method:'GET',headers})).status,403);
           const response=await fetch(url,{method:'POST',headers});assert.equal(response.status,200);
           assert.equal(response.headers.get('cache-control'),'no-store');
           assert.equal((await response.json()).route,'/'+route);

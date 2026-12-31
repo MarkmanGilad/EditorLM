@@ -50,7 +50,7 @@ test("Copilot default is restricted to the named independent EditorLM profile", 
 
 test("Copilot startup changes only its setting, not external agents or the sidebar", async () => {
   const source = await readFile("src/extension.ts", "utf8");
-  const start = source.indexOf('if (context.globalStorageUri.scheme === "file")');
+  const start = source.indexOf('if (desktopAgentSelected(copilotAgentHost) && context.globalStorageUri.scheme === "file")');
   const end = source.indexOf("const closeWelcomeTimer", start);
   const block = source.slice(start, end);
   assert.ok(start > 0 && end > start);

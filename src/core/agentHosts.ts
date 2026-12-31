@@ -60,6 +60,11 @@ export function desktopStarterHosts(): readonly AgentHost[] {
     throw Error("invalid_desktop_assistant_selection");
   return hosts;
 }
+/** Saved project membership and installed files do not opt another desktop profile into a provider. */
+export function desktopAgentSelected(host: AgentHost): boolean {
+  return !process.env.EDITORLM_DESKTOP_SESSION_FILE || process.env.EDITORLM_DESKTOP_SELECTED_AGENTS === undefined
+    || desktopStarterHosts().includes(host);
+}
 export function isAgentHost(value: unknown): value is AgentHost {
   return typeof value === "string" && Object.hasOwn(agentHosts, value);
 }

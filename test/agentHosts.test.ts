@@ -1,6 +1,35 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFile } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
 import { agentHosts, agentHostIds, isAgentHost, parseAgentHost, hostExtensionIds, hostExtensionIdsForPlatform, hostFromProviderId, isAgentHostList, agentHostFromArguments } from "../src/core/agentHosts.js";
+
+test("reopening a project uses only providers selected for this desktop profile without changing membership", async () => {
+  const registry = {} as typeof import("../src/core/agentHosts.js");
+  const env: Record<string, string> = { EDITORLM_DESKTOP_SESSION_FILE: "fixture", EDITORLM_DESKTOP_COPILOT_VERSION: "1.0.0" };
+  runInNewContext(await readFile("out/src/core/agentHosts.js", "utf8"), { exports: registry, process: { env } });
+  const project = { hosts: ["claude-code", "github-copilot", "codex"], enabled: { "editorlm.core": {} } };
+  const navigation = {} as typeof import("../src/integrations/agentNavigation.js");
+  const modules: Record<string, unknown> = {
+    vscode: { workspace: { workspaceFolders: [{ uri: { scheme: "file", fsPath: "/fixture" } }] } },
+    "node:os": { homedir: () => "/fixture" }, "../project/setupFolder.js": { cloudDocumentsRoot: () => undefined },
+    "../core/agentHosts.js": registry, "../capabilities/projectState.js": { readProjectCapabilitiesOptional: async () => project },
+  };
+  runInNewContext(await readFile("out/src/integrations/agentNavigation.js", "utf8"), {
+    exports: navigation, process: { env, platform: "darwin" }, require: (id: string) => modules[id] ?? {},
+  });
+  assert.deepEqual(await navigation.selectedProjectAgents(), project.hosts);
+  env.EDITORLM_DESKTOP_SELECTED_AGENTS = "openai.chatgpt";
+  assert.deepEqual(await navigation.selectedProjectAgents(), ["codex"]);
+  assert.equal(await navigation.focusSelectedAgent("claude-code"), false);
+  env.EDITORLM_DESKTOP_SELECTED_AGENTS += ",github.copilot-chat";
+  assert.deepEqual(await navigation.selectedProjectAgents(), ["github-copilot", "codex"]);
+  assert.deepEqual(project.hosts, ["claude-code", "github-copilot", "codex"]);
+  project.hosts = ["claude-code"];
+  assert.deepEqual(await navigation.selectedProjectAgents(), []);
+  delete env.EDITORLM_DESKTOP_SELECTED_AGENTS;
+  assert.deepEqual(await navigation.selectedProjectAgents(), ["claude-code"]);
+});
 
 test("registry rejects unknown, non-string and inherited identities", () => {
   for (const host of agentHostIds) { assert.equal(parseAgentHost(host, "fixture"), host); assert.equal(hostFromProviderId(agentHosts[host].providerId, "fixture"), host); }

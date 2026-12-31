@@ -4,7 +4,7 @@ const http = require('node:http');
 const { randomBytes, timingSafeEqual } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const {agentAction} = require('./agent-selection.cjs');
+const {agentAction, startupAction} = require('./agent-selection.cjs');
 const {issueCode} = require('./diagnostics.cjs');
 
 async function startBroker(directory, handle) {
@@ -13,7 +13,7 @@ async function startBroker(directory, handle) {
   const server = http.createServer(async (req, res) => {
     const auth = Buffer.from(req.headers.authorization || '');
     const authorized = !req.headers.origin && auth.length === expected.length && timingSafeEqual(auth, expected);
-    if (!authorized || req.method !== 'POST' || !agentAction(req.url) && !issueCode(req.url) && !['/session', '/refresh', '/sign-out', '/ready', '/update', '/download-update', '/show-update', '/update-offer', '/update-status', '/diagnostics', '/agent-failed', '/agent-status', '/agent-retry', '/workspace-chat', '/workspace-ready', '/workspace-failed', '/workspace-preparing', '/workspace-trust', '/workspace-consent', '/workspace-agent-recovery'].includes(req.url)) {
+    if (!authorized || req.method !== 'POST' || !agentAction(req.url) && !startupAction(req.url) && !issueCode(req.url) && !['/session', '/refresh', '/sign-out', '/ready', '/update', '/download-update', '/show-update', '/update-offer', '/update-status', '/diagnostics', '/agent-failed', '/agent-status', '/agent-retry', '/workspace-chat', '/workspace-ready', '/workspace-failed', '/workspace-preparing', '/workspace-trust', '/workspace-consent', '/workspace-agent-recovery'].includes(req.url)) {
       res.writeHead(403).end(); return;
     }
     try {
