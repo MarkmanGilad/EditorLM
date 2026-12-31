@@ -161,17 +161,21 @@
 
 | מזהה | רכיב | מה ההתאמה עושה | סוג | בדיקה |
 | --- | --- | --- | --- | --- |
-| VIEW-1 | מציג Office | ריווח פסקאות בכותרות. בקלט 0.86.5 שומרים את שם קובץ העובד הקבוע, בבנייה 0.92.0 מאתרים ומאמתים גם את העובד הפעיל של Word | קולנית | `docx-story-spacing.test.cjs`, `scripts/verify-office-vsix.py` |
-| VIEW-2 | Office | מעקב דיסק, ו־`Range: bytes=0-` | קולנית | `preview-refresh.test.cjs`, בודקת רק את הלוגיקה |
+| VIEW-1 | מציג Office | שומרים את ריווח הפסקאות בכותרות העליונות והתחתונות. בקלט ההיסטורי 0.86.5 שם קובץ העובד קבוע. בחבילה המקומית 0.92.3 מאתרים ומאמתים את העובד הפעיל של Word לפי ההפניה מהתצוגה. | קולנית | `desktop/test/docx-story-spacing.test.cjs`, `scripts/verify-office-vsix.py` |
+| VIEW-2 | רענון Office | שומרים על מעקב דיסק ועל `Range: bytes=0-`. מאמתים שקובץ חלקי ורצף כתיבות אינם גורמים לרענון מוקדם, שהתצוגה מתעדכנת פעם אחת בתום השמירה ושכתיבה חוזרת של תוכן זהה אינה מרעננת שוב. | קולנית | `desktop/test/preview-refresh.test.cjs` לבדיקת הלוגיקה. בודקים בנפרד [שמירה בתצוגה הפעילה](Desktop_Package_Upgrade_Checks_HE.md#שמירה-כשהמקור-והתצוגה-המקדימה-פתוחים-יחד) |
 | VIEW-3 | Office | קישורי `editorlm` מתוך Word לעמוד ולשקף | קולנית | `scripts/test-pdf-evidence-click.cjs`, ‏`desktop/test/slide-citation-click.cjs` |
-| VIEW-4 | Office | `ooxmlViewer.mcpServer.enabled` = never ב־`package_pilot.py` | קולנית | — |
+| VIEW-4 | הגדרות Office | בחבילת 0.92.3 ברירת המחדל של `ooxmlViewer.mcpServer.enabled` היא `never`. הבנייה עוצרת כאשר ברירת המחדל שונה. מוודאים שהצגה רגילה משתמשת בגופנים מקומיים ושאין פניות לרשת חיצונית. | קולנית | `scripts/verify-office-vsix.py`, `desktop/package_pilot.py`, בדיקת תעבורה בתצוגה הפעילה |
 | VIEW-5 | תצוגת Markdown המובנית | מעקב דיסק, תמונת מצב ורצף | קולנית | `preview-refresh.test.cjs` |
 | VIEW-6 | תצוגת Markdown המובנית | ניתוב קישורי אסמכתאות לעמוד, לקטע מדיה ולשקף מקורי דרך `editorlm-evidence` | קולנית | `desktop/test/packaged-preview.cjs`, ‏`desktop/test/slide-citation-click.cjs` |
 | VIEW-7 | דוא״ל ‏0.2.7 | מעקב, טעינה ושחרור | קולנית | `test/emailReaderCompatibility.test.cjs`, ‏`scripts/verify-email-vsix.py` |
 | VIEW-8 | Markdown עשיר ‏3.3.11 | מעקב וקישורי `editorlm` לעמוד, לקטע מדיה ולשקף. בודקים גם את מדיניות הקישורים בממשק וגם את הפקודות בצד המארח | קולנית | `scripts/test-rtf-*.cjs`, ‏`desktop/test/slide-citation-click.cjs` |
-| VIEW-9 | מצגות ב־Office ‏0.92.0 | שומרים את `ooxmlViewer.openSlide`, זיהוי הלשונית לפי המצגת, המתנה לטעינת השקפים ואישור הניווט. בודקים את הפקודות במארח ובתצוגה הארוזים. מנגנון ההוספה הישן משמש לבדיקת בסיס 0.86.5 בלבד. קישור `/open-slide` מגיע גם מתוך Word | קולנית | `desktop/test/packaged-preview.cjs`, ‏`desktop/test/slide-citation-click.cjs` ו[נוהל בדיקת השקפים](Desktop_Package_Upgrade_Checks_HE.md#ניווט-לשקפים) |
-| VIEW-10 | תיוג Word | קלט 0.92.0 מכיל את גשר הבחירה. בגרסאות קודמות הקלט 0.86.5 קיבל את הגשר בגרסת 0.86.6 בשלב האריזה. מוודאים התאמה למיקום המבני, דחיית אירוע ישן ושמירת הניווט לשקפים והרענון. | קולנית | `desktop/test/packaged-preview.cjs`, `scripts/test-reading-tags.cjs` |
+| VIEW-9 | מצגות בחבילת Office ‏0.92.3 | שומרים את `ooxmlViewer.openSlide`, זיהוי הלשונית לפי המצגת, המתנה לטעינת השקפים ואישור הניווט. בודקים במארח ובתצוגה הארוזים שקישור `/open-slide` מגיע גם מתוך Word. מנגנון ההוספה הישן משמש לבדיקת בסיס 0.86.5 בלבד. | קולנית | `desktop/test/packaged-preview.cjs`, ‏`desktop/test/slide-citation-click.cjs` ו[נוהל בדיקת השקפים](Desktop_Package_Upgrade_Checks_HE.md#ניווט-לשקפים) |
+| VIEW-10 | תיוג Word | החבילה המקומית 0.92.3 כוללת את גשר הבחירה. בעבר קלט 0.86.5 קיבל את הגשר באריזה ל־0.86.6. בודקים התאמה למיקום המבני, דחיית אירוע ישן, בחירת המופע השני בפסקה מפוצלת, הדגשה חוזרת לאחר שינוי גודל ופתיחה חוזרת, והסתרת סימונים בהדפסה. | קולנית | `desktop/test/packaged-preview.cjs`, `scripts/test-reading-tags.cjs`, `desktop/test/tagging-click.cjs` |
 | VIEW-11 | תיוג וקישורי PDF | אימות אסמכתאות במפענח ובשכבת הקישורים, קבלת ממשק VS Code אחד ושמירת הבחירה בזמן ציור חוזר של סריקה. [בדיקות המעבר למנוע 6](Desktop_Package_Upgrade_Checks_HE.md#בדיקת-מציג-pdf-בעדכון-רכיבים). בודקים את הגרסה, העמוד והבחירה בטקסט הרגיל והסרוק. יש לשמר חזרה להדגשה גם אחרי סיבוב וזום ולמנוע הופעה בהדפסה. | קולנית | `test/viewerMapping.test.ts`, `test/readingSession.test.ts`, `desktop/test/tagging-click.cjs`, `scripts/test-pdf-evidence-click.cjs`, `scripts/test-reading-tags.cjs` |
+| VIEW-12 | טקסט עברי מעורב ב־Word | משמרים כיוון וסדר קריאה בעותק התצוגה גם כשהמשפט מתחיל במונח אנגלי. בודקים סימן מטבע בשני הצדדים, מספר שלילי, סימן כיוון LRM לפני סכום, אחוזים, תאריכים וסעיפי חוק. משווים גם את הטקסט הממופה, גיבוב המקור, היישור המכוון וסדר התאים. | קולנית | `docxBidi.ts`, `docxAnchors.test.ts`, `scripts/test-office-viewer.cjs` |
+| VIEW-13 | פתיחת Word לצד חלון הסוכן | בפסקת גוף עברית המוסתרת כולה מימין בודקים שהגלילה חושפת אותה בפתיחה הראשונה בלי לשנות זום. שומרים גם מיקום ידני אפס ומכבדים יעד ניווט. בודקים מסמך אנגלי, פתיחה חוזרת ומעבר למסמך אחר. | קולנית | `docxViewport.ts`, `scripts/test-office-viewer.cjs` ובדיקת לחיצה בחלון תוכן ברוחב 464 פיקסלים |
+
+בכל יעד הפצה מריצים בדיקת לחיצה בעורך גם **לאחר התקנת העדכון**, עם התוספים שהעורך טען בפועל. מאמתים את הגרסאות והגיבובים, לוחצים על הפניות לשקפים 2 ו־26 באותה מצגת, על הטווח 26–27 ועל קישור לעמוד PDF אחר באותה לשונית. חוזרים על לחיצה לאותו יעד ובודקים שהתג מוביל למופע הנכון גם אחרי פתיחה חוזרת. משווים את המספר וההדגשה הנראים לצילומי המסך. מתעדים בנפרד בדיקות אריזה, בדיקות לחיצה במערכת היעד וסטטוס הפצה. אחסון קלט לבנייה אינו פרסום למשתמשים.
 
 בעדכון רכיבים על בסיס שקדם לתיוג נשארים שני תוספים תואמים בקובץ המלא, גם בעדכון שדילג על גרסת ביניים. [פירוט ותנאי הבדיקה](Desktop_Package_Upgrade_Checks_HE.md#שמירת-התיוג-בעדכון-רכיבים). בודקים גם שהתקנת שמע ל־Codex מוצגת כשלב נפרד בהוספת סוכן. מונים של הורדה חוזרת מתאפסים רק עם הודעה מפורשת.
 
@@ -179,7 +183,7 @@
 
 | מזהה | מקור | שינויים | תיעוד |
 | --- | --- | --- | --- |
-| SRC-1 | `vendor/office-viewer-source` (`upstream-revision.txt`) | מעטפת על בסיס 0.86.1 ומנוע מוצמד 0.92.0 עם עדכוני המקלדת והגופנים. בודקים גם בחירה ביחידת טקסט מפוצלת, קישורים וניווט לשקף לפי VIEW-9 | [מדריך בדיקת 0.92.0](Desktop_Package_Upgrade_Checks_HE.md#בדיקת-מציג-office-בגרסת-0920) ו[קליטת החבילה לבנייה הבאה](Desktop_Package_Upgrade_Checks_HE.md#קליטת-החבילה-לבנייה-הבאה) |
+| SRC-1 | `vendor/office-viewer-source` (`upstream-revision.txt`) | מקור המעטפת הוא 0.86.1. גרסת מנוע הספק `@silurus/ooxml` היא 0.92.0 וגרסת חבילת EditorLM המועמדת היא 0.92.3. בודקים מקלדת, גופנים, פסקאות מעורבות, תיוג, רענון וניווט לפי VIEW-1 עד VIEW-4, VIEW-9, VIEW-10, VIEW-12 ו־VIEW-13. | [בדיקת 0.92.3](Desktop_Package_Upgrade_Checks_HE.md#בדיקת-מציג-office-בגרסת-0923) ו[קליטת החבילה לבנייה הבאה](Desktop_Package_Upgrade_Checks_HE.md#קליטת-החבילה-לבנייה-הבאה) |
 | SRC-2 | `vendor/email-reader` (מ־0.2.6) | פענוח iconv, ‏`dir=auto`, זהות | `UPSTREAM.md` |
 | SRC-3 | `NextGenPowerToys/rtf-markdown-editor` ‏3.3.1, חבילת EditorLM ‏3.3.11 | שמירה, כיווניות וקישורי מקורות לרבות שקפים לפי VIEW-8 | [סקריפט האריזה](../../scripts/build-rtf-editor.cjs) מתעד את מקור 3.3.1. עדיין חסר `UPSTREAM.md` שמפרט את השינויים |
 | SRC-4 | `resources/pdf-viewer` (מ־0.1.11) | עמוד פתיחה, מעבר לעמוד, קישורי אסמכתאות לרבות `/open-slide` | `UPSTREAM.md` · `test/pdfPageNavigation.test.ts` · `desktop/test/slide-citation-click.cjs` |
@@ -205,7 +209,7 @@
 
 - **VSC-3 ו־VSC-8** נשענים על שמות מכווצים, וכנראה יישברו בכל עדכון של VSCodium.
 - **אין בדיקה אוטומטית** ל־VSC-10, ‏VSC-11, ‏VSC-13, ‏COP-2 ו־COP-3. ל־VSC-14 יש בדיקה חלקית בלבד. בדיקת הלחיצה של VIEW-6 מכסה ניווט לשקפים ולעמוד PDF ממופה. יש לבדוק בנפרד קטעי מדיה.
-- **VIEW-1** כתוב עם שם קובץ worker קבוע. שם שמשתנה בגרסה חדשה יעצור את הבנייה.
+- **VIEW-1** תלוי בשם קובץ קבוע רק בבדיקת הקלט ההיסטורי. במנוע 0.92.0 יש לוודא שלתצוגה ולעובד הפעיל של Word אותו תיקון ריווח גם כשהספק משנה את שמות הקבצים.
 - **RTL-2 ו־AG-1** מדלגות בשקט, ולכן צריך לבדוק אותן במפורש.
 - **AG-1** חלה רק על משפחת Codex ‏26.930 ב־Windows. בדוק את הגרסה המוצמדת ב־`desktop/access/agents.json` לפני כל עדכון.
 - **ל־SRC-1 ול־SRC-3** אין `UPSTREAM.md`, ולכן קשה להשוות אותם לגרסה חדשה של הספק.
