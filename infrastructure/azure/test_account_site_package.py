@@ -36,6 +36,10 @@ class AccountSitePackageTests(unittest.TestCase):
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import web_app, legal_hold_admin_routes
+import desktop_component_policy
+from pathlib import Path
+assert desktop_component_policy.trust_file() == Path.cwd() / "capability-trust.json"
+assert desktop_component_policy.trust_file().is_file()
 from landing_routes import register_landing_routes
 from legal_routes import LEGAL_FILES, register_legal_routes
 app=FastAPI(); register_landing_routes(app,'https://isolated.invalid'); register_legal_routes(app)
@@ -74,7 +78,8 @@ else: raise AssertionError('missing deployment configuration must not start the 
         copy = self.folder / 'copy'
         service = copy / 'gateway/account-service'
         for name, data in files.items():
-            if name.startswith('site/'): target = service / name.removeprefix('site/')
+            if name == 'site/capability-trust.json': target = copy / 'resources' / 'capability-trust.json'
+            elif name.startswith('site/'): target = service / name.removeprefix('site/')
             elif name == 'requirements.txt': target = service / name
             elif name.startswith('deployment/'): target = copy / 'infrastructure/azure/accounts' / name.removeprefix('deployment/')
             else: continue
@@ -82,6 +87,13 @@ else: raise AssertionError('missing deployment configuration must not start the 
         (service / 'private.env').write_text('synthetic-private-key')
         (service / 'legal/unapproved-candidate.html').write_text('not approved')
         self.assertEqual(sources(copy), files)
+        trust = copy / 'resources' / 'capability-trust.json'
+        keys = trust.read_bytes()
+        self.assertEqual(keys, files['site/capability-trust.json'])
+        trust.unlink()
+        with self.assertRaises(ValueError):
+            sources(copy)
+        trust.write_bytes(keys)
         (service / 'legal_hold_admin_routes.py').unlink()
         with self.assertRaisesRegex(ValueError, 'dependency_missing:legal_hold_admin_routes'):
             sources(copy)

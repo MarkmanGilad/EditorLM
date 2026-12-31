@@ -1,6 +1,6 @@
 """Issue short-lived links to approved native installers."""
-import base64
 import school_package
+from desktop_component_policy import component_offer
 import html
 import json
 import logging
@@ -230,25 +230,24 @@ def component_catalog(identity=None):
     return result
 
 
+def _public_mac_installer():
+    return available_installers().get("macos")
+
+
 def _components(file):
     if not file:
         return {}
     raw = Path(file).read_bytes()
     if len(raw) > 32768:
         raise ValueError("invalid component catalog")
+    entries = json.loads(raw)
+    if not isinstance(entries, dict):
+        raise ValueError("invalid component catalog")
     result = {}
-    for platform, row in json.loads(raw).items():
-        if platform not in PLATFORMS or row.get("state") != "released":
-            continue
-        if public_desktop() and platform == "macos":
-            continue
-        envelope = row["envelope"]
-        manifest = json.loads(base64.urlsafe_b64decode(envelope["payload"] + "==="))
-        if (manifest["platform"] != platform or manifest["kind"] != "editorlm.desktop-components.v1"
-                or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", manifest["version"])
-                or not re.fullmatch(r"[0-9a-f]{64}",manifest["sha256"])):
-            raise ValueError("invalid component identity")
-        result[platform] = {"version":manifest["version"],"file":f'EditorLM-Components-{manifest["version"]}.json.gz',"envelope":envelope}
+    for platform, row in entries.items():
+        offer = component_offer(platform, row, mac_installer=_public_mac_installer if public_desktop() else None)
+        if offer:
+            result[platform] = offer
     return result
 
 

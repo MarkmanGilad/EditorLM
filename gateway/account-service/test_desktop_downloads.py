@@ -1,7 +1,7 @@
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import json
-import base64
+from test_desktop_component_policy import fixture_key, release, base_installer
 from io import BytesIO
 from zipfile import ZipFile
 import hashlib
@@ -106,15 +106,13 @@ class DownloadTests(unittest.TestCase):
 
     def test_private_component_catalog_never_replaces_regular_updates_for_other_accounts(self):
         def catalog(version):
-            manifest = {"platform":"windows", "kind":"editorlm.desktop-components.v1",
-                        "version":version, "sha256":"d"*64}
-            payload = base64.urlsafe_b64encode(json.dumps(manifest).encode()).decode()
-            return json.dumps({"windows":{"state":"released", "envelope":{"payload":payload, "signature":"test"}}})
+            return json.dumps({"windows": release(key, "windows", version=version)})
         url = "/download/components?platform=windows"
         headers = {"authorization":"Bearer member"}
         self.billing["desktop_access"] = True
         with TemporaryDirectory() as folder:
             regular, private = Path(folder) / "regular", Path(folder) / "private"
+            key = fixture_key(self, folder)
             regular.write_text(catalog("2.7.45"))
             private.write_text(catalog("2.7.47"))
             with patch.dict(os.environ, {"EDITORLM_DESKTOP_COMPONENT_CATALOG":str(regular),
@@ -138,6 +136,33 @@ class DownloadTests(unittest.TestCase):
                 expect("2.7.48")
                 self.billing["desktop_access"] = False
                 self.assertEqual(self.client.get(url, headers=headers).status_code, 403)
+
+    def test_mac_components_require_live_access_and_signed_release_without_school(self):
+        url = "/download/components?platform=macos"
+        headers = {"authorization": "Bearer member"}
+        self.billing["desktop_access"] = True
+        with TemporaryDirectory() as folder:
+            key = fixture_key(self, folder)
+            catalog, installers = Path(folder)/"components", Path(folder)/"installers"
+            installers.write_text(json.dumps({"macos": base_installer()}))
+            mac = release(key, "macos", minBase="2.7.45")
+            catalog.write_text(json.dumps({"macos": mac, "windows": release(key, "windows")}))
+            with patch.dict(os.environ, {"EDITORLM_DESKTOP_PUBLIC_TRIAL": "true",
+                                         "EDITORLM_DESKTOP_RELEASE_CATALOG": str(installers),
+                                         "EDITORLM_DESKTOP_COMPONENT_CATALOG": str(catalog)}, clear=True):
+                self.assertEqual(self.client.get(url).status_code, 303)
+                self.assertIn("/sign-in", self.client.get(url).headers["location"])
+                response = self.client.get(url, headers=headers)
+                self.assertEqual(response.status_code, 303)
+                self.assertEqual(urlsplit(response.headers["location"]).path,
+                                 "/desktop-installers/2.7.48/macos/EditorLM-Components-2.7.48.json.gz")
+                self.assertEqual(self.client.get("/download/school-mcp/access", headers=headers).status_code, 403)
+                self.billing["desktop_access"] = False
+                self.assertEqual(self.client.get(url, headers=headers).status_code, 403)
+                self.billing["desktop_access"] = True
+                mac["state"] = "verified"
+                catalog.write_text(json.dumps({"macos": mac}))
+                self.assertEqual(self.client.get(url, headers=headers).status_code, 404)
 
     def test_school_distribution_never_imports_personal_files_or_teacher_identity(self):
         archive, bundle = school_package.archive(), school_package.bundle()

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from desktop_lease import issue_desktop_lease, register_desktop_lease
+from test_desktop_component_policy import fixture_key, release, base_installer
 
 
 class DesktopEntitlementTests(unittest.TestCase):
@@ -31,6 +32,35 @@ class DesktopEntitlementTests(unittest.TestCase):
         self.assertEqual((claims["sub"], claims["aud"]), ("owner", "editorlm-desktop"))
         return claims["exp"] - claims["iat"]
 
+    def test_mac_component_offer_is_independent_of_school_and_does_not_replace_the_installer(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        app, provider, gateway = FastAPI(), Mock(), Mock()
+        provider.verified_user.return_value = {"id":"ordinary", "email":"test@example.test"}
+        gateway.billing.return_value = dict(self.billing, desktop_access=True)
+        register_desktop_lease(app, provider, gateway)
+        with TemporaryDirectory() as folder:
+            key = fixture_key(self, folder)
+            installers = Path(folder) / "installers"
+            components = Path(folder) / "components"
+            installers.write_text(json.dumps({"macos": base_installer()}))
+            mac, win = release(key, "macos", minBase="2.7.45"), release(key, "windows")
+            components.write_text(json.dumps({"macos": mac, "windows": win}))
+            config = {"EDITORLM_DESKTOP_PUBLIC_TRIAL":"true",
+                      "EDITORLM_DESKTOP_LEASE_PRIVATE_KEY":base64.b64encode(self.signer.private_bytes_raw()).decode(),
+                      "EDITORLM_DESKTOP_RELEASE_CATALOG":str(installers),
+                      "EDITORLM_DESKTOP_COMPONENT_CATALOG":str(components)}
+            with patch.dict(os.environ, config, clear=True), TestClient(app) as client:
+                def request():
+                    return client.post("/api/desktop/entitlement", headers={"Authorization":"Bearer member"})
+                data = request().json()
+                self.assertEqual(data["components"], {"macos":mac["envelope"],"windows":win["envelope"]})
+                self.assertEqual(data["releases"]["macos"]["version"], "2.7.45")
+                components.write_text(json.dumps({"macos": win, "windows": win}))
+                self.assertEqual(request().json()["components"], {"windows":win["envelope"]})
+                gateway.billing.return_value["plan_active"] = False
+                self.assertEqual(request().status_code, 403)
+
     def test_private_updates_use_the_verified_desktop_user_and_recheck_each_request(self):
         from tempfile import TemporaryDirectory
         from pathlib import Path
@@ -41,10 +71,7 @@ class DesktopEntitlementTests(unittest.TestCase):
         register_desktop_lease(app, provider, gateway)
         with TemporaryDirectory() as folder:
             private = Path(folder) / "private.json"
-            payload = base64.urlsafe_b64encode(json.dumps({
-                "kind":"editorlm.desktop-components.v1", "platform":"windows",
-                "version":"2.7.47", "sha256":"d"*64}).encode()).decode()
-            envelope = {"payload":payload, "signature":"test"}
+            envelope = release(fixture_key(self, folder), "windows", version="2.7.47")["envelope"]
             private.write_text(json.dumps({"windows":{"state":"released","envelope":envelope}}))
             config = {"EDITORLM_DESKTOP_PUBLIC_TRIAL":"true",
                       "EDITORLM_DESKTOP_LEASE_PRIVATE_KEY":base64.b64encode(self.signer.private_bytes_raw()).decode(),

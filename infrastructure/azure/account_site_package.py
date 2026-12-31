@@ -71,6 +71,8 @@ def sources(root):
         data = path.read_bytes()
         if not 0 < len(data) <= 2 * 1024 * 1024: raise ValueError('account_package_asset_size')
         files['site/' + name] = data if name.endswith('.webp') else data.replace(b'\r\n', b'\n')
+    # Use the identical public keys embedded by desktop/package_pilot.py.
+    files['site/capability-trust.json'] = source_bytes(Path(root) / 'resources' / 'capability-trust.json')
     files['requirements.txt'] = source_bytes(folder / 'requirements.txt')
     for name in DEPLOYMENT_ASSETS:
         files['deployment/' + name] = source_bytes(Path(root) / 'infrastructure/azure/accounts' / name)
