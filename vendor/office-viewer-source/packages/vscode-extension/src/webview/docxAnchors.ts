@@ -1,17 +1,18 @@
 import JSZip from 'jszip';
+import { separateHebrewRuns } from './docxBidi';
 
 const WORD = ['http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'http://purl.oclc.org/ooxml/wordprocessingml/main'];
 const REL = ['http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'http://purl.oclc.org/ooxml/officeDocument/relationships'];
 
 function parseXml(value: string): Document {
   const parsed = new DOMParser().parseFromString(value, 'application/xml');
-  if (parsed.getElementsByTagName('parsererror').length) throw new Error('Invalid DOCX hyperlink XML.');
+  if (parsed.getElementsByTagName('parsererror').length) throw new Error('Invalid DOCX preview XML.');
   return parsed;
 }
 
 /** Normalize only the viewer's in-memory copy. A shared relationship can have
  * different w:anchor values, so each anchored link needs its own relationship. */
-export async function preserveExternalAnchors(buffer: ArrayBuffer): Promise<ArrayBuffer> {
+export async function prepareDocxPreview(buffer: ArrayBuffer): Promise<ArrayBuffer> {
   const zip = await JSZip.loadAsync(buffer);
   let changed = false;
   for (const name of Object.keys(zip.files)) {
@@ -19,15 +20,19 @@ export async function preserveExternalAnchors(buffer: ArrayBuffer): Promise<Arra
     const slash = name.lastIndexOf('/');
     const relName = `${name.slice(0, slash + 1)}_rels/${name.slice(slash + 1)}.rels`;
     const relFile = zip.file(relName);
-    if (!relFile) continue;
+    const main = name === 'word/document.xml';
+    if (!relFile && !main) continue;
     const xml = await zip.file(name)!.async('string');
-    if (!xml.includes('hyperlink')) continue;
+    const anchors = relFile && xml.includes('hyperlink');
+    const bidi = main && xml.includes('bidi') && /[א-ת]/.test(xml);
+    if (!anchors && !bidi) continue;
     const part = parseXml(xml);
-    const rels = parseXml(await relFile.async('string'));
-    const relationships = Array.from(rels.documentElement.children);
+    const mixed = bidi && WORD.some(ns => separateHebrewRuns(part, ns));
+    const rels = anchors ? parseXml(await relFile.async('string')) : undefined;
+    const relationships = rels ? Array.from(rels.documentElement.children) : [];
     const ids = new Set(relationships.map(r => r.getAttribute('Id')));
     let serial = 0, partChanged = false;
-    for (const ns of WORD) {
+    if (rels) for (const ns of WORD) {
       for (const link of Array.from(part.getElementsByTagNameNS(ns, 'hyperlink'))) {
         const anchor = link.getAttributeNS(ns, 'anchor');
         const relNs = REL.find(n => link.hasAttributeNS(n, 'id'));
@@ -49,10 +54,10 @@ export async function preserveExternalAnchors(buffer: ArrayBuffer): Promise<Arra
         partChanged = true;
       }
     }
-    if (partChanged) {
+    if (partChanged || mixed) {
       const serializer = new XMLSerializer();
       zip.file(name, serializer.serializeToString(part));
-      zip.file(relName, serializer.serializeToString(rels));
+      if (partChanged && rels) zip.file(relName, serializer.serializeToString(rels));
       changed = true;
     }
   }

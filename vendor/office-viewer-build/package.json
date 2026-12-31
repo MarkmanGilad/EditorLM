@@ -1,5 +1,5 @@
 {
-  "version": "0.92.0",
+  "version": "0.92.3",
   "dependencies": {
     "@silurus/ooxml": "0.92.0",
     "@types/node": "^22.20.1",

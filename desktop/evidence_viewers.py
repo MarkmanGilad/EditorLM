@@ -52,7 +52,7 @@ def adapt_preview_refresh(folder, name):
     data = entry.read_bytes()
     helper = b'require("./editorlm-preview-refresh.cjs")'
     if name == "office-open-xml-viewer":
-        if json.loads((folder / "package.json").read_bytes())["version"] == "0.92.0":
+        if json.loads((folder / "package.json").read_bytes())["version"] in ("0.92.0", "0.92.1", "0.92.2", "0.92.3"):
             # Source builds carry the shared observer and range read directly.
             webview = (folder / "dist/webview.js").read_bytes()
             shared = Path(__file__).resolve().parents[1] / "resources/preview-refresh.cjs"
@@ -189,7 +189,7 @@ def adapt_desktop_links(folder, name):
         file = folder / "dist/extension.js"
         data = file.read_bytes()
         manifest = json.loads((folder / "package.json").read_bytes())
-        if manifest["version"] == "0.92.0":
+        if manifest["version"] in ("0.92.0", "0.92.1", "0.92.2", "0.92.3"):
             web = (folder / "dist/webview.js").read_bytes()
             workers = [(folder / "dist" / path.decode()).read_bytes()
                        for path in set(re.findall(rb'assets/render-worker-[\w-]+\.js', web))]
@@ -198,12 +198,17 @@ def adapt_desktop_links(folder, name):
             if b'"ooxmlViewer.openSlide"' not in data or any(
                     item.replace(b"\r\n", b"\n").count(predicate) != 1 for item in (web, word)):
                 raise ValueError("Review Office spacing or slide navigation")
+            if manifest["version"] in ("0.92.1", "0.92.2", "0.92.3") and not all(
+                    marker in web for marker in (b'w:rtl', b'xml:space', b'Invalid DOCX preview XML.')):
+                raise ValueError("Review Office Hebrew preview direction")
+            if manifest["version"] in ("0.92.2", "0.92.3") and b'editorlmWordPan' not in web:
+                raise ValueError("Review Office narrow viewport")
         else:
             adapt_word_story_spacing(folder, rebuilt=b'"ooxmlViewer.openSlide"' in data)
         if b'"ooxmlViewer.openSlide"' in data:
             # A rebuilt maintained extension already has both handlers. Never
             # inject a second copy or accept a partial upstream implementation.
-            if (manifest.get("version") not in ("0.86.6", "0.92.0") or b'wordReadingApi' not in data
+            if (manifest.get("version") not in ("0.86.6", "0.92.0", "0.92.1", "0.92.2", "0.92.3") or b'wordReadingApi' not in data
                     or b'editorlm-reading-tags/v1' not in data
                     or b'elm-reading-chip' not in (folder / "dist/webview.js").read_bytes()):
                 raise ValueError("Review built-in Office reading integration")
