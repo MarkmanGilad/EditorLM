@@ -85,7 +85,7 @@ async function session(s,receiptDir,options={}) {
   const controller=new AbortController();
   const origin='http://127.0.0.1:3100';
   const api=classroom({mode:'transfer',loadClient:async()=>({client_id:'mock',client_secret:'demo'}),
-    openBrowser:s.openBrowser,origin,signal:controller.signal,fetcher:s.fetcher,receiptDir,...options});
+    openBrowser:s.openBrowser,origin,signal:controller.signal,fetcher:s.fetcher,receiptDir,authorize:async()=>true,...options});
   const run=(action,values={})=>api.run({action,...values});
   const login=new URL((await run('authorize')).login);
   assert.doesNotMatch(login.searchParams.get('scope'),/drive/);

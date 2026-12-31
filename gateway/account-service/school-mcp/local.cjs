@@ -8,7 +8,8 @@ const { login, connectWebtop, sections } = require('./portal.cjs');
 const { openWebtop } = require('./webtop.cjs');
 const { validQuestion, describe, rankTables } = require('./search.cjs');
 const { snapshot } = require('./gradebook.cjs');
-const { vault } = require('./vault.cjs');
+const { schoolVault } = require('./vault.cjs');
+const { schoolAccess } = require('./access.cjs');
 const { batchError } = require('./transfer.cjs');
 
 const closed = 'No school content shared.';
@@ -34,6 +35,12 @@ async function present(section, signal, options = {}) {
   const stop = new AbortController();
   let classroom;
   if ((!google && !sections.includes(section)) || pending.size || signal?.aborted) throw Error('unavailable');
+  const authorize = options.authorize ?? schoolAccess;
+  const permitted = async () => {
+    try { return await authorize() === true && !signal?.aborted && !stop.signal.aborted; }
+    catch { return false; }
+  };
+  if (!await permitted() || pending.size) throw Error('unavailable');
   const teacher = section === 'teacher_grades';
   const question = teacher && validQuestion(options.question) ? options.question : '';
   const grades = teacher || section === 'grades_connection';
@@ -41,7 +48,7 @@ async function present(section, signal, options = {}) {
   const checking = grades || section === 'connection';
   const ttl = options.ttl ?? (options.localOnly || teacher || google ? 600000 : 180000);
   const expiresAt = Date.now() + ttl;
-  const store = options.store ?? vault();
+  const store = options.store ?? schoolVault();
   let token = crypto.randomBytes(32).toString('hex');
   let complete, timer, origin, session, site, preview, browser, busy = false, ended = false;
   const result = new Promise(resolve => { complete = resolve; });
@@ -60,6 +67,7 @@ async function present(section, signal, options = {}) {
       if (busy) return reply(409,{});
       busy=true;
       try {
+        if (!await permitted()) { reply(403,{}); return finish(); }
         await classroom.callback(new URL(req.url,origin));
         if (ended) return reply(410,{});
         // A fresh ticket invalidates the pre-login tab and any prior preview.
@@ -106,6 +114,9 @@ async function present(section, signal, options = {}) {
         reply(200, {});
         return finish();
       }
+      // Recheck after a tab has been left open. Never reuse the authorization
+      // from discovery, download or a previous preview.
+      if (!await permitted()) { reply(403,{}); return finish(); }
       if (action === 'approve' && !options.localOnly && preview && input.ticket === preview.ticket) {
         reply(200, {});
         return finish(preview.text);
@@ -285,7 +296,7 @@ async function present(section, signal, options = {}) {
     origin = 'http://127.0.0.1:' + server.address().port;
     if (google) classroom=require('./classroom.cjs').classroom({mode:options.mode,origin,signal:stop.signal,
       localOnly:!!options.localOnly,receiptDir:options.receiptDir,
-      loadClient:options.loadClient,openBrowser:options.openWebtop ?? openWebtop,fetcher:options.fetcher});
+      authorize:permitted,loadClient:options.loadClient,openBrowser:options.openWebtop ?? openWebtop,fetcher:options.fetcher});
     try {
       let url=origin + (checking || options.webtop ? '/#webtop-' : '/#') + token;
       if(google && options.localOnly && options.autoGoogle && (await classroom.run({action:'state'})).configured)

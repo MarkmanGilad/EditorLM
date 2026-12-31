@@ -76,6 +76,10 @@ def register_landing_routes(app, account_origin, *, credit_legal=None, downloads
         def school_download(request: Request):
             return downloads.download(request, None, school=True)
 
+        @app.get("/download/school-mcp/access", include_in_schema=False)
+        def school_access(request: Request):
+            return downloads.download(request, None, school=True, school_mode="access")
+
         @app.get("/download/school-mcp/manifest", include_in_schema=False)
         def school_manifest(request: Request):
             return downloads.download(request, None, school=True, school_mode="manifest")

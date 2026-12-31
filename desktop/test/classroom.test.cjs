@@ -59,7 +59,7 @@ test('local transfer never sends grades to host and cannot be forced, replayed o
   const controller=new AbortController();
   let ready;
   const url=new Promise(r=>{ready=r;});
-  const result=present('classroom',controller.signal,{mode:'transfer',launch:ready,openWebtop:async()=>({
+  const result=present('classroom',controller.signal,{authorize:async()=>true,mode:'transfer',launch:ready,openWebtop:async()=>({
     close:async()=>{},read:async(_,args)=>{
       if(args.mode==='editor')return [{title:'Test',headers:['Name','Grade'],rows:[{cells:['A',''],editable:[1]}]}];
       writes++;assert.equal(args.plan.changes[0].value,'80'); return {count:1,total:1};
@@ -142,7 +142,7 @@ test('one click starts account chooser, rotates the local ticket, shows courses 
   const stop=new AbortController();
   let ready;
   const url=new Promise(r=>{ready=r;});
-  const result=present('classroom',stop.signal,{mode:'grades',localOnly:true,autoGoogle:true,
+  const result=present('classroom',stop.signal,{authorize:async()=>true,mode:'grades',localOnly:true,autoGoogle:true,
     launch:ready,loadClient:async()=>client.installed,fetcher:async(url,opts)=>
       opts.method==='POST'?{access_token:'private'}:{courses:[{name:'Sample'}]}});
   try{

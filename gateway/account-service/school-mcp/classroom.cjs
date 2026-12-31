@@ -157,7 +157,7 @@ async function batchSource(get,course,selected) {
   return {courseId,roster,tasks};
 }
 
-function classroom({mode,origin,signal,openBrowser,fetcher=request,loadClient=desktopClient,localOnly=false,receiptDir}) {
+function classroom({mode,origin,signal,openBrowser,authorize,fetcher=request,loadClient=desktopClient,localOnly=false,receiptDir}) {
   let oauth,access,withDrive=false,courses=[],works=[],course,work,records=[],grids=[],plan,browser,source;
   const allowBatch=mode==='transfer' || (mode==='grades' && localOnly);
   let sheet,batch,store,progress,batchBrowser=false;
@@ -262,7 +262,7 @@ function classroom({mode,origin,signal,openBrowser,fetcher=request,loadClient=de
         batch=sheet=undefined;
         progress={finished:0,remaining:approved.selected.length};
         try {
-          return await applyBatch(approved.prepared,{browser,store,signal,
+          return await applyBatch(approved.prepared,{browser,store,signal,authorize,
             refresh:()=>batchSource(get,course,approved.selected),onProgress:value=>{progress=value;}});
         } finally { progress=undefined; }
       }
@@ -344,6 +344,8 @@ function classroom({mode,origin,signal,openBrowser,fetcher=request,loadClient=de
     }
     if(action==='apply' && plan && input.ticket===plan.ticket && input.confirm===true && plan.changes.length){
       const current=plan; plan=undefined; grids=[];
+      signal.throwIfAborted();
+      if (typeof authorize!=='function' || await authorize() !== true) throw Error('unavailable');
       signal.throwIfAborted();
       return browser.read('teacher_grades',{mode:'fill',plan:current});
     }

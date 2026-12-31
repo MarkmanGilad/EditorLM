@@ -35,7 +35,7 @@ test('real clicks through local Classroom and isolated Hebrew gradebook includin
   async function start({create=false}={}) {
     let ready;
     const url=new Promise(resolve=>{ready=resolve;});
-    result=present('classroom',controller.signal,{mode:'grades',launch:ready,localOnly:true,autoGoogle:true,
+    result=present('classroom',controller.signal,{authorize:async()=>true,mode:'grades',launch:ready,localOnly:true,autoGoogle:true,
       receiptDir:path.join(tmp,'receipts'),openWebtop:site.openWebtop,fetcher:s.fetcher,
       loadClient:async()=>({client_id:'dummy.apps.googleusercontent.com',client_secret:'sample'})});
     const login=new URL(await url);

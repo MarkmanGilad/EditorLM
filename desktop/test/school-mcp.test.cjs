@@ -8,7 +8,7 @@ const { PassThrough } = require('node:stream');
 const root = process.env.EDITORLM_TEST_SCHOOL_DIR ?? path.resolve(__dirname, '../../gateway/account-service/school-mcp');
 const { start } = require(path.join(root, 'school.cjs'));
 const { present, closed } = require(path.join(root, 'local.cjs'));
-const { vault } = require(path.join(root, 'vault.cjs'));
+const { vault, schoolVault } = require(path.join(root, 'vault.cjs'));
 const { login, connectWebtop } = require(path.join(root, 'portal.cjs'));
 const account = { username: 'synthetic-parent', password: 'not-real-secret', semel: '123456' };
 const json = (data, headers = {}) => new Response(JSON.stringify(data), { headers });
@@ -35,6 +35,89 @@ test('Windows DPAPI uses the current user, binds to the portal and detects tampe
   v.remove('mashov');
   assert.equal(v.exists('mashov'), false);
   assert.throws(() => v.remove('../escape'));
+});
+
+test('Desktop account switch isolates saved logins even in the same Windows profile',
+  {skip:process.platform !== 'win32'}, async t => {
+  assert.ok(process.env.EDITORLM_TEST_REPORT);
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'school-accounts-'));
+  t.after(() => fs.rmSync(folder, {recursive:true, force:true}));
+  const desktop = id => schoolVault({folder, env:{EDITORLM_DESKTOP_OWNER:id}});
+  const a = desktop('teacher-a'), b = desktop('teacher-b'), local = vault(folder);
+  const other = {...account, username:'synthetic-teacher-b', password:'different'};
+  await local.store('mashov', account);
+  assert.equal(a.exists('mashov'), false);
+  assert.equal(b.exists('mashov'), false);
+  await a.store('mashov',account);
+  const first = fs.readdirSync(folder).find(f => f !== 'mashov.dpapi');
+  assert.match(first,/^mashov\.[0-9a-f]{64}\.dpapi$/);
+  assert.deepEqual(await desktop('teacher-a').read('mashov'), account);
+  assert.equal(b.exists('mashov'), false);
+  await assert.rejects(b.read('mashov'));
+  assert.throws(() => b.remove('mashov'));
+  await b.store('mashov', other);
+  assert.deepEqual(await b.read('mashov'), other);
+  const second = fs.readdirSync(folder).find(f => f !== first && f !== 'mashov.dpapi');
+  fs.copyFileSync(path.join(folder,first),path.join(folder,second));
+  await assert.rejects(b.read('mashov'));
+  b.remove('mashov');
+  assert.deepEqual(await a.read('mashov'), account);
+  assert.deepEqual(await local.read('mashov'), account);
+});
+
+test('Desktop account switch separates macOS Keychain services without exposing account IDs', async () => {
+  const items = new Map();
+  const execute = async (_, args, input) => {
+    if (args[0] === '-i') {
+      const [, service, data] = /^add-generic-password -s (com\.editorlm\.school-mcp\.[a-f0-9]{64}) -a mashov -w ([a-zA-Z0-9+/=]+)\n$/.exec(input);
+      items.set(service, data);
+      return '';
+    }
+    const service = args[2];
+    if (!items.has(service)) throw Object.assign(Error('missing'),{code:44});
+    if (args[0] === 'delete-generic-password') return items.delete(service);
+    return args[5] === '-w' ? items.get(service) : '';
+  };
+  const login = id => schoolVault({env:{EDITORLM_DESKTOP_OWNER:id}, platform:'darwin', execute});
+  const a = login('teacher-a'), b = login('teacher-b');
+  await a.store('mashov',account);
+  assert.equal(await b.exists('mashov'),false);
+  await assert.rejects(b.read('mashov'));
+  await b.store('mashov',{...account,username:'second'});
+  assert.equal(items.size,2);
+  await b.remove('mashov');
+  assert.deepEqual(await login('teacher-a').read('mashov'),account);
+});
+
+test('The vault never reads standalone credentials. A test grant without a vault cannot reuse saved logins', async t => {
+  for (const args of [
+    {env:{},directory:'/profile/agents/codex/school-mcp/0.8.2'},
+    {env:{},directory:'C:\\profile\\agents\\codex\\school-mcp\\0.8.2'},
+    {env:{}},
+    {env:{EDITORLM_DESKTOP_SESSION_FILE:'never-read'}},
+    {env:{EDITORLM_DESKTOP_OWNER:'../invalid'}}
+  ]) {
+    const store = schoolVault({...args, execute:()=>assert.fail('unexpected vault access')});
+    for (const name of ['exists','read','store','remove'])
+      await assert.rejects(store[name]('mashov',account),/account unavailable/);
+  }
+  const store = schoolVault({env:{EDITORLM_DESKTOP_OWNER:''}});
+  let logins = 0;
+  const {send,result} = await openReview(t,{store, login:async (_,credentials)=>{
+    assert.deepEqual(credentials,account);
+    logins++;
+    return {students:['synthetic']};
+  }});
+  const state = await (await send('state')).json();
+  assert.equal(state.saved,false);
+  assert.equal(state.unavailable,true);
+  assert.equal((await send('login',{saved:true})).status,503);
+  assert.equal((await send('remove')).status,503);
+  assert.equal(logins,0);
+  assert.equal((await send('login',{saved:false,...account})).status,200);
+  assert.equal(logins,1);
+  await send('cancel');
+  assert.equal(await result,closed);
 });
 
 test('Keychain adapter scopes entries and keeps credentials out of arguments', async () => {
@@ -206,6 +289,7 @@ async function openReview(t, options = {}, section = 'homework') {
   const url = new Promise(resolve => { open = resolve; });
   const control = new AbortController();
   const result = present(section, control.signal, {
+    authorize:async()=>true,
     store: { exists: () => false },
     login: async () => ({ students: ['first','second'], read: async (_,i) => ['private-' + i] }),
     launch: open, ...options
@@ -262,15 +346,17 @@ test('MCP discovery, cancellation, input validation and error redaction', async 
     if (section === 'schedule') throw Error(account.password);
     await new Promise(resolve => signal.addEventListener('abort', resolve));
     return 'private';
-  });
+  },async()=>true);
   const request = (id,method,params) => input.write(JSON.stringify({jsonrpc:'2.0',id,method,params})+'\n');
   const call = (id, args) => request(id, 'tools/call', {name:'school_view',arguments:args});
   request(1,'initialize',{protocolVersion:'2025-06-18'});
   request(2,'tools/list');
+  await new Promise(resolve=>setImmediate(resolve));
   call(3,{section:'schedule',approve:true});
   call(4,{section:'schedule'});
   await new Promise(resolve=>setImmediate(resolve));
   call(5,{section:'students'});
+  await new Promise(resolve=>setImmediate(resolve));
   request(undefined,'notifications/cancelled',{requestId:5});
   input.end();
   await new Promise(resolve=>setImmediate(resolve));
@@ -338,9 +424,10 @@ test('search question stays local, rescans invalidate approvals and unshared out
 test('MCP search takes one question and rejects approval, credentials, URLs and browser inputs',async ()=>{
   const input=new PassThrough(), output=new PassThrough(), replies=[], calls=[];
   output.on('data',buf=>replies.push(JSON.parse(buf)));
-  start(input,output,async(section,signal,opts)=>{calls.push({section,opts});return closed;});
+  start(input,output,async(section,signal,opts)=>{calls.push({section,opts});return closed;},async()=>true);
   const request=(id,method,params)=>input.write(JSON.stringify({jsonrpc:'2.0',id,method,params})+'\n');
   request(0,'tools/list');
+  await new Promise(r=>setImmediate(r));
   for(const [i,args] of [{question,approve:true},{question,url:'fake'},{question:'סיסמה'},{question}].entries())
     request(i+1,'tools/call',{name:'smartschool_search',arguments:args});
   await new Promise(r=>setImmediate(r));
@@ -369,4 +456,36 @@ test('mixed classes, missing dates and named subjects do not imply arbitrary ord
     'ממוצע במתמטיקה',false);
   assert.deepEqual(c.columns,[2]);
   assert.equal(describe('מי קיבל פחות מ־60 בלי שמות').names,false);
+});
+
+test('discovery and calls both deny an unlisted account. No local view or result after revocation',async()=>{
+  for (const failure of ['deny','offline','revoke']) {
+    const input=new PassThrough(),output=new PassThrough(),lines=[];
+    output.on('data',b=>lines.push(JSON.parse(b)));
+    let opened=0;
+    start(input,output,async()=>{opened++;return 'private';},async()=>{
+      if (failure==='offline') throw Error('hidden');
+      return failure==='revoke' && !opened;
+    });
+    input.write(JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})+'\n');
+    await new Promise(r=>setImmediate(r));
+    input.write(JSON.stringify({jsonrpc:'2.0',id:2,method:'tools/call',params:{name:'school_view',arguments:{section:'students'}}})+'\n');
+    await new Promise(r=>setImmediate(r));
+    input.end();
+    assert.equal(lines[0].result.tools.length,failure==='revoke'?5:0);
+    assert.equal(lines[1].error.code,-32603);
+    assert.equal(opened,failure==='revoke'?1:0);
+    assert.doesNotMatch(JSON.stringify(lines[1]),/private|hidden/);
+  }
+});
+
+test('a previously opened local preview cannot be approved after revocation',async t=>{
+  let allowed=true;
+  const {send,result}=await openReview(t,{authorize:async()=>allowed});
+  assert.equal((await send('login',{...account,saved:false})).status,200);
+  const {ticket}=await (await send('read',{index:0})).json();
+  allowed=false;
+  assert.equal((await send('approve',{ticket})).status,403);
+  assert.equal(await result,closed);
+  await assert.rejects(present('homework',new AbortController().signal,{authorize:async()=>false,launch:()=>assert.fail()}));
 });

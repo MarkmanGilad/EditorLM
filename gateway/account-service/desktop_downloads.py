@@ -215,8 +215,22 @@ def unsigned_windows_approved(platform, row):
     return approved(platform, row, os.environ.get("EDITORLM_DESKTOP_UNSIGNED_WINDOWS_APPROVAL"))
 
 
-def component_catalog():
-    file = os.environ.get("EDITORLM_DESKTOP_COMPONENT_CATALOG")
+def component_catalog(identity=None):
+    # The regular feed is independent. The teacher build has its own private
+    # catalog and must never displace a newer general update.
+    result = _components(os.environ.get("EDITORLM_DESKTOP_COMPONENT_CATALOG"))
+    if school_package.allowed(identity):
+        try:
+            row = _components(os.environ.get("EDITORLM_SCHOOL_WINDOWS_COMPONENT_CATALOG")).get("windows")
+            current = result.get("windows", {}).get("version", "0.0.0")
+            if row and tuple(map(int, row["version"].split("."))) > tuple(map(int, current.split("."))):
+                result["windows"] = row
+        except CATALOG_ERRORS:
+            pass
+    return result
+
+
+def _components(file):
     if not file:
         return {}
     raw = Path(file).read_bytes()
@@ -291,18 +305,19 @@ class DesktopDownloads:
             if school:
                 if not school_package.allowed(identity):
                     return error("entitlement_required", 403)
+                if school_mode == "access":
+                    return JSONResponse({"kind": "editorlm.school-access.v1", "version": school_package.VERSION,
+                                         "allowed": True, "subject": identity["id"]}, headers=HEADERS)
+                if school_mode not in ("manifest", "bundle"):
+                    return error("desktop_required", 403)
                 if school_mode == "manifest":
                     return JSONResponse({**school_package.manifest(), "classroom": school_package.classroom_app()},
                                         headers=HEADERS)
                 with self.records.transaction() as tx:
                     if not tx.allow(record_id("school-mcp-download:" + identity["id"]), 8, 600):
                         return error("download_rate_limited", 429)
-                if school_mode == "bundle":
-                    return Response(school_package.bundle(), media_type="application/json", headers=HEADERS)
-                return Response(school_package.archive(), media_type="application/zip",
-                                headers={**HEADERS, "Content-Disposition":
-                                         f'attachment; filename="{school_package.FILENAME}"'})
-            catalog = component_catalog() if components else self.catalog()
+                return Response(school_package.bundle(), media_type="application/json", headers=HEADERS)
+            catalog = component_catalog(identity) if components else self.catalog()
             if native and not components and platform == "windows":
                 catalog = native_installers(catalog, identity["id"])
             if platform is None:
@@ -316,10 +331,8 @@ class DesktopDownloads:
                 windows = '<p>The Windows installer is temporarily unavailable. Please try again later.</p>' if public_desktop() and 'windows' not in catalog and links else ''
                 optional = ""
                 if not components and school_package.allowed(identity):
-                    optional = ('<h2>Optional add-on</h2><p>View Mashov and SmartSchool locally. '
-                                'Works with EditorLM Desktop or a separate MCP client. Requires Node.js 22 or newer. '
-                                'Extract the ZIP and open START.txt.</p>'
-                                f'<a class="button" href="/download/school-mcp">Download School MCP {school_package.VERSION}</a>')
+                    optional = ('<h2>Private school tools</h2><p>This account can enable School MCP '
+                                'inside EditorLM Desktop. Use only authorized test data.</p>')
                 return download_page("Download EditorLM Desktop", message, windows + links + details + mac + optional)
             row = catalog.get(platform)
             if not row:

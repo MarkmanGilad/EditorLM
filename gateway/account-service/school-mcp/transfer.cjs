@@ -111,8 +111,10 @@ const activeTransfers = new Set();
 // Store only opaque fingerprints, outside both the school package and the project.
 // Reserve an event BEFORE clicking Save. A lost response never implies a failed save.
 function assessmentStore(directory,context) {
+  const owner=process.env.EDITORLM_DESKTOP_OWNER;
+  if (!directory && !owner) throw Error('batch_unavailable');
   const base = directory ?? path.join(process.platform === 'win32' ? process.env.LOCALAPPDATA :
-    path.join(os.homedir(),'Library','Application Support'),'EditorLM','School','assessments');
+    path.join(os.homedir(),'Library','Application Support'),'EditorLM','School','assessments',hash('desktop',owner));
   const scope=hash('scope',context.group.value,context.period.value,context.year);
   const root=path.join(base,scope);
   const digest = /^[0-9a-f]{64}$/;
@@ -382,6 +384,7 @@ function verifyChange(before,after,request) {
 async function applyBatch(plan,options) {
   const {store,signal,refresh}=options;
   signal.throwIfAborted();
+  if (typeof options.authorize!=='function' || await options.authorize() !== true) throw Error('batch_unavailable');
   if (!same(plan.source,await refresh())) throw Error('batch_stale');
   return store.exclusive(async()=>{
     if (!same(plan.records,await store.records())) throw Error('batch_stale');
@@ -389,7 +392,7 @@ async function applyBatch(plan,options) {
   });
 }
 
-async function applyApproved(plan,{browser,store,signal,onProgress}) {
+async function applyApproved(plan,{browser,store,signal,onProgress,authorize}) {
   let sheet=plan.sheet;
   const result={created:0,updated:0,finished:0,remaining:plan.items.length};
   const read=async args=>{
@@ -399,6 +402,10 @@ async function applyApproved(plan,{browser,store,signal,onProgress}) {
     return output;
   };
   const mutate=async args=>{
+    // A denied operation has not reached the adapter. A new reservation
+    // for it may be safely released, unlike a lost response after Save.
+    if (await authorize() !== true) throw Error('batch_before_save');
+    signal.throwIfAborted();
     const after=await read({...args,sheet});
     const added=verifyChange(sheet,after,args);
     sheet=after;

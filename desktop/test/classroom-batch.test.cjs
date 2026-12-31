@@ -452,3 +452,23 @@ test('40 students × 25 assignments: no touches on repeat, exactly three after r
   assert.equal((await b.plan()).ticket,undefined);
   await b.close();
 });
+
+test('a revoked grant stops changes and a refused create leaves no uncertain reservation',async t=>{
+  const s=school(),dir=temp(t);
+  let checks=0;
+  const a=await session(s,dir,{authorize:async()=>++checks===1});
+  await a.open();
+  const failed=await a.apply(await a.plan());
+  assert.equal(failed.stopped,true);
+  assert.equal(s.history.length,0);
+  await a.close();
+  const b=await session(s,dir,{authorize:async()=>false});
+  await b.open();
+  await assert.rejects(b.apply(await b.plan()),/batch_unavailable/);
+  assert.equal(s.history.length,0);
+  await b.close();
+  const c=await session(s,dir);
+  await c.open();
+  assert.equal((await c.apply(await c.plan())).created,3);
+  await c.close();
+});

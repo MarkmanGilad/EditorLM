@@ -9,7 +9,7 @@ import re
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parent / "school-mcp"
-FILES = ("package.json", "school.cjs", "portal.cjs", "vault.cjs", "local.cjs", "webtop.cjs",
+FILES = ("package.json", "school.cjs", "access.cjs", "portal.cjs", "vault.cjs", "local.cjs", "webtop.cjs",
          "classroom.cjs", "classroom.html", "classroom.js", "transfer.cjs", "gradebook.cjs", "search.cjs", "view.html", "view.js", "START.txt", "NOTICE.txt")
 VERSION = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
 if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", VERSION):
@@ -18,10 +18,14 @@ FILENAME = f"EditorLM-School-MCP-{VERSION}.zip"
 
 
 def allowed(identity):
-    # Called only after normal Desktop download authorization. Empty closes access.
-    rule = os.environ.get("EDITORLM_SCHOOL_MCP_USER_IDS", "*").strip()
-    user = identity.get("id")
-    return bool(user and (rule == "*" or user in {item.strip() for item in rule.split(",")}))
+    # Only a verified Desktop account, never a client-provided address or role.
+    # Configuration mistakes (including "*") must not enable any account.
+    user = identity.get("id") if isinstance(identity, dict) else None
+    rows = [v.strip().lower() for v in os.environ.get("EDITORLM_SCHOOL_MCP_USER_IDS", "").split(",")]
+    if not isinstance(user, str) or not all(
+            re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", v) for v in rows):
+        return False
+    return user.lower() in rows
 
 
 def archive():
@@ -33,6 +37,8 @@ def archive():
                 raise ValueError("invalid_school_package_asset")
             data = source.read_bytes().replace(b"\r\n", b"\n")
             entry = ZipInfo("EditorLM-School-MCP/" + name)
+            # Always describe the fixed POSIX mode as Unix, including on Windows.
+            entry.create_system = 3
             entry.external_attr = 0o100644 << 16
             output.writestr(entry, data, compress_type=ZIP_DEFLATED)
     return buffer.getvalue()

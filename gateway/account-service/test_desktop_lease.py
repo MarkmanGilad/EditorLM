@@ -31,6 +31,38 @@ class DesktopEntitlementTests(unittest.TestCase):
         self.assertEqual((claims["sub"], claims["aud"]), ("owner", "editorlm-desktop"))
         return claims["exp"] - claims["iat"]
 
+    def test_private_updates_use_the_verified_desktop_user_and_recheck_each_request(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        app, provider, gateway = FastAPI(), Mock(), Mock()
+        owner = "11111111-1111-4111-8111-111111111111"
+        other = "22222222-2222-4222-8222-222222222222"
+        gateway.billing.return_value = dict(self.billing, desktop_access=True)
+        register_desktop_lease(app, provider, gateway)
+        with TemporaryDirectory() as folder:
+            private = Path(folder) / "private.json"
+            payload = base64.urlsafe_b64encode(json.dumps({
+                "kind":"editorlm.desktop-components.v1", "platform":"windows",
+                "version":"2.7.47", "sha256":"d"*64}).encode()).decode()
+            envelope = {"payload":payload, "signature":"test"}
+            private.write_text(json.dumps({"windows":{"state":"released","envelope":envelope}}))
+            config = {"EDITORLM_DESKTOP_PUBLIC_TRIAL":"true",
+                      "EDITORLM_DESKTOP_LEASE_PRIVATE_KEY":base64.b64encode(self.signer.private_bytes_raw()).decode(),
+                      "EDITORLM_SCHOOL_MCP_USER_IDS":owner, "EDITORLM_SCHOOL_WINDOWS_COMPONENT_CATALOG":str(private)}
+            with patch.dict(os.environ, config, clear=True), TestClient(app) as client:
+                def check(user, expected):
+                    provider.verified_user.return_value = {"id":user, "email":"same@example.test"}
+                    data = client.post("/api/desktop/entitlement", headers={"Authorization":"Bearer member",
+                                       "X-Desktop-Owner":owner}).json()
+                    self.assertEqual(data["components"], expected)
+                check(owner, {"windows":envelope})
+                check(other, {})
+                os.environ["EDITORLM_SCHOOL_MCP_USER_IDS"] = other
+                check(owner, {})
+                check(other, {"windows":envelope})
+                os.environ["EDITORLM_SCHOOL_MCP_USER_IDS"] = "*"
+                check(other, {})
+
     def test_optional_catalog_failures_do_not_hide_sibling_updates_or_suppress_access(self):
         app, provider, gateway = FastAPI(), Mock(), Mock()
         provider.verified_user.return_value = {"id":"fixture"}

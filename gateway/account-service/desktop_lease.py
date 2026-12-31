@@ -88,7 +88,7 @@ def register_desktop_lease(app, provider, gateway):
         except CATALOG_ERRORS:
             lease["releases"] = {}
         try:
-            lease["components"] = {k: v["envelope"] for k, v in component_catalog().items()}
+            lease["components"] = {k: v["envelope"] for k, v in component_catalog(identity).items()}
         except CATALOG_ERRORS:
             lease["components"] = {}
         return JSONResponse(lease, headers=headers)

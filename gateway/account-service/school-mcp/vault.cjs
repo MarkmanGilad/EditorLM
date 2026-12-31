@@ -1,5 +1,6 @@
 'use strict';
 const fs = require('node:fs');
+const { createHash } = require('node:crypto');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 
@@ -37,13 +38,13 @@ function decode(site, data) {
   return entry;
 }
 
-function windowsVault(folder, execute) {
+function windowsVault(folder, execute, scope = '') {
   const root = folder ?? path.join(process.env.LOCALAPPDATA, 'EditorLM', 'School');
   if (!path.isAbsolute(root) || root.startsWith('\\\\')) throw Error('local');
   const exe = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   function filename(site) {
     validate(site);
-    return path.join(root, site + '.dpapi');
+    return path.join(root, site + scope + '.dpapi');
   }
   async function transform(site, operation, input) {
     validate(site);
@@ -52,7 +53,7 @@ function windowsVault(folder, execute) {
       'Add-Type -AssemblyName System.Security',
       '$data=[Convert]::FromBase64String([Console]::In.ReadToEnd())',
       "$scope=[Security.Cryptography.DataProtectionScope]::CurrentUser",
-      "$entropy=[Text.Encoding]::UTF8.GetBytes('EditorLM.School." + site + "')",
+      "$entropy=[Text.Encoding]::UTF8.GetBytes('EditorLM.School." + site + scope + "')",
       '$result=[Security.Cryptography.ProtectedData]::' + operation + '($data,$entropy,$scope)',
       '[Console]::Out.Write([Convert]::ToBase64String($result))'
     ].join(';');
@@ -118,4 +119,18 @@ function vault(folder, { platform = process.platform, execute = run, service = '
   if (platform === 'darwin') return macVault(execute, service);
   throw Error('unsupported platform');
 }
-module.exports = { vault };
+// A Desktop login can change within the same OS profile. Never read, modify or
+// delete another account's entry, including unscoped standalone credentials.
+// The host supplies a non-secret account ID. No session or bearer token is read.
+function schoolVault({env = process.env, folder, platform = process.platform, execute = run} = {}) {
+  const owner = env.EDITORLM_DESKTOP_OWNER;
+  if (typeof owner !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(owner)) {
+    // No unscoped fallback, including in a copied directory.
+    const unavailable = async () => { throw Error('account unavailable'); };
+    return {exists:unavailable, read:unavailable, store:unavailable, remove:unavailable};
+  }
+  const scope = '.' + createHash('sha256').update('EditorLM.School.Desktop\0' + owner).digest('hex');
+  if (platform === 'win32') return windowsVault(folder, execute, scope);
+  return vault(folder, {platform, execute, service:'com.editorlm.school-mcp' + scope});
+}
+module.exports = { vault, schoolVault };

@@ -69,9 +69,16 @@ def main():
         env = dict(os.environ, EDITORLM_TEST_SCHOOL_DIR=str(base))
         for file in [*base.glob("*.cjs"), *base.glob("*.js")]:
             subprocess.run(["node", "--check", file], check=True)
-        subprocess.run(["node", base / "school.cjs", "config"], check=True)
+        denied = subprocess.run(["node", base / "school.cjs", "config"], capture_output=True)
+        assert denied.returncode != 0 and not denied.stdout
+        copied = subprocess.run(["node", base / "school.cjs"], capture_output=True, check=True,
+                                input=b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n', timeout=15)
+        assert json.loads(copied.stdout)["result"]["tools"] == []
         tests = ["desktop/test/school-mcp.test.cjs", "desktop/test/classroom.test.cjs",
                  "desktop/test/classroom-batch.test.cjs"]
+        private_checks = ROOT / "desktop/test/school-private-access.test.cjs"
+        if private_checks.is_file():
+            tests.append(str(private_checks))
         if sys.platform == "win32" or os.environ.get("EDITORLM_TEST_BROWSER"):
             tests.extend(["desktop/test/school-mcp-browser.cjs", "desktop/test/school-batch-browser.cjs"])
         # Both browser suites verify the lifecycle of temporary Chrome profiles.

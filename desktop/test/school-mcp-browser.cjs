@@ -33,7 +33,7 @@ test('local consent, Hebrew rendering, no remote requests and no markup injectio
     if (await store.exists('mashov')) await store.remove('mashov');
   });
   let logins = 0;
-  const request = () => present('homework',controller.signal, {
+  const request = () => present('homework',controller.signal, {authorize:async()=>true,
     store,
     login: async (site, account) => {
       logins++;
@@ -175,7 +175,7 @@ test('Webtop official sign-in flow in isolated Chrome against a disposable schoo
     modes.push(options.regular);
     return require(entry).openWebtop(options);
   };
-  const result=present('students',control.signal,{
+  const result=present('students',control.signal,{authorize:async()=>true,
     localOnly:true,webtop:true,
     store:{exists:()=>false},
     openWebtop:launchWebtop,
@@ -206,7 +206,7 @@ test('Webtop official sign-in flow in isolated Chrome against a disposable schoo
   await page.goto('about:blank');
   teacher=true;
   ready=loaded=false;
-  const status = present('connection',control.signal,{
+  const status = present('connection',control.signal,{authorize:async()=>true,
     openWebtop:launchWebtop,
     launch:async url=>{await page.goto(url);}
   });
@@ -238,7 +238,7 @@ test('Webtop official sign-in flow in isolated Chrome against a disposable schoo
   assert.deepEqual(profiles(),baseline);
 
   await page.goto('about:blank');
-  const grades = present('grades_connection',control.signal,{
+  const grades = present('grades_connection',control.signal,{authorize:async()=>true,
     openWebtop:launchWebtop, launch:async url=>{await page.goto(url);}
   });
   await page.waitForSelector('#openWebtop:enabled',{visible:true});
@@ -267,7 +267,7 @@ test('Webtop official sign-in flow in isolated Chrome against a disposable schoo
   assert.deepEqual(profiles(),baseline);
 
   await page.goto('about:blank');
-  const teacherData = present('teacher_grades',control.signal,{
+  const teacherData = present('teacher_grades',control.signal,{authorize:async()=>true,
     openWebtop:launchWebtop,launch:async url=>{await page.goto(url);}
   });
   await page.waitForSelector('#openWebtop:enabled',{visible:true});
@@ -305,7 +305,7 @@ test('Webtop official sign-in flow in isolated Chrome against a disposable schoo
   assert.deepEqual(reports,[]);
   await page.goto('about:blank');
   const question='מי קיבל פחות מ־60 במבחן במתמטיקה בכיתה יא2?';
-  const found=present('teacher_grades',control.signal,{
+  const found=present('teacher_grades',control.signal,{authorize:async()=>true,
     question,openWebtop:launchWebtop,launch:async url=>{await page.goto(url);}
   });
   await page.waitForSelector('#openWebtop:enabled',{visible:true});
@@ -369,7 +369,7 @@ test('Classroom review presents the exact approved text locally without names by
   page.setDefaultTimeout(4000);
   let ready;
   const url=new Promise(resolve=>{ready=resolve;});
-  const result=present('classroom',controller.signal,{mode:'grades',launch:ready,
+  const result=present('classroom',controller.signal,{authorize:async()=>true,mode:'grades',launch:ready,
     loadClient:async()=>({client_id:'test-1.apps.googleusercontent.com',client_secret:'example'})});
   await page.goto(await url);
   await page.waitForSelector('input[accept=".csv"]');
@@ -402,7 +402,7 @@ test('direct Classroom sign-in returns to a local course selector without sharin
   page.setDefaultTimeout(5000);
   let ready;
   const url=new Promise(resolve=>{ready=resolve;});
-  const result=present('classroom',controller.signal,{mode:'grades',launch:ready,localOnly:true,autoGoogle:true,
+  const result=present('classroom',controller.signal,{authorize:async()=>true,mode:'grades',launch:ready,localOnly:true,autoGoogle:true,
     loadClient:async()=>({client_id:'test-1.apps.googleusercontent.com',client_secret:'example'}),
     fetcher:async(url,opts)=>opts.method==='POST'?{access_token:'private'}:{courses:[{name:'Demo Course',id:'demo'}]}});
   const login=new URL(await url);
@@ -436,7 +436,7 @@ test('without a configured Google app, Desktop imports Hebrew CSV locally and of
   });
   let ready,calls=0;
   const url=new Promise(resolve=>{ready=resolve;});
-  const result=present('classroom',controller.signal,{mode:'grades',launch:ready,localOnly:true,autoGoogle:true,
+  const result=present('classroom',controller.signal,{authorize:async()=>true,mode:'grades',launch:ready,localOnly:true,autoGoogle:true,
     loadClient:async()=>undefined,fetcher:async()=>{calls++;throw Error('Unexpected network request');}});
   const local=new URL(await url);
   assert.equal(local.hostname,'127.0.0.1');
