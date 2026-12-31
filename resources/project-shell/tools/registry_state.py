@@ -57,7 +57,8 @@ def atomic_text(path, text):
             except OSError as error:
                 if attempt == 19 or error.errno not in (errno.EACCES, errno.EPERM, errno.EBUSY):
                     raise
-                time.sleep(0.05)
+                # Match publish in sourceRegistry.ts. Retry the same file only.
+                time.sleep(0.05 * (1 + attempt // 5) if os.name == 'nt' else 0.05)
     finally:
         temporary.unlink(missing_ok=True)
 

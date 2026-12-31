@@ -9,6 +9,14 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path, PurePosixPath
+
+# A nested Python process starts directly from this file. Windows may
+# omit the script directory from sys.path when its full path is long.
+if __name__ == '__main__' and sys.platform == 'win32':
+    _tool_dir = str(Path(__file__).resolve().parent)
+    if sys.path[:1] != [_tool_dir]:
+        sys.path.insert(0, _tool_dir)
+
 from project_layout import existing_project_path
 from runtime_guard import installed_component_version, verify_managed_runtime
 

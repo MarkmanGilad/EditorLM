@@ -77,6 +77,10 @@ export async function safeProjectFile(root: string, relative: string): Promise<s
   return target;
 }
 
+// Keep the same number of attempts. Allow brief Windows file locks
+// to clear, including locks that last more than a second. Uncontended I/O never waits.
+const registryReadWaitMs = [50, 50, 100, 200, 400, 600, 800] as const;
+
 // Match project_layout.py. A concurrent atomic replace can briefly deny a
 // Windows reader access. Never replay the operation or discard an existing file.
 async function readRegistryText(target: string): Promise<string | undefined> {
@@ -85,8 +89,8 @@ async function readRegistryText(target: string): Promise<string | undefined> {
     catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (attempt === 0 && code === "ENOENT") return undefined;
-      if (attempt >= 7 || !["EPERM", "EACCES", "EBUSY"].includes(code ?? "")) throw error;
-      await pause(50);
+      if (attempt >= registryReadWaitMs.length || !["EPERM", "EACCES", "EBUSY"].includes(code ?? "")) throw error;
+      await pause(process.platform === "win32" ? registryReadWaitMs[attempt]! : 50);
     }
   }
 }
@@ -128,7 +132,8 @@ async function publish(target: string, content: string): Promise<void> {
       try { await fs.rename(temporary, target); break; }
       catch (error) {
         if (attempt >= 19 || !["EPERM", "EACCES", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
-        await new Promise(resolve => setTimeout(resolve, 50));
+        // Match atomic_text in registry_state.py.
+        await pause(process.platform === "win32" ? 50 * (1 + Math.floor(attempt / 5)) : 50);
       }
     }
   }

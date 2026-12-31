@@ -1015,8 +1015,9 @@ export class ManagedToolService {
       await fs.access(scriptPath).catch(() => { throw new ManagedToolError("managed_tool_missing", `EditorLM managed tool ${script} is unavailable. Refresh the project assets.`); });
       // A signed desktop installation must remain unchanged when a tool
       // imports bundled Python modules, including on its first use.
-      const result = await execFileAsync(python, ["-B", scriptPath, "--project-root", this.projectRoot, ...args], {
-        cwd: this.projectRoot,
+      const command = pythonToolLaunch(this.projectRoot, scriptPath, args);
+      const result = await execFileAsync(python, command.argv, {
+        cwd: command.cwd,
         windowsHide: true,
         timeout: script === "ocr-source.py" ? sourceOcrTimeoutMs : script === "finalize-word.py" ? 240_000 : 120_000,
         maxBuffer: maxOutputBytes,
@@ -1102,8 +1103,9 @@ export class ManagedToolService {
     let receipt: string | undefined = "";
     try {
     await new Promise<void>((resolve, reject) => {
-      const child = spawn(python, ["-B", scriptPath, "--project-root", this.projectRoot, ...args], {
-        cwd: this.projectRoot, windowsHide: true, stdio: ["ignore", conversion ? "pipe" : "ignore", "pipe"],
+      const command = pythonToolLaunch(this.projectRoot, scriptPath, args);
+      const child = spawn(python, command.argv, {
+        cwd: command.cwd, windowsHide: true, stdio: ["ignore", conversion ? "pipe" : "ignore", "pipe"],
         timeout: script === "ocr-source.py" ? sourceOcrTimeoutMs : 120_000, killSignal: "SIGKILL", signal,
         env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: runtimeVersion,
           EDITORLM_NODE_EXECUTABLE: process.execPath,
@@ -1186,9 +1188,10 @@ export class ManagedToolService {
       if (!pdfInventoryNeedsContinuation(state.map.pdfInventory) || state.map.pdfInventory.continuationAttempted) return;
       const python = privatePythonPath();
       const runtimeVersion = await privatePythonVersion(python);
-      await execFileAsync(python, ["-B", path.join(this.projectRoot, ".editorlm/tools/pdf-inventory-job.py"),
-        "--project-root", this.projectRoot, "--source", source], {
-        cwd: this.projectRoot, windowsHide: true, timeout: 90_000, maxBuffer: maxOutputBytes, signal,
+      const command = pythonToolLaunch(this.projectRoot, path.join(this.projectRoot, ".editorlm/tools/pdf-inventory-job.py"),
+        ["--source", source]);
+      await execFileAsync(python, command.argv, {
+        cwd: command.cwd, windowsHide: true, timeout: 90_000, maxBuffer: maxOutputBytes, signal,
         env: { ...process.env, EDITORLM_MANAGED_RUNTIME: python, EDITORLM_MANAGED_RUNTIME_VERSION: runtimeVersion,
           EDITORLM_PROCESS_DEADLINE: String((Date.now() + 90_000) / 1000),
           ...(operation ? { EDITORLM_SOURCE_OPERATION: JSON.stringify({ domain: "extraction", operation }) } : {}) },
@@ -1411,6 +1414,25 @@ function processExists(pid: number): boolean {
 
 function correctionResolvesPage(correction: { status?: string } | undefined, mode: string): boolean {
   return correction?.status === "confirmed" && mode === "ocr" || correction?.status === "corrected" || correction?.status === "unresolved";
+}
+
+// Windows can reject a long working directory before a child can start.
+// At MAX_PATH Python can also omit the script directory from sys.path.
+// Pass the absolute project and script as separate arguments. PYTHONPATH
+// would split a valid folder name containing a semicolon.
+function pythonToolLaunch(projectRoot: string, script: string, args: string[]) {
+  const root = path.resolve(projectRoot);
+  const file = path.resolve(script);
+  const tail = ["--project-root", root, ...args];
+  if (process.platform !== "win32" || file.length < 260) {
+    return { cwd: root, argv: ["-B", file, ...tail] };
+  }
+  const launch = [
+    "import runpy, sys",
+    "sys.path.insert(0, sys.argv.pop(1))",
+    "runpy.run_path(sys.argv.pop(1), run_name='__main__')",
+  ].join("\n");
+  return { cwd: undefined, argv: ["-B", "-P", "-c", launch, path.dirname(file), file, ...tail] };
 }
 
 const desktopPythonVersions = new Map<string, Promise<string>>();

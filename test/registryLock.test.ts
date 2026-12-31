@@ -34,6 +34,46 @@ test("registry readers survive a brief sharing violation and preserve the actual
   assert.equal(codes.length, 0);
 });
 
+if (process.platform === "win32") test("Windows registry I/O outlasts a 1.4 second sharing violation on read and on replace", async t => {
+  const { root } = await fixture(t);
+  const target = path.join(root, ".editorlm/state/source-registry.json");
+  const snapshot = { ...emptySourceRegistry(), updatedAt: "before" };
+  const previous = JSON.stringify(snapshot);
+  await fs.writeFile(target, previous);
+  const nodeFs = require("node:fs/promises");
+  const read = nodeFs.readFile, rename = nodeFs.rename;
+  const readUntil = performance.now() + 1400;
+  let replaceUntil = 0;
+  let reads = 0, writes = 0;
+  t.mock.method(nodeFs, "readFile", async (name: string, encoding: string) => {
+    if (name === target && performance.now() < readUntil) {
+      reads++;
+      throw Object.assign(Error("busy"), { code: "EBUSY" });
+    }
+    return read(name, encoding);
+  });
+  assert.deepEqual(await readSourceRegistry(root), snapshot);
+  assert.ok(reads > 0);
+  const stages = new Set<string>();
+  t.mock.method(nodeFs, "rename", async (from: string, to: string) => {
+    if (to === target) {
+      stages.add(from);
+      if (!replaceUntil) replaceUntil = performance.now() + 1400;
+      if (performance.now() < replaceUntil) {
+        writes++;
+        assert.equal(await read(target, "utf8"), previous);
+        throw Object.assign(Error("busy"), { code: "EPERM" });
+      }
+    }
+    return rename(from, to);
+  });
+  await saveSourceRegistry(root, emptySourceRegistry());
+  assert.ok(writes > 0);
+  assert.equal(stages.size, 1);
+  assert.equal(await fs.readFile(target + ".bak", "utf8"), previous);
+  assert.notEqual(await fs.readFile(target, "utf8"), previous);
+});
+
 for (const code of ["EPERM", "EACCES", "EBUSY", "ENOSPC"]) {
   test(`registry replacement handles ${code} without removing the previous registry`, async t => {
     const { root } = await fixture(t);

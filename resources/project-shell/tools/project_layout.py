@@ -40,7 +40,10 @@ def local_io_root(root):
 def read_registry_text(path, *, missing_ok=False):
     """Retry just the read when another worker is atomically replacing the registry."""
     target = Path(path)
-    for attempt in range(8):
+    # Match readRegistryText in sourceRegistry.ts. Start with a short retry,
+    # then allow time for a longer Windows sharing violation to clear.
+    delays = (0.05, 0.05, 0.1, 0.2, 0.4, 0.6, 0.8)
+    for attempt in range(len(delays) + 1):
         try:
             return target.read_bytes().decode("utf-8")
         except FileNotFoundError:
@@ -49,9 +52,9 @@ def read_registry_text(path, *, missing_ok=False):
                 return None
             raise
         except OSError as error:
-            if attempt == 7 or error.errno not in (errno.EACCES, errno.EPERM, errno.EBUSY):
+            if attempt == len(delays) or error.errno not in (errno.EACCES, errno.EPERM, errno.EBUSY):
                 raise
-            time.sleep(0.05)
+            time.sleep(delays[attempt] if os.name == 'nt' else 0.05)
 
 
 def ensure_managed_directory(root, *levels, direct=False):

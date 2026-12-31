@@ -8,6 +8,13 @@ import sys
 import tempfile
 import time
 
+# A nested Python process starts directly from this file. Windows may
+# omit the script directory from sys.path when its full path is long.
+if __name__ == '__main__' and sys.platform == 'win32':
+    _tool_dir = str(Path(__file__).resolve().parent)
+    if sys.path[:1] != [_tool_dir]:
+        sys.path.insert(0, _tool_dir)
+
 from pdf_inventory_contract import valid_pdf_inventory
 
 INITIAL_SECONDS = 12

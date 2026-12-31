@@ -52,7 +52,21 @@ test("an unreadable Office package waits for changed bytes, while a temporary ac
   } finally { await fs.rm(root,{recursive:true,force:true}); }
 });
 
-test("PDF tool, source queue and manual restart keep the desktop Python runtime unchanged", async t => {
+// The launcher and its inventory subprocess both need sibling imports. A long
+// source filename alone leaves the installed Python tool path short.
+async function pdfProject(prefix: string, deep: boolean, t: import("node:test").TestContext): Promise<string> {
+  const parent = await fs.mkdtemp(path.join(tmpdir(), prefix));
+  if (!deep) return parent;
+  t.after(() => fs.rm(parent, { recursive: true, force: true, maxRetries: 5 }));
+  let root = parent;
+  while (root.length < 275) root = path.join(root, "לימודים ; English #1 (מקורות)");
+  await fs.mkdir(root, { recursive: true });
+  assert.ok(path.join(root, ".editorlm/tools/pdf_inventory.py").length > 260);
+  return root;
+}
+
+for (const deep of [false, true]) test("PDF tool, source queue and manual restart keep the desktop Python runtime unchanged" +
+  (deep ? " in a deep Hebrew project" : ""), async t => {
   if (!runtime || !await fs.access(runtime).then(() => true, () => false)) {
     t.skip("Installed managed Python runtime is required."); return;
   }
@@ -60,9 +74,9 @@ test("PDF tool, source queue and manual restart keep the desktop Python runtime 
   const { prepareSourceRestart } = await import("../src/sources/sourceReprocessing.js");
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
-  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-pdf-runtime-"));
+  const root = await pdfProject("editorlm-pdf-runtime-", deep, t);
   const source = "sources/targeted.pdf";
-  const queued = "sources/queued.pdf";
+  const queued = deep ? "sources/בדיקה מסכמת #1 (עותק).pdf" : "sources/queued.pdf";
   const cache = path.join(root, "test-bytecode");
   const previous = { PYTHONDONTWRITEBYTECODE: process.env.PYTHONDONTWRITEBYTECODE, PYTHONPYCACHEPREFIX: process.env.PYTHONPYCACHEPREFIX };
   try {
@@ -140,13 +154,14 @@ test("synchronous publication returns while inventory continues in the existing 
   }
 });
 
-test("automatic PDF mapping continuation keeps a single canonical text publication", async t => {
+for (const deep of [false, true]) test("automatic PDF mapping continuation keeps a single canonical text publication" +
+  (deep ? " in a deep Hebrew project" : ""), async t => {
   if (!runtime || !await fs.access(runtime).then(() => true, () => false)) { t.skip("Installed managed Python runtime is required."); return; }
   const { initializeTestProject } = await import("./projectFixture.js");
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
   const { inspectCanonicalTextReadiness } = await import("../src/sources/canonicalTextReadiness.js");
-  const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-auto-pdf-inventory-"));
+  const root = await pdfProject("editorlm-auto-pdf-inventory-", deep, t);
   const source = "sources/targeted.pdf";
   try {
     await initializeTestProject(root);

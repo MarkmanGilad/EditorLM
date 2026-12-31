@@ -26,11 +26,15 @@ class RegistryPublishTests(unittest.TestCase):
     def test_unreadable_or_damaged_snapshot_never_becomes_an_empty_project(self):
         target = Path("source-registry.json")
         for code in (errno.EACCES, errno.EIO):
-            with self.subTest(code=code), patch.object(Path, "open", side_effect=OSError(code, "failure")) as opened, patch("time.sleep"):
+            with self.subTest(code=code), patch.object(Path, "open", side_effect=OSError(code, "failure")) as opened, patch("time.sleep") as pause:
                 with self.assertRaises(OSError) as fault:
                     registry_state.read_registry_file(target)
                 self.assertEqual(fault.exception.errno, code)
                 self.assertEqual(opened.call_count, 8 if code == errno.EACCES else 1)
+                if code == errno.EACCES and sys.platform == "win32":
+                    self.assertAlmostEqual(sum(call.args[0] for call in pause.call_args_list), 2.2)
+                elif code == errno.EIO:
+                    pause.assert_not_called()
         with patch.object(Path, "open", side_effect=[PermissionError(errno.EACCES, "busy"), FileNotFoundError()]), patch("time.sleep"):
             with self.assertRaises(OSError):
                 registry_state.read_registry_file(target)
@@ -59,12 +63,17 @@ class RegistryPublishTests(unittest.TestCase):
                         raise OSError(code, "injected failure")
                     original(source, destination)
 
-                with patch.object(registry_state.os, "replace", side_effect=replace), patch.object(registry_state.time, "sleep"):
+                with patch.object(registry_state.os, "replace", side_effect=replace), patch.object(registry_state.time, "sleep") as pause:
                     if persistent:
                         with self.assertRaises(OSError):
                             registry_state.atomic_text(target, "next")
                         self.assertEqual(target.read_text(), "previous")
                         self.assertEqual(len(calls), 1 if code == errno.ENOSPC else 20)
+                        if code == errno.ENOSPC:
+                            pause.assert_not_called()
+                        elif sys.platform == "win32":
+                            self.assertAlmostEqual(sum(call.args[0] for call in pause.call_args_list), 2.3)
+                        self.assertEqual(len(set(calls)), 1)
                     else:
                         registry_state.atomic_text(target, "next")
                         self.assertEqual(target.read_text(), "next")
