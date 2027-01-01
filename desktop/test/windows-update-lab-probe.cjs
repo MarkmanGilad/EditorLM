@@ -48,15 +48,35 @@ exports.activate = function (context) {
     const status = await api.desktopCheckForUpdates();
     const uri = vscode.Uri.file(file);
     const same = candidate => candidate?.scheme==='file' && candidate.fsPath.toLowerCase()===uri.fsPath.toLowerCase();
+    const kind = input => {
+      if (!input) return 'none';
+      if (same(input.uri)) {
+        if (input instanceof vscode.TabInputText) return 'source-text';
+        return input.viewType==='vscode.markdown.preview.editor'?'preview':'source-custom';
+      }
+      if (input.uri?.scheme==='untitled') return 'untitled';
+      if (String(input.viewType).endsWith('editorlm.welcome')) return 'welcome';
+      if (input instanceof vscode.TabInputWebview) return 'webview';
+      return 'other';
+    };
     const counts = () => {
-      const tabs=vscode.window.tabGroups.all.flatMap(g=>g.tabs).filter(tab=>same(tab.input?.uri));
-      return {source:tabs.filter(t=>t.input instanceof vscode.TabInputText).length,
-        preview:tabs.filter(t=>t.input?.viewType==='vscode.markdown.preview.editor').length,
+      const groups=vscode.window.tabGroups.all.map(g=>({column:g.viewColumn,focused:g.isActive,
+        active:kind(g.activeTab?.input),tabs:g.tabs.map(t=>kind(t.input))})).sort((a,b)=>a.column-b.column);
+      const tabs=groups.flatMap(g=>g.tabs);
+      return {groups,source:tabs.filter(k=>k==='source-text').length,custom:tabs.filter(k=>k==='source-custom').length,
+        preview:tabs.filter(k=>k==='preview').length,
         displayed:vscode.window.visibleTextEditors.filter(editor=>same(editor.document.uri)).length};
     };
     const noteCounts = event => fs.appendFileSync(events,JSON.stringify({event,at:Date.now(),...counts()})+'\n');
+    const snapshot = async event => {
+      noteCounts('tabs-at-measurement');
+      fs.writeFileSync(flag('request-panes'),'1',{flag:'wx'});
+      await until('measure-workbench',()=>fs.existsSync(flag('panes')));
+      noteCounts(event);
+    };
+    let saves=0;
     context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(doc=>{
-      if (same(doc.uri)) log('sample-saved');
+      if (same(doc.uri)) { saves++; log('sample-saved'); }
     }));
     if (stage === 'after') {
       // No document commands until the restored model, both panes and
@@ -70,7 +90,7 @@ exports.activate = function (context) {
             fs.existsSync(flag('preview-rendered')) && fs.existsSync(flag('usable'))) break;
         await wait(200);
       }
-      noteCounts('tabs-before-explicit-open');
+      await snapshot('tabs-before-explicit-open');
       const {source,preview,displayed}=counts();
       const restored=vscode.workspace.textDocuments.find(d=>same(d.uri));
       if (source===1 && displayed===1) log('restored-source');
@@ -79,7 +99,6 @@ exports.activate = function (context) {
     }
     log('explicit-open');
     const doc = await vscode.workspace.openTextDocument(uri);
-    const editor = await vscode.window.showTextDocument(doc,{preview:false});
     if (stage === 'after') {
       check(status?.state === 'current' && status.currentVersion === offer.version,'updated-release');
       check(doc.getText() === text+addition && !doc.isDirty,'saved-text-missing');
@@ -88,6 +107,7 @@ exports.activate = function (context) {
       fs.writeFileSync(flag('confirmed'),'1',{flag:'wx'});
       return;
     }
+    const editor = await vscode.window.showTextDocument(doc,{preview:false});
     check(status?.state === 'available' && status.availableVersion === offer.version &&
       status.currentVersion === base && !status.installerReady && !status.componentUpdate,'unexpected-offer');
     check(doc.getText() === text && !doc.isDirty,'initial-text');
@@ -104,7 +124,7 @@ exports.activate = function (context) {
     check(changed && unchanged(),'dirty-buffer');
     log('dirty-markdown-with-preview');
     await until('dirty-preview',()=>fs.existsSync(flag('preview-rendered')));
-    noteCounts('dirty-tab-counts');
+    await snapshot('dirty-tab-counts');
     const downloads = path.join(root,'home','Downloads','EditorLM Updates');
     for (const name of ['cancel','bad','later','stopped']) {
       step = 'request-'+name;
@@ -116,7 +136,7 @@ exports.activate = function (context) {
           (!['cancel','bad'].includes(name) || fs.readdirSync(downloads).length===0);
       });
       if (name === 'stopped') {
-        await until('saved',()=>!doc.isDirty && doc.getText() === text+addition && fs.readFileSync(file,'utf8') === text+addition);
+        await until('saved',()=>saves===1 && !doc.isDirty && doc.getText() === text+addition && fs.readFileSync(file,'utf8') === text+addition);
       } else check(unchanged(),'edit-lost-'+name);
       const files = fs.readdirSync(downloads);
       check(['cancel','bad'].includes(name) ? !files.length : files.length===1 && files[0]===offer.file,

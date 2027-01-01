@@ -178,7 +178,14 @@ function pair() {
   for (const name of fs.readdirSync(access).filter(n => /\.(?:js|cjs|html|css|json)$/.test(n))) {
     sourceDigests[name] = hash(fs.readFileSync(path.join(access,name),'utf8').replace(/^\uFEFF/,'').replace(/\r\n/g,'\n'));
   }
+  const tabs=event=>({event,source:1,preview:1,displayed:1,custom:0,groups:[
+    {column:1,focused:true,active:'source-text',tabs:['welcome','source-text']},
+    {column:2,focused:false,active:'preview',tabs:['preview']}]});
+  const geometry=()=>({event:'pane-geometry',panes:[
+    {width:140,height:120,welcome:false,sourceText:true,sourceHit:true,sourceWidth:140,sourceHeight:100},
+    {width:140,height:120,welcome:false,previewText:true,previewHit:true,previewWidth:140,previewHeight:100}]});
   const runs = ['before','after'].map((phase,i) => ({
+    panesVisible:true,windowKind:'no-workspace',
     phase, version:host.inputs[phase].version, exitCode:0, startup:{ready:502,core:480},closedAt:i?1900:300,
     events:[{event:'protocol-registration-isolated',exactArguments:true},
       {event:'present-request'},{event:'editor-visible'},{event:'editor-usable',login:true,
@@ -186,15 +193,15 @@ function pair() {
       {event:'/ready',status:200},{event:'/workspace-ready',status:200},{event:'active-core-agent'},
       {event:'profile-settings'},{event:'reload-sample',samples:10,seen:false},{event:'codex-reload-sample',samples:5,seen:false},
       {event:i?'restored-preview-rendered':'dirty-preview-rendered',width:140,height:120},
-      ...(i ? [{event:'tabs-before-explicit-open',source:1,preview:1,displayed:1},
+      ...(i ? [tabs('tabs-at-measurement'),geometry(),tabs('tabs-before-explicit-open'),
         ...['restored-source','restored-preview','restored-content','explicit-open','verified-saved-document',
           'observed-quit-request','observed-window-closed'].map(event=>({event}))] : [
         {event:'checksum-rejected',bytes:after.bytes,expectedSha256:after.sha256},
         {event:'callback-child-exit',ok:true},{event:'progress',number:1,phase:'downloading'},
         {event:'progress',number:2,phase:'failed'},{event:'progress',number:4,phase:'windowsStopped'},
         {event:'qa-browser-return'},{event:'dirty-markdown-with-preview'},
-        {event:'dirty-tab-counts',source:1,preview:1,displayed:1},
-        ...['verified-cancel','verified-bad','fixture-later','verified-later','fixture-save','sample-saved',
+        tabs('tabs-at-measurement'),geometry(),tabs('dirty-tab-counts'),
+        ...['verified-cancel','verified-bad','fixture-later','verified-later','fixture-save','sample-saved','edit-on-disk',
           'inert-handoff','verified-stopped','request-retry','fixture-retry'].map(event=>({event})),
         {event:'lab-transfer-accepted',at:110},{event:'observed-quit-request'},
         {event:'observed-window-closed'},{event:'gate-quit',at:120}
@@ -273,13 +280,20 @@ test('rejects substituted media, repeated saves, synthetic reopen, duplicate tab
     l=>l.transfer.acceptedAt=200,l=>l.installStartedAt=240,l=>l.baseSourceDigests={},
     l=>l.runs[0].events.push({event:'sample-saved'}),l=>l.runs[1].events.push({event:'sample-saved'}),
     l=>l.runs[1].events.find(e=>e.event==='tabs-before-explicit-open').preview++,
+    l=>l.runs[1].events.find(e=>e.event==='tabs-before-explicit-open').displayed=0,
+    l=>l.runs[1].events.find(e=>e.event==='tabs-at-measurement').groups[0].active='welcome',
+    l=>l.runs[1].events.find(e=>e.event==='tabs-before-explicit-open').custom++,
+    l=>l.runs[1].events.find(e=>e.event==='pane-geometry').panes[0].sourceHit=false,
+    l=>l.runs[1].events.find(e=>e.event==='pane-geometry').panes[1].previewWidth=0,
+    l=>l.runs[0].events.find(e=>e.event==='pane-geometry').panes[0].sourceText=false,
+    l=>l.runs[0].events.find(e=>e.event==='pane-geometry').panes[0].welcome=true,
     l=>l.runs[1].events.find(e=>e.event==='restored-preview-rendered').width=0,
     l=>l.runs[1].events.unshift(...l.runs[1].events.splice(-4,1)),
     l=>l.runs[0].events.unshift({event:'error',reason:'early-window-loss'}),
     l=>l.runs[1].events.unshift({event:'source-open'}),
     l=>l.runs[0].events.unshift(...l.runs[0].events.splice(-3,1)),
     l=>l.windowRestore='not-run', l=>l.previewRestore='not-run',
-    ...['gate-quit','observed-quit-request','observed-window-closed','restored-source','restored-preview',
+    ...['gate-quit','observed-quit-request','observed-window-closed','restored-source','restored-preview','edit-on-disk','sample-saved','pane-geometry',
       'restored-content','reload-sample','codex-reload-sample','profile-settings']
       .map(name=>l=>l.runs.forEach(r=>r.events=r.events.filter(e=>e.event!==name)))
   ]) {
@@ -287,6 +301,16 @@ test('rejects substituted media, repeated saves, synthetic reopen, duplicate tab
     change(lab);
     assert.equal(result().result,'failed',String(change));
   }
+});
+
+test('one save notice may lag the disk check but the file must be persisted before handoff',()=>{
+  const {lab,result}=pair(), events=lab.runs[0].events;
+  const save=events.splice(events.findIndex(e=>e.event==='sample-saved'),1)[0];
+  events.splice(events.findIndex(e=>e.event==='inert-handoff')+1,0,save);
+  assert.equal(result().result,'passed-local');
+  const bytes=events.splice(events.findIndex(e=>e.event==='edit-on-disk'),1)[0];
+  events.splice(events.findIndex(e=>e.event==='inert-handoff')+1,0,bytes);
+  assert.equal(result().result,'failed');
 });
 
 test('no success with aggregate booleans alone or missing setup / teardown proof', () => {

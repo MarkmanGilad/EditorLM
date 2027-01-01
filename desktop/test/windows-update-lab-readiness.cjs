@@ -120,6 +120,68 @@ function previewPoint(doc) {
   return {x:box.left+x,y:box.top+y};
 }
 
+// Record only dimensions and matches for this fixture's fixed text. A
+// restored model or inactive tab is insufficient proof of rendered text.
+function paneGeometry(doc,previewUrl,point) {
+  const shown=e=>e.checkVisibility({opacityProperty:true,visibilityProperty:true});
+  const groups=[...doc.querySelectorAll('.editor-group-container')].filter(shown)
+    .sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left);
+  const preview=point && [...doc.querySelectorAll('iframe')].find(e=>e.src===previewUrl && shown(e));
+  const report=[];
+  for (const group of groups) {
+    const box=group.getBoundingClientRect();
+    const inside=(x,y)=>x>=box.left && x<box.right && y>=box.top && y<box.bottom;
+    const entry={width:Math.floor(box.width),height:Math.floor(box.height),
+      welcome:[...group.querySelectorAll('.tab.active,[role=tab][aria-selected=true]')]
+        .some(tab=>shown(tab) && tab.innerText.trim()==='EditorLM Setup'),
+      sourceText:false,sourceHit:false,previewText:false,previewHit:false};
+    for(const editor of group.querySelectorAll('.monaco-editor')) {
+      if(!shown(editor)) continue;
+      const r=editor.getBoundingClientRect();
+      const lines=[...editor.querySelectorAll('.view-lines .view-line')];
+      const flat=lines.map(line=>line.textContent).join('').replace(/[\s\u200B-\u200F\uFEFF]/gu,'');
+      if (flat!=='#QAdraftSavedtext.Preservedafterupdate.') continue;
+      entry.sourceText=true;
+      entry.sourceWidth=Math.floor(r.width);
+      entry.sourceHeight=Math.floor(r.height);
+      entry.sourceHit=lines.some(line=>{
+        if (!shown(line) || !line.textContent.trim()) return false;
+        const lineBox=line.getBoundingClientRect();
+        const x=Math.max(r.left,lineBox.left)+6,y=lineBox.top+lineBox.height/2;
+        return lineBox.height>0 && x<r.right && y>=r.top && y<r.bottom &&
+          inside(x,y) && editor.contains(doc.elementFromPoint(x,y));
+      });
+    }
+    if (preview) {
+      const r=preview.getBoundingClientRect();
+      const x=r.left+(preview.clientLeft+point.x)*r.width/preview.offsetWidth;
+      const y=r.top+(preview.clientTop+point.y)*r.height/preview.offsetHeight;
+      if (inside(x,y)) {
+        entry.previewText=true;
+        entry.previewWidth=Math.floor(r.width);
+        entry.previewHeight=Math.floor(r.height);
+        entry.previewHit=doc.elementFromPoint(x,y)===preview;
+      }
+    }
+    report.push(entry);
+  }
+  return report;
+}
+
+function visiblePair(tabs,panes) {
+  if (tabs?.source!==1 || tabs.preview!==1 || tabs.displayed!==1 || tabs.custom!==0 ||
+      !Array.isArray(tabs.groups) || tabs.groups.length!==2 || !Array.isArray(panes) || panes.length!==2 ||
+      tabs.groups.filter(g=>g.focused===true).length!==1) return false;
+  const dimensions=(w,h)=>Number.isSafeInteger(w) && Number.isSafeInteger(h) && w>0 && h>0;
+  return ['source-text','preview'].every(kind=>{
+    const i=tabs.groups.findIndex(g=>g.active===kind),g=tabs.groups[i],p=panes[i];
+    if (!g || !Array.isArray(g.tabs) || !g.tabs.includes(kind) || g.column!==i+1 ||
+        !p || p.welcome!==false || !dimensions(p.width,p.height)) return false;
+    return kind==='source-text'?p.sourceText===true && p.sourceHit===true && dimensions(p.sourceWidth,p.sourceHeight):
+      p.previewText===true && p.previewHit===true && dimensions(p.previewWidth,p.previewHeight);
+  });
+}
+
 function reloadVisible(doc,assistant=false) {
   const frame=assistant && doc.getElementById('active-frame');
   const scope=assistant?frame?.contentDocument:doc;
@@ -153,13 +215,13 @@ function observeLifetime(app,win,note,expected) {
     return false;
   };
 }
-async function observeWorkbench(win,note,marker,stage,closing) {
+async function observeWorkbench(win,note,marker,stage,closing,panesRequested=()=>false) {
   const evaluate=async (frame,fn,...args)=>{
     const params=['document',...args.map(x=>JSON.stringify(x))].join(',');
     try {return await Promise.race([frame.executeJavaScript('('+fn.toString()+')('+params+')'),wait(600,null)]);}
     catch {return null;}
   };
-  let rendered=false, samples=0, reload=false, agentSamples=0, agentReload=false;
+  let rendered=false, measured=false, samples=0, reload=false, agentSamples=0, agentReload=false;
   const deadline=Date.now()+300000;
   while (!closing() && Date.now()<deadline) {
     const main=win.webContents.mainFrame;
@@ -180,6 +242,24 @@ async function observeWorkbench(win,note,marker,stage,closing) {
         if (observed && !agentReload) {note('codex-reload-visible');agentReload=true;}
         if (agentSamples===1 || agentSamples%5===0) note('codex-reload-sample',{samples:agentSamples,seen:agentReload});
       }
+      if (!measured && panesRequested()) {
+        let url=null,point=null;
+        for (const frame of main.framesInSubtree) {
+          if (frame.detached || frame.isDestroyed?.() || !markdownFrame(frame.url)) continue;
+          url=frame.url;
+          point=await evaluate(frame,previewPoint);
+          if (closing()) return;
+          if (point && !frame.detached && frame.url===url) break;
+          point=null;
+        }
+        const panes=await evaluate(main,paneGeometry,url,point);
+        if (closing()) return;
+        if (panes) {
+          note('pane-geometry',{panes});
+          marker('panes');
+          measured=true;
+        }
+      }
       if (!rendered) {
         for (const frame of main.framesInSubtree) {
           if (frame.detached || frame.isDestroyed?.() || !markdownFrame(frame.url)) continue;
@@ -199,4 +279,4 @@ async function observeWorkbench(win,note,marker,stage,closing) {
     await wait(320);
   }
 }
-module.exports={codexFrame,inspectLayer,observeCodex,isolateProtocol,observeWorkbench,observeLifetime,markdownFrame,previewPoint,reloadVisible};
+module.exports={codexFrame,inspectLayer,observeCodex,isolateProtocol,observeWorkbench,observeLifetime,markdownFrame,previewPoint,reloadVisible,paneGeometry,visiblePair};

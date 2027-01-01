@@ -10,6 +10,7 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const { forwardVersion } = require('./forward-version.cjs');
 const { verifyRegistration } = require('./offline-update-contract.cjs');
 const { verifiedWindow } = require('./windows-update-lab-native.cjs');
+const { visiblePair } = require('./windows-update-lab-readiness.cjs');
 const root = path.resolve(__dirname, '../..');
 const hex = /^[a-f0-9]{64}$/;
 const revisionPattern = /^[a-f0-9]{40}$/;
@@ -249,11 +250,14 @@ function verifyJourney(runs, lab, target) {
     transfer.bytes===target.bytes && transfer.zone===3 && transfer.downloadLaunched===false &&
     [transfer.acceptedAt,accepted.at,quit.at,first.closedAt,lab.installStartedAt].every((v,i,all)=>
       Number.isSafeInteger(v) && v>0 && (i===0 || v>=all[i-1])),'unproven-supervisor-handoff');
-  ordered(first,'dirty-markdown-with-preview','dirty-tab-counts','verified-cancel','verified-bad','fixture-later',
-    'verified-later','fixture-save','sample-saved','inert-handoff','verified-stopped','request-retry',
+  ordered(first,'dirty-markdown-with-preview','tabs-at-measurement','pane-geometry','dirty-tab-counts',
+    'verified-cancel','verified-bad','fixture-later','verified-later','fixture-save','edit-on-disk','inert-handoff','verified-stopped','request-retry',
     'fixture-retry','lab-transfer-accepted','observed-quit-request','observed-window-closed','gate-quit');
+  // The extension's save notification and the main process's direct file
+  // check arrive independently. Both must precede the first retry.
+  ordered(first,'fixture-save','sample-saved','verified-stopped');
   event(first,'dirty-preview-rendered');
-  ordered(last,'restored-preview-rendered','tabs-before-explicit-open','restored-source','restored-preview',
+  ordered(last,'restored-preview-rendered','tabs-at-measurement','pane-geometry','tabs-before-explicit-open','restored-source','restored-preview',
     'restored-content','explicit-open','verified-saved-document','observed-quit-request','observed-window-closed');
   must(!runs.some(run=>run.events.some(e=>e.event==='error' || e.event.startsWith('probe-error-'))) &&
     !last.events.some(e=>['source-open','preview-open'].includes(e.event)),'unexpected-window-loss-or-open');
@@ -261,7 +265,9 @@ function verifyJourney(runs, lab, target) {
     lab.previewRestore==='observed','unexpected-second-save-or-restore');
   for(const [run,name] of [[first,'dirty-tab-counts'],[last,'tabs-before-explicit-open']]) {
     const tabs=event(run,name);
-    must(tabs.source===1 && tabs.preview===1 && tabs.displayed===1,'wrong-tab-count');
+    const seen=event(run,'tabs-at-measurement'),panes=event(run,'pane-geometry').panes;
+    must(run.windowKind==='no-workspace' && run.panesVisible===true && visiblePair(tabs,panes) &&
+      visiblePair(seen,panes) && isDeepStrictEqual(seen.groups,tabs.groups),'wrong-pane-state');
     event(run,'profile-settings');
     const rendering=event(run,run===first?'dirty-preview-rendered':'restored-preview-rendered');
     must(rendering.width>0 && rendering.height>0,'preview-not-visible');

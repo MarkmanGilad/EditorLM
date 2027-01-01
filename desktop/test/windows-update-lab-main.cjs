@@ -54,6 +54,13 @@ const originalHandoff=handoff.openWindowsUpdate;
 handoff.openWindowsUpdate = async (candidate, sha256, options) => {
   if (stage!=='before' || candidate !== file || sha256 !== settings.offer.sha256) throw Error('Unexpected lab handoff');
   if (offers===2 && !stopped) {
+    // The extension-host onDidSave notification can arrive after the IPC
+    // response. Independently verify the persisted bytes before handoff.
+    const source=join(home,'Documents/sample/work/sample.md');
+    if (!fs.lstatSync(source).isFile() || path.relative(source,fs.realpathSync.native(source)) ||
+        fs.readFileSync(source,'utf8')!=='# QA draft\n\nSaved text.\nPreserved after update.\n')
+      throw Error('Expected edit not on disk');
+    note('edit-on-disk');
     stopped=true;
     note('inert-handoff');
     return false;
@@ -152,7 +159,8 @@ function observe() {
           const closing=observeLifetime(app,win,note,()=>stage==='before'?
             accepted && !fs.existsSync(join(root,'before-quit')):
             fs.existsSync(join(root,'after-confirmed')) && fs.existsSync(join(root,'after-quit')));
-          observeWorkbench(win,note,marker,stage,closing).catch(()=>invalid('workbench-observer'));
+          const panesRequested=()=>fs.existsSync(join(root,stage+'-request-panes'));
+          observeWorkbench(win,note,marker,stage,closing,panesRequested).catch(()=>invalid('workbench-observer'));
         }
       }
     });

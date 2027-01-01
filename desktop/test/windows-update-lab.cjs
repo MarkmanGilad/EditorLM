@@ -11,6 +11,7 @@ const {spawn, spawnSync} = require('node:child_process');
 const {setTimeout:wait} = require('node:timers/promises');
 const {startLab,integrityRejected} = require('./windows-update-lab-provider.cjs');
 const {windowWitness,verifiedWindow} = require('./windows-update-lab-native.cjs');
+const {visiblePair} = require('./windows-update-lab-readiness.cjs');
 const join = path.join, real = fs.realpathSync.native;
 const text = f => fs.readFileSync(f,'utf8').replace(/^\ufeff/,'');
 const json = f => JSON.parse(text(f));
@@ -294,6 +295,11 @@ async function launch(phase, version, deployment, stats) {
     run.events.findIndex(e=>e.event==='present-request')<run.events.findIndex(e=>e.event==='editor-visible') &&
     !run.events.some(e=> /^(recovery|\/workspace-(failed|trust|consent|agent-recovery))$/.test(e.event)),'window-usability');
   check(stats.redemptions===1 && stats.browserReturns===1 && stats.fixtureRejectedByInstalledKey,'callback-isolation');
+  const tabs=run.events.find(e=>e.event===(phase==='before'?'dirty-tab-counts':'tabs-before-explicit-open'));
+  const panes=run.events.find(e=>e.event==='pane-geometry')?.panes;
+  run.panesVisible=visiblePair(tabs,panes);
+  run.windowKind='no-workspace';
+  save();
   if (phase === 'before') {
     check(has('qa-browser-return') && run.events.some(e=>e.event==='callback-child-exit' && e.ok),'no-second-instance');
     passed('browserCallback');
@@ -308,7 +314,7 @@ async function launch(phase, version, deployment, stats) {
           stats.downloads===3 && stats.grants===3,'download-verification');
     passed('verifiedDownload');
     check(has('fixture-later') && has('verified-later'),'defer');passed('deferred');
-    check(has('fixture-save') && has('verified-stopped') && text(sample)==='# QA draft\n\nSaved text.\nPreserved after update.\n','saved-buffer');
+    check(has('fixture-save') && has('edit-on-disk') && has('verified-stopped') && text(sample)==='# QA draft\n\nSaved text.\nPreserved after update.\n','saved-buffer');
     passed('saved');
     check(progress(4,'windowsStopped') && run.events.filter(e=>e.event==='inert-handoff').length===1,'handoff');
     passed('handoffStopped');
@@ -318,13 +324,10 @@ async function launch(phase, version, deployment, stats) {
   } else {
     check(has('verified-saved-document') && !run.startup.agentDownload && !run.startup.agentFiles &&
       !run.startup.componentDownload && !run.startup.failed,'reopen');
-    if (has('restored-source')) result.windowRestore='observed';
-    if (has('restored-preview')) result.previewRestore='observed';
+    result.windowRestore=run.panesVisible && has('restored-source')?'observed':'unverified';
+    result.previewRestore=has('restored-preview') && has('restored-preview-rendered')?'observed':'unverified';
     passed('reopened');
     passed('savedContentAfterExplicitOpen');
-    check(has('restored-source') && has('restored-preview') && has('restored-content') &&
-      has('restored-preview-rendered') && !has('sample-saved'),'automatic-restore');
-    passed('automaticRestore');
   }
 }
 
@@ -514,6 +517,13 @@ async function exercise() {
     passed('agentReused');
     check(lab.stats.redemptions===1 && lab.stats.challenges===1 && lab.stats.downloads===3 &&
       await digest(media)===cfg.sha256 && /^ZoneId=3\s*$/mi.test(text(downloaded+':Zone.Identifier')),'source-state');
+    // Finish the independent registry and protocol checks even when a
+    // background tab fails the restore requirement. Never pass that run.
+    const after=result.runs[1].events;
+    check(result.runs.every(r=>r.panesVisible) && result.windowRestore==='observed' &&
+      result.previewRestore==='observed' && after.some(e=>e.event==='restored-content') &&
+      !after.some(e=>e.event==='sample-saved'),'automatic-restore');
+    passed('automaticRestore');
   } finally {await lab.close();}
   result.passed=true;
   stage('complete');

@@ -47,6 +47,41 @@ test('only the anticipated application shutdown after transfer ends an in-flight
   await assert.rejects(active.observe(),/Observation failed/);
 });
 
+test('two open tabs do not establish visibility if the source is behind a setup tab, hidden or covered',()=>{
+  const {paneGeometry,visiblePair}=require('./windows-update-lab-readiness.cjs');
+  const box=(left,top,width,height)=>({left,top,width,height,right:left+width,bottom:top+height});
+  const node=(...args)=>({checkVisibility:()=>true,getBoundingClientRect:()=>box(...args)});
+  const line={...node(5,45,130,14),textContent:'# QA draft\n\nSaved\u00a0text. Preserved after update.\n'};
+  const editor={...node(0,30,140,120),querySelectorAll:()=>[line],contains:x=>x===line};
+  const tab={...node(0,0,140,30),innerText:'sample.md'};
+  const first={...node(0,0,140,150),querySelectorAll:q=>q==='.monaco-editor'?[editor]:[tab]};
+  const second={...node(141,0,140,150),querySelectorAll:()=>[]};
+  const frame={...node(141,30,140,120),offsetWidth:140,offsetHeight:120,clientLeft:0,clientTop:0,src:'fixture'};
+  let cover=false;
+  const doc={querySelectorAll:q=>q==='iframe'?[frame]:[second,first],
+    elementFromPoint:x=>x>140?frame:cover?tab:line};
+  const tabs={source:1,preview:1,displayed:1,custom:0,groups:[
+    {column:1,focused:true,active:'source-text',tabs:['source-text','welcome']},
+    {column:2,focused:false,active:'preview',tabs:['preview']}]};
+  const panes=()=>require('node:vm').runInNewContext('('+paneGeometry.toString()+')(doc,"fixture",{x:45,y:60})',{doc});
+  assert(visiblePair(tabs,panes()));
+  tabs.groups[0].active='welcome';
+  assert(!visiblePair(tabs,panes()));
+  tabs.groups[0].active='source-text';
+  tab.innerText='EditorLM Setup';
+  assert(!visiblePair(tabs,panes()));
+  tab.innerText='sample.md';
+  cover=true;
+  assert(!visiblePair(tabs,panes()));
+  cover=false;
+  editor.checkVisibility=()=>false;
+  assert(!visiblePair(tabs,panes()));
+  editor.checkVisibility=()=>true;
+  line.textContent='Different text';
+  assert(!visiblePair(tabs,panes()));
+  assert(!JSON.stringify(panes()).includes('Different text'));
+});
+
 test('observations require the visible synthetic Markdown text, with independent notice detection',()=>{
   const {markdownFrame,previewPoint,reloadVisible}=require('./windows-update-lab-readiness.cjs');
   const url='vscode-webview://qa/index.html?id=qa&extensionId=vscode.markdown-language-features';
