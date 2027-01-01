@@ -1,5 +1,12 @@
 # 11. Verification and History
 
+**2027-01-01 — Desktop 2.7.66 candidate, local verification**
+
+- The candidate includes the selection and startup fixes for agents on macOS, Office 0.92.4 on upstream 0.92.0, and the updated PDF viewer. Tag controls sit outside document content. The editor shows tag details only at a tagged passage. Testing covered repeated Hebrew selections, narrow windows, scrolling, dark mode and printing.
+- Startup updates a verified Codex registration before activation while preserving the existing tool approvals. Persistent permission for listing tags and finding tagged excerpts requires explicit consent. Restricted Mode explains why the issue report confirmation cannot open. The agent versions remain those of 2.7.65.
+- A separate account site fix guards the trial form against repeat submissions. Local browser tests covered double clicks, Enter, validation and navigating back. Concurrent requests to the isolated service produced a single trial grant. This check used a local mail sink.
+- The combined source compiled and passed 339 selected extension tests and 161 desktop tests. The paired native build, installation and in-app update checks are separate release gates. Both published 2.7.65 packages retain their original provenance below.
+
 **2026-12-31 — Windows x64 2.7.65 released**
 
 - The [paired build](https://github.com/MarkmanGilad/EditorLM/actions/runs/53003183975) used `e96385aa763d3764c37c7da628b886b6b2e687ee` and the shared VSIX recorded with the Mac release below. Full reads of both the build and distribution copies of `EditorLM-Setup-2.7.65.exe` matched 952,686,087 bytes and SHA-256 `8ac98bb5efc879bfe44f676b98ff5ac3a0529a797cf231bdf482a481b5a5cb80`. The EXE has no Authenticode signature or timestamp. The owner's approval for these exact bytes took effect at 2026-12-31 17:58:14 UTC and expires at 2027-03-31 17:58:14 UTC.
