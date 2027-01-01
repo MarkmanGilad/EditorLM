@@ -79,6 +79,41 @@ class DesktopViewerInputTests(unittest.TestCase):
         cls.pilot = package_pilot
         cls.addClassCleanup(sys.path.pop, 0)
 
+    def test_packaged_mcp_initializes_over_strict_utf8_pipes(self):
+        version = json.loads((self.pilot.ROOT / "package.json").read_bytes())["version"]
+        result = {"serverInfo": {"name": "editorlm", "version": version},
+                  "instructions": "English / לשלוח דוח? בלי פרטים אישיים."}
+        reply = {"jsonrpc": "2.0", "id": 1, "result": result}
+        good = json.dumps(reply, ensure_ascii=False).encode("utf-8") + b"\n"
+        # U+05DD contains 0x9d, which Windows' default cp1252 pipe cannot decode.
+        self.assertIn(b"\xd7\x9d", good)
+        with tempfile.TemporaryDirectory() as raw, patch("subprocess._text_encoding", return_value="cp1252"):
+            root = Path(raw)
+            server = root / "server.cjs"
+            server.write_text("""const fs = require('node:fs');
+const request = JSON.parse(fs.readFileSync(0, 'utf8'));
+if (request.jsonrpc !== '2.0' || request.id !== 1 || request.method !== 'initialize') process.exit(2);
+process.stdout.write(fs.readFileSync('reply'));
+""", encoding="utf-8")
+
+            def invoke(data):
+                (root / "reply").write_bytes(data)
+                return self.pilot.verify_mcp_initialize("node", server, root, version)
+
+            self.assertEqual(invoke(good), result)
+            for label, data, message in (
+                ("encoding", good.replace(b"\xd7\x9d", b"\xff", 1), "invalid UTF-8"),
+                ("broken", good[:-3], "invalid JSON"),
+                ("extra", good + b"junk\n", "invalid JSON"),
+                ("empty", b"", "invalid JSON"),
+                ("wrong response", json.dumps({**reply, "id": 2}).encode(), "unexpected response"),
+                ("server", good.replace(b'"editorlm"', b'"other"'), "unexpected response"),
+                ("version", good.replace(version.encode(), b"0.0.0"), "unexpected response"),
+                ("failure", json.dumps({**reply, "error": {}}).encode(), "unexpected response"),
+            ):
+                with self.subTest(label=label), self.assertRaisesRegex(RuntimeError, message):
+                    invoke(data)
+
     def test_only_native_testing_can_add_the_probe_to_a_clean_access_tree(self):
         from build_gate import finish_access_gate
         with tempfile.TemporaryDirectory() as raw:

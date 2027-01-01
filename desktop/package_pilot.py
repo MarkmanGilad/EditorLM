@@ -165,6 +165,27 @@ def add_viewers(extensions, assets):
                     raise ValueError("Review Office viewer version or optional MCP server")
 
 
+def verify_mcp_initialize(node, server, scratch, version):
+    # MCP stdio is UTF-8, independent of the packaging host's default code page.
+    # Decode in this thread so Windows cannot lose a pipe reader's decoding error.
+    probe = subprocess.run([node, server, "--bridge", "unused-bridge.json"], cwd=scratch, check=True, timeout=30,
+                           input=b'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n',
+                           stdout=subprocess.PIPE)
+    try:
+        response = json.loads(probe.stdout.decode("utf-8"))
+    except UnicodeDecodeError as error:
+        raise RuntimeError("Packaged MCP initialize returned invalid UTF-8") from error
+    except json.JSONDecodeError as error:
+        raise RuntimeError("Packaged MCP initialize returned invalid JSON") from error
+    result = response.get("result") if isinstance(response, dict) else None
+    info = result.get("serverInfo") if isinstance(result, dict) else None
+    if (not isinstance(info, dict) or response.get("jsonrpc") != "2.0" or "error" in response
+            or type(response.get("id")) is not int or response["id"] != 1
+            or info.get("name") != "editorlm" or info.get("version") != version):
+        raise RuntimeError("Packaged MCP initialize returned an unexpected response")
+    return result
+
+
 def package(args):
     if json.loads((args.config/'gate-public.json').read_text(encoding='utf-8-sig'))['origin']=='https://editorlm.com' and not getattr(args,'vsix',None):
         raise ValueError('public_desktop_requires_shared_verified_vsix')
@@ -239,12 +260,7 @@ installMcpRuntime({extensionPath, globalStorageUri:{fsPath}, extension:{packageJ
   .catch(error => {console.error(error); process.exitCode = 1;});"""
         subprocess.run([node, "-e", install, extension, scratch, version], cwd=scratch, check=True, timeout=60)
         server = Path(scratch) / "mcp-runtimes" / version / "mcp/server.js"
-        probe = subprocess.run([node, server, "--bridge", "unused-bridge.json"], cwd=scratch, check=True, timeout=30,
-                               input='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n',
-                               stdout=subprocess.PIPE, text=True)
-        if not any(json.loads(line).get("result", {}).get("serverInfo", {}).get("name") == "editorlm"
-                   for line in probe.stdout.splitlines() if line.strip()):
-            raise RuntimeError("Packaged agent tools did not initialize")
+        verify_mcp_initialize(node, server, scratch, version)
     write_json(app/"out/editorlm-access/product-version.json", {"version":version})
     shutil.copyfile(ROOT/"resources/capability-trust.json",app/"out/editorlm-access/component-trust.json")
     # Exercise the actual credit-configured desktop modules, not a legacy/mock
