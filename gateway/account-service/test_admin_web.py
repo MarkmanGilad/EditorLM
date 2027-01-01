@@ -5,6 +5,8 @@ import json
 import re
 import secrets
 import unittest
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 from uuid import uuid4
 
 import httpx
@@ -683,7 +685,16 @@ class PlanAdminTests(unittest.TestCase):
         self.offers = [{"kind": "invitation", "id": USER, "created_at": "2026-10-01T12:00:00Z", "name": "person+trial@example.invalid",
                         "plan_id": OTHER, "plan_name": "Trial", "expires_at": "2027-01-01T12:00:00Z", "revision": 2,
                         "revoked": False, "redemptions": 0, "max_redemptions": 1}]
-        self.assertIn("Revoke future use", self.client.get("/admin/offers").text)
+        expiry = datetime.fromisoformat(draft["expires_at"].replace("Z", "+00:00"))
+        for seconds, status, can_revoke in ((-1, "Active", True), (0, "Expired", False), (1, "Expired", False)):
+            with self.subTest(seconds_from_expiry=seconds):
+                with patch("offer_admin_routes.datetime", wraps=datetime) as clock:
+                    clock.now.return_value = expiry + timedelta(seconds=seconds)
+                    page = self.client.get("/admin/offers")
+                clock.now.assert_called_once_with(timezone.utc)
+                self.assertEqual(page.status_code, 200)
+                self.assertIn(f">{status}</span>", page.text)
+                self.assertEqual("Revoke future use" in page.text, can_revoke)
         revoke = {"csrf": self.csrf, "action": "revoke_offer", "action_id": str(uuid4()), "reason": "Owner request",
                   "kind": "invitation", "id": USER, "expected_revision": "2"}
         confirmed = self.confirmed(self.post("/admin/plans/preview", revoke))

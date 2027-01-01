@@ -48,7 +48,10 @@ class DownloadTests(unittest.TestCase):
         storage = installer_store("pilotinstaller")
         storage.clock = lambda: now.timestamp()
         self.now = now
-        storage.current_key = lambda: {"SignedOid":"oid","SignedTid":"tid","SignedStart":"2026-01-01T00:00:00Z","SignedExpiry":"2027-01-01T00:00:00Z",
+        # Match the service's delegation window using the same UTC clock as the download.
+        signed_start = (now - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        signed_expiry = (now + timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        storage.current_key = lambda: {"SignedOid":"oid","SignedTid":"tid","SignedStart":signed_start,"SignedExpiry":signed_expiry,
             "SignedService":"b","SignedVersion":"2021-12-02","Value":"eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg="}
         self.storage=storage
         row={"version":"2.6.76","file":"EditorLM-Setup-2.6.76.exe","bytes":123,"sha256":"a"*64}
@@ -250,7 +253,16 @@ class DownloadTests(unittest.TestCase):
         q=parse_qs(url.query)
         self.assertEqual((q["sr"],q["sp"],q["spr"]),(["b"],["r"],["https"]))
         self.assertEqual(q["rscd"],['attachment; filename="EditorLM-Setup-2.6.76.exe"'])
-        self.assertAlmostEqual((datetime.fromisoformat(q["se"][0].replace("Z","+00:00"))-self.now).total_seconds(),720,delta=1)
+
+        def timestamp(name):
+            self.assertEqual(len(q[name]), 1)
+            return datetime.fromisoformat(q[name][0].replace("Z", "+00:00"))
+        start, expiry = timestamp("st"), timestamp("se")
+        self.assertLessEqual(timestamp("skt"), start)
+        self.assertLessEqual(start, self.now)
+        self.assertLess(self.now, expiry)
+        self.assertLessEqual(expiry, timestamp("ske"))
+        self.assertAlmostEqual((expiry - self.now).total_seconds(), 12 * 60, delta=1)
         self.assertIn(USER,logs.output[0]); self.assertNotIn("sig=",logs.output[0]); self.assertNotIn("https:",logs.output[0])
 
     def test_invited_browser_resumes_selected_installer_after_consent(self):
