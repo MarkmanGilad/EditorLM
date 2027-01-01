@@ -3,7 +3,8 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Check','Offline')][string]$Mode = 'Check',
-    [object]$Credential, [switch]$NewGuest
+    [object]$Credential, [switch]$NewGuest,
+    [ValidatePattern('^\d+\.\d+\.\d{1,4}$')][string]$PreviousBase
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -110,6 +111,7 @@ try {
     $development = Join-Path $env:LOCALAPPDATA 'EditorLM\Development'
     Confirm-LocalInput $env:LOCALAPPDATA $true
     $local = @($operator,'prepare',$Mode,$revision,$development)
+    if ($PreviousBase) { $local += $PreviousBase }
     $hostRun = Invoke-ReportedNode 'desktop-qa-local' $local
     $hostFile = Join-Path $hostRun.Folder 'unattended-host.json'
     Confirm-LocalInput $hostFile
@@ -143,6 +145,11 @@ try {
                     Base=$before.version; Target=$target; Installer=$file; InstallerSha256=$after.sha256; Agents=$agents
                 }
                 $guestParams.RegistrationContract = Join-Path $hostRun.Folder 'registration-contract.json'
+                if ($PreviousBase) {
+                    if ($record.inputs.previous -cne $PreviousBase -or $record.inputs.before.version -cne $PreviousBase -or
+                        !$record.inputs.baseAccess) { throw 'Unmatched receipt for previous release' }
+                    $guestParams.PreviousAccess = $record.inputs.baseAccess
+                }
                 $guestParams.RegistrationSha256 = $record.registration.sha256
                 if ((Get-FileHash -LiteralPath $guestParams.RegistrationContract -Algorithm SHA256).Hash -ne $guestParams.RegistrationSha256 -or
                     (Get-FileHash -LiteralPath (Join-Path $hostRun.Folder 'registration-evidence.json') -Algorithm SHA256).Hash -ne $record.registration.evidenceSha256) {

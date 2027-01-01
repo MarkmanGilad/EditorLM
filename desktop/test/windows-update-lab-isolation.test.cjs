@@ -8,6 +8,35 @@ const path = require('node:path');
 const {randomUUID} = require('node:crypto');
 const {spawnSync} = require('node:child_process');
 
+test('observations require the visible synthetic Markdown text, with independent notice detection',()=>{
+  const {markdownFrame,previewPoint,reloadVisible}=require('./windows-update-lab-readiness.cjs');
+  const url='vscode-webview://qa/index.html?id=qa&extensionId=vscode.markdown-language-features';
+  assert(markdownFrame(url));
+  for (const invalid of [url.replace('vscode-webview','file'),url.replace('markdown','another'),url.replace('id=qa','x=qa')])
+    assert.equal(markdownFrame(invalid),false);
+  let visible=true;
+  const box=()=>({left:10,top:20,width:60,height:100});
+  const paragraph={textContent:'Saved text.\nPreserved after update.',getBoundingClientRect:box,contains:p=>p===paragraph};
+  const notice={innerText:'Reload',checkVisibility:()=>visible,getBoundingClientRect:box};
+  const lines=[paragraph];
+  const body={querySelectorAll:q=>q==='p'?lines:[notice],elementFromPoint:()=>paragraph};
+  const frame={contentDocument:body,checkVisibility:()=>true,getBoundingClientRect:box};
+  const doc={getElementById:()=>frame,elementFromPoint:()=>frame,querySelectorAll:()=>[]};
+  assert.deepEqual(previewPoint(doc),{x:50,y:90});
+  assert.equal(reloadVisible(doc),false);
+  assert.equal(reloadVisible(doc,true),true);
+  visible=false;
+  assert.equal(reloadVisible(doc,true),false);
+  lines.push(paragraph);
+  assert.equal(previewPoint(doc),null);
+  lines.pop();
+  doc.elementFromPoint=()=>null;
+  assert.equal(previewPoint(doc),null);
+  doc.elementFromPoint=()=>frame;
+  paragraph.textContent='Saved text.';
+  assert.equal(previewPoint(doc),null);
+});
+
 test('cleanup handles a lost Direct session, a locked disk after removal and a claimed name without ready.json',
   {skip:process.platform !== 'win32'}, t => {
   const tmp = fs.realpathSync.native(require('node:os').tmpdir());

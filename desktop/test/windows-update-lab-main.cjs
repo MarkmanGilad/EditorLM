@@ -30,7 +30,7 @@ const file = join(home,'Downloads','EditorLM Updates',settings.offer.file);
 const marker = name => fs.writeFileSync(join(root,stage+'-'+name),'1',{flag:'wx'});
 // Intercept the application boundary, not any OS prompt. Neither this adapter
 // nor the simulated confirmation calls a shell, installer or Windows launcher.
-const {observeCodex,isolateProtocol} = require('./lab-observer.cjs');
+const {observeCodex,isolateProtocol,observeWorkbench} = require('./lab-observer.cjs');
 isolateProtocol(app,process.execPath,copy,note);
 const updates = require('./editorlm-access/updates.cjs');
 const originalPrepare = updates.prepareInstaller;
@@ -49,20 +49,42 @@ updates.prepareInstaller = async (destination, options) => {
   }
 };
 const handoff = require('./editorlm-access/windows-update.cjs');
-let offers = 0;
-handoff.openWindowsUpdate = async (candidate, sha256) => {
-  if (offers !== 2 || candidate !== file || sha256 !== settings.offer.sha256) throw Error('Unexpected lab handoff');
-  note('inert-handoff');
-  return false;
+let offers = 0, stopped = false, accepted = false;
+const originalHandoff=handoff.openWindowsUpdate;
+handoff.openWindowsUpdate = async (candidate, sha256, options) => {
+  if (stage!=='before' || candidate !== file || sha256 !== settings.offer.sha256) throw Error('Unexpected lab handoff');
+  if (offers===2 && !stopped) {
+    stopped=true;
+    note('inert-handoff');
+    return false;
+  }
+  if (offers!==3 || !stopped || accepted) throw Error('Unexpected handoff order');
+  // Exercise the real post-save update state machine with its test executor.
+  // No PowerShell, shell or installer is run by the editor or this adapter.
+  return originalHandoff(candidate,sha256,options,async (exe,args,context,verified)=>{
+    if (path.basename(exe).toLowerCase()!=='powershell.exe' || args[2]!=='-Command' ||
+        context.env.EDITORLM_APPROVED_INSTALLER!==file || context.env.EDITORLM_APPROVED_DIGEST!==sha256 ||
+        !args[3].includes('/EDITORLMUPDATE=1')) throw Error('Wrong launcher parameters');
+    marker('handoff-request');
+    const deadline=Date.now()+100000;
+    while (!fs.existsSync(join(root,'before-handoff-accepted'))) {
+      context.signal.throwIfAborted();
+      if (Date.now()>deadline) throw Error('Lab supervisor timeout');
+      await wait(100);
+    }
+    verified();
+    accepted=true;
+    note('lab-transfer-accepted');
+  });
 };
 dialog.showMessageBox = async (parent, options) => {
   const fromProgress = /\/update\.html(?:[?#]|$)/.test(parent?.webContents?.getURL() || '');
   if (!fromProgress || options?.buttons?.[0] !== 'שמירה, יציאה והתקנה' ||
-      options?.buttons?.[1] !== 'מאוחר יותר' || options.cancelId !== 1 || ++offers > 2 ||
+      options?.buttons?.[1] !== 'מאוחר יותר' || options.cancelId !== 1 || ++offers > 3 ||
       handoff.openWindowsUpdate !== inert || !/^ZoneId=3\s*$/mi.test(fs.readFileSync(file+':Zone.Identifier','utf8'))) {
     invalid('unexpected-dialog');return {response:1};
   }
-  note(offers === 1 ? 'fixture-later' : 'fixture-save');
+  note(offers === 1 ? 'fixture-later' : offers === 2 ? 'fixture-save' : 'fixture-retry');
   if (offers === 1) marker('later');
   return {response: offers === 1 ? 1 : 0};
 };
@@ -102,6 +124,7 @@ shell.openExternal = async value => {
 if (!process.argv.includes('--open-url')) observe();
 
 function observe() {
+  app.once('will-quit',()=>{if (accepted) note('gate-quit');});
   const watched = /^\/(?:ready|workspace-(?:ready|failed|trust|consent|preparing|chat|agent-recovery)|update|download-update)$/;
   let core = false, workspace = false, ready = false;
   const markReady = () => {
@@ -124,7 +147,10 @@ function observe() {
     win.on('show',() => {
       if (/\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL()) && win.isVisible()) {
         note('editor-visible');
-        if (!inspection) inspection=observeCodex(win,note,marker).catch(()=>invalid('unusable-editor'));
+        if (!inspection) {
+          inspection=observeCodex(win,note,marker).catch(()=>invalid('unusable-editor'));
+          observeWorkbench(win,note,marker,stage).catch(()=>{if(!win.isDestroyed())invalid('workbench-observer');});
+        }
       }
     });
     win.webContents.on('did-finish-load', () => {

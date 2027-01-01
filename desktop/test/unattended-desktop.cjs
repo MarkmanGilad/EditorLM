@@ -99,15 +99,51 @@ function release(dir, version) {
   pinned(child(child(candidate, 'shared', true), 'editorlm-' + version + '.vsix'), proof.vsixBytes, a.vsixSha256);
   return {version, source, bytes:record.bytes, sha256:record.sha256, vsixSha256:a.vsixSha256};
 }
-function bundle(development, revision, requireClean) {
-  const pkg = json(path.join(root,'package.json')), base = pkg.version;
-  const target = forwardVersion(pkg, json(path.join(root,'package-lock.json')));
+function validatePair(before,after,previous,run=git) {
+  must([before,after].every(x=>revisionPattern.test(x.source) && hex.test(x.vsixSha256) &&
+    hex.test(x.sha256)) && before.sha256!==after.sha256 && before.vsixSha256!==after.vsixSha256,'mixed-builds');
+  const ordinary=/^(\d+\.\d+)\.(0|[1-9]\d{0,3})$/;
+  const match=ordinary.exec(before.version);
+  must(match && Number(match[2])<=5535,'invalid-base');
+  if (!previous) {
+    must(before.source===after.source && after.version===match[1]+'.'+(60000+Number(match[2])),'wrong-forward-pair');
+    return;
+  }
+  must(previous===before.version && before.source!==after.source &&
+    after.version===match[1]+'.'+(1+Number(match[2])),'wrong-release-pair');
+  must(run(['merge-base',before.source,after.source]).trim()===before.source, 'unrelated-base');
+  for (const {source,version} of [before,after]) {
+    const pkg=JSON.parse(run(['show',source+':package.json']));
+    const lock=JSON.parse(run(['show',source+':package-lock.json']));
+    must(pkg.version===version && pkg.name==='editorlm' && lock.version===version &&
+      lock.packages?.['']?.version===version,'source-version-mismatch');
+  }
+  // This exercise specifically proves reuse of the two pinned agent inputs.
+  // A deliberate agent upgrade needs a separate fixture with both catalogs.
+  must(!run(['diff','--name-only',before.source,after.source,'--','desktop/access/agents.json',
+    'desktop/access/codex-audio.json']).trim(),'agent-change-needs-fixture');
+}
+function accessPins(source,run=git) {
+  must(revisionPattern.test(source),'invalid-revision');
+  const files=run(['ls-tree','--name-only','-z',source+':desktop/access']).split('\0');
+  const names=files.filter(n=>/^[a-z0-9.-]+\.(js|cjs|html|json|css)$/.test(n));
+  must(['gate.cjs','updates.cjs','session-broker.cjs'].every(n=>names.includes(n)),'incomplete-source');
+  return Object.fromEntries(names.map(n=>{
+    const b=run(['show',source+':desktop/access/'+n]).replace(/^\uFEFF/,'').replace(/\r\n/g,'\n');
+    return [n,createHash('sha256').update(b).digest('hex')];
+  }));
+}
+function bundle(development, revision, requireClean, previous) {
+  const pkg = json(path.join(root,'package.json')), current = pkg.version;
+  const forward = forwardVersion(pkg, json(path.join(root,'package-lock.json')));
+  must(!previous || /^\d+\.\d+\.\d{1,4}$/.test(previous),'invalid-previous');
+  const base=previous||current, target=previous?current:forward;
   const dir = child(development,'Candidates',true);
   const before = release(dir,base), after = release(dir,target);
-  must(before.source === after.source && before.vsixSha256 !== after.vsixSha256, 'mixed-builds');
-  verifySource(before.source, revision, git, requireClean);
+  validatePair(before,after,previous);
+  verifySource(after.source, revision, git, requireClean);
   const inputs = child(development,'AgentTestInputs',true);
-  const agents = one(inputs, n => n.startsWith(base + '-') && /^[a-f0-9]{8}$/.test(n.slice(base.length+1)), 'agent-input');
+  const agents = one(inputs, n => n.startsWith(current + '-') && /^[a-f0-9]{8}$/.test(n.slice(current.length+1)), 'agent-input');
   const folder = child(inputs,agents,true);
   const catalog = path.join(root,'desktop/access');
   const codex = json(path.join(catalog,'agents.json')).find(r => r.id === 'openai.chatgpt');
@@ -115,7 +151,7 @@ function bundle(development, revision, requireClean) {
   must(audio.id === 'openai.codex-audio' &&
     sha(child(folder, codex.id + '-' + codex.version + '@win32-x64.vsix')) === codex.windows &&
     sha(child(folder, audio.id + '-' + audio.version + '.vsix')) === audio.sha256, 'agent-mismatch');
-  return {before, after, agents};
+  return {before, after, agents, ...(previous?{previous,baseAccess:accessPins(before.source)}:{})};
 }
 
 function registrationEvidence(dir, revision) {
@@ -166,19 +202,19 @@ function registration(report, revision, mode) {
   must(verifyRegistration(proof,digest,revision).state === 'verified-independent','invalid-registration');
   return {state:'passed', sha256:digest, evidenceSha256:sha(registrationEvidence(report,revision))};
 }
-function verifiedBundle(revision, mode, requested) {
+function verifiedBundle(revision, mode, requested, previous) {
   const local = path.resolve(process.env.LOCALAPPDATA);
   const development = child(child(local,'EditorLM',true), 'Development', true);
   must(!requested || requested === development, 'invalid-lab-root');
-  return bundle(development,revision,mode === 'offline');
+  return bundle(development,revision,mode === 'offline',previous);
 }
-function prepare(report, mode, revision, development) {
+function prepare(report, mode, revision, development, previous) {
   must(['check','offline'].includes(mode) && revisionPattern.test(revision), 'invalid-mode');
   const out = {schema, mode, revision, runId:path.basename(path.dirname(report)) + '/' + path.basename(report), artifacts:'not-run', registration:{state:'not-run'}};
   try {
     out.cleanSource = git(['--no-optional-locks','status','--porcelain=v1','--untracked-files=all','-z']) === '';
     must(out.cleanSource || mode === 'check', 'uncommitted-tests');
-    out.inputs = verifiedBundle(revision,mode,development);
+    out.inputs = verifiedBundle(revision,mode,development,previous);
     out.artifacts = 'passed';
   } catch (error) {
     const reason = error instanceof LabError ? error.message : error.code === 'ENOENT' ? 'missing-input' : 'invalid-artifacts';
@@ -192,8 +228,46 @@ function prepare(report, mode, revision, development) {
   return out;
 }
 const gateSteps = ['baseVerified','browserCallback','editorReady','cancel','corruptionRejected',
-  'verifiedDownload','deferred','saved','handoffStopped'];
-const installSteps = ['fullInstall','targetVerified','reopened','savedContentAfterExplicitOpen','agentReused'];
+  'verifiedDownload','deferred','saved','handoffStopped','gateQuit'];
+const installSteps = ['fullInstall','targetVerified','reopened','savedContentAfterExplicitOpen','agentReused','automaticRestore'];
+
+function verifyJourney(runs, lab, target) {
+  const [first,last]=runs;
+  function event(run,name) {
+    const found=run.events.filter(e=>e.event===name);
+    must(found.length===1,'missing-or-duplicate-'+name);
+    return found[0];
+  }
+  function ordered(run,...names) {
+    const items=names.map(name=>event(run,name));
+    must(items.every((item,i)=>i===0 || run.events.indexOf(item)>run.events.indexOf(items[i-1])),'event-order');
+  }
+  const transfer=lab.transfer;
+  const accepted=event(first,'lab-transfer-accepted'),quit=event(first,'gate-quit');
+  must(transfer && transfer.mediaSha256===target.sha256 && transfer.downloadSha256===target.sha256 &&
+    transfer.bytes===target.bytes && transfer.zone===3 && transfer.downloadLaunched===false &&
+    [transfer.acceptedAt,accepted.at,quit.at,first.closedAt,lab.installStartedAt].every((v,i,all)=>
+      Number.isSafeInteger(v) && v>0 && (i===0 || v>=all[i-1])),'unproven-supervisor-handoff');
+  ordered(first,'dirty-markdown-with-preview','dirty-tab-counts','verified-cancel','verified-bad','fixture-later',
+    'verified-later','fixture-save','sample-saved','inert-handoff','verified-stopped','request-retry',
+    'fixture-retry','lab-transfer-accepted','gate-quit');
+  event(first,'dirty-preview-rendered');
+  ordered(last,'restored-preview-rendered','tabs-before-explicit-open','restored-source','restored-preview',
+    'restored-content','explicit-open','verified-saved-document');
+  must(!last.events.some(e=>e.event==='sample-saved') && lab.windowRestore==='observed' &&
+    lab.previewRestore==='observed','unexpected-second-save-or-restore');
+  for(const [run,name] of [[first,'dirty-tab-counts'],[last,'tabs-before-explicit-open']]) {
+    const tabs=event(run,name);
+    must(tabs.source===1 && tabs.preview===1 && tabs.displayed===1,'wrong-tab-count');
+    event(run,'profile-settings');
+    const rendering=event(run,run===first?'dirty-preview-rendered':'restored-preview-rendered');
+    must(rendering.width>0 && rendering.height>0,'preview-not-visible');
+    for (const label of ['reload-sample','codex-reload-sample']) {
+      must(run.events.some(e=>e.event===label && Number.isInteger(e.samples) && e.samples>=1 &&
+        typeof e.seen==='boolean'),'missing-reload-observation');
+    }
+  }
+}
 // The guest adapter verifies the copied evidence in transit. Independently
 // bind the probe to this checkout and to the two observed app executions.
 function verifyTransfer(target, stats, before) {
@@ -212,12 +286,13 @@ function labTimings(host, guest, lab) {
   }
   must(lab.runId === host.runId && guest.runId === host.runId && lab.installerSha256 === host.inputs.after.sha256 &&
     lab.passed === true && lab.stage === 'complete' && lab.revision === host.revision &&
-    lab.handoff === 'inert' && lab.installSource === 'independent-local-media' &&
+    lab.handoff === 'isolated-supervisor' && lab.installSource === 'independent-local-media' &&
     lab.confirmation === 'application-test-double' && lab.registration === 'loopback-test-double' &&
     lab.relaunch === 'explicit-copy' && lab.urlDelivery === 'second-instance' &&
     lab.protocolRegistration === 'validated-inert-copy' && lab.protocol === 'quoted-exe --open-url -- quoted-uri' &&
     isDeepStrictEqual(lab.protocolChecks,['before-base','before-install','after-install','after-reopen']) &&
     isDeepStrictEqual(lab.sourceDigests,digests) && isDeepStrictEqual(guest.details?.sourceDigests,digests) &&
+    isDeepStrictEqual(lab.baseSourceDigests,host.inputs.baseAccess || digests) &&
     isDeepStrictEqual(guest.details,lab), 'wrong-guest-probe');
   const stats = lab.provider;
   must(stats.fixtureRejectedByInstalledKey === true && stats.browserReturns === 1 && stats.redemptions === 1 &&
@@ -225,6 +300,7 @@ function labTimings(host, guest, lab) {
   must(lab.runs?.length === 2 && Number.isSafeInteger(lab.installMs) && lab.installMs > 0, 'missing-guest-runs');
   must(installed(lab.installation) && lab.installation.elapsedMs <= lab.installMs, 'installation-not-confirmed');
   verifyTransfer(host.inputs.after,stats,lab.runs[0]);
+  verifyJourney(lab.runs,lab,host.inputs.after);
   const catalog = json(child(access, 'agents.json')).find(item => item.id === 'openai.chatgpt');
   const voice = json(child(access,'codex-audio.json'));
   must(isDeepStrictEqual(lab.agentBefore, lab.agentAfter) &&
@@ -277,9 +353,9 @@ function summarize(host, guestStatus, record, revision, evidence = {}) {
       localRegistration:offline ? registration : 'not-run', isolatedGate:'not-run', separateInstaller:'not-run', savedContentAfterExplicitOpen:'not-run', ...untested}};
   if (host.inputs) {
     const {before,after} = host.inputs;
-    must([before,after].every(p => revisionPattern.test(p.source) && /^\d+\.\d+\.\d+$/.test(p.version) &&
-      hex.test(p.sha256) && hex.test(p.vsixSha256)) && before.source === after.source, 'invalid-inputs');
-    Object.assign(out, {productRevision:before.source, base:before.version, target:after.version,
+    validatePair(before,after,host.inputs.previous);
+    must(!host.inputs.previous || isDeepStrictEqual(host.inputs.baseAccess,accessPins(before.source)),'wrong-base-source');
+    Object.assign(out, {productRevision:after.source, baseRevision:before.source, base:before.version, target:after.version,
       baseInstallerSha256:before.sha256, baseVsixSha256:before.vsixSha256, targetVsixSha256:after.vsixSha256, installerSha256:after.sha256});
   }
   if (host.reason) out.reason = host.reason;
@@ -294,7 +370,7 @@ function summarize(host, guestStatus, record, revision, evidence = {}) {
       const r = record;
       if (!(offline && registration === 'passed' && host.artifacts === 'passed' && r?.schema === 'editorlm.qa.windows.update.v1' &&
         r.result === 'passed' && r.revision === revision && r.details?.passed === true && r.details.revision === revision &&
-        r.details.handoff === 'inert' && r.details.installSource === 'independent-local-media' && r.base === out.base && r.target === out.target &&
+        r.details.handoff === 'isolated-supervisor' && r.details.installSource === 'independent-local-media' && r.base === out.base && r.target === out.target &&
         r.installerSha256?.toLowerCase() === out.installerSha256 && r.localOnly === true &&
         r.liveRegistration === false && r.liveUpdate === false && r.windowsPromptTested === false &&
         r.registrationEvidence === 'verified-independent')) {
@@ -306,6 +382,15 @@ function summarize(host, guestStatus, record, revision, evidence = {}) {
       out.stages.visibleEditor = 'observed';
       out.stages.codexSignInView = 'observed';
       out.stages.installedProtocol = 'verified';
+      out.stages.markedInstallerLaunch = out.stages.installerRelaunch = 'not-run';
+      out.stages.labTransfer = 'verified';
+      out.stages.applicationQuit = out.stages.singleSave = out.stages.settingsRetained = 'observed';
+      out.stages.workbenchReloadNotice = r.details.runs.some(run=>run.events.some(e=>e.event==='reload-visible' ||
+        e.event==='reload-sample' && e.seen))?'observed':'not-observed';
+      out.reloadSamples = r.details.runs.map(run=>Math.max(...run.events.filter(e=>e.event==='reload-sample').map(e=>e.samples)));
+      out.stages.codexReloadNotice = r.details.runs.some(run=>run.events.some(e=>e.event==='codex-reload-visible' ||
+        e.event==='codex-reload-sample' && e.seen))?'observed':'not-observed';
+      out.codexReloadSamples = r.details.runs.map(run=>Math.max(...run.events.filter(e=>e.event==='codex-reload-sample').map(e=>e.samples)));
       out.stages.workspaceTrust = out.stages.recovery = 'no-prompt-observed';
       for (const [name,event] of [['windowRestore','restored-source'],['previewRestore','restored-preview']]) {
         if (r.details[name] === 'observed' && r.details.runs[1].events.some(e => e.event === event))
@@ -389,7 +474,7 @@ function checkedHost(file, digest, revision, readInputs = verifiedBundle) {
   const host = JSON.parse(data.toString('utf8'));
   must(host.revision === revision && ['check','offline'].includes(host.mode), 'wrong-origin');
   if (host.artifacts === 'passed' || host.inputs) {
-    const observed = readInputs(revision,host.mode);
+    const observed = readInputs(revision,host.mode,undefined,host.inputs?.previous);
     must(host.artifacts === 'passed' && isDeepStrictEqual(host.inputs,observed), 'inputs-changed');
     host.inputs = observed;
   }
@@ -437,11 +522,11 @@ if (require.main === module) {
   const report = process.env.EDITORLM_TEST_REPORT;
   if (!report || !['prepare','finish'].includes(action)) throw Error('Use scripts/Test-DesktopUnattended.ps1');
   if (action === 'prepare') {
-    must(args.length === 3,'unexpected-extra-input');
+    must(args.length === 3 || (args.length===4 && /^\d+\.\d+\.\d{1,4}$/.test(args[3])),'unexpected-extra-input');
     const host = prepare(report,...args);
     console.log('Host record SHA256: ' + save(report,'unattended-host.json',host));
     process.exitCode = hostCode(host);
   }
   else process.exitCode = finish(report,...args);
 }
-module.exports = {checkedHost, verifyTransfer, registrationEvidence, verifyLifecycle, labTimings, bundle, release, verifySource, allowedChange, summarize, registration, finish, gateSteps, installSteps};
+module.exports = {validatePair,accessPins,checkedHost, verifyTransfer, registrationEvidence, verifyLifecycle, labTimings, bundle, release, verifySource, allowedChange, summarize, registration, finish, gateSteps, installSteps};

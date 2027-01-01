@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {
-  checkedHost, release, verifySource, summarize, registration, registrationEvidence, gateSteps, installSteps
+  checkedHost, release, verifySource, summarize, registration, registrationEvidence, gateSteps, installSteps, validatePair
 } = require('./unattended-desktop.cjs');
 const source = '1'.repeat(40), revision = '2'.repeat(40);
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -179,17 +179,23 @@ function pair() {
     sourceDigests[name] = hash(fs.readFileSync(path.join(access,name),'utf8').replace(/^\uFEFF/,'').replace(/\r\n/g,'\n'));
   }
   const runs = ['before','after'].map((phase,i) => ({
-    phase, version:host.inputs[phase].version, exitCode:0, startup:{ready:502,core:480},
+    phase, version:host.inputs[phase].version, exitCode:0, startup:{ready:502,core:480},closedAt:i?1900:300,
     events:[{event:'protocol-registration-isolated',exactArguments:true},
       {event:'present-request'},{event:'editor-visible'},{event:'editor-usable',login:true,
         assistant:true,extensionId:'openai.chatgpt',activeFrame:true,unobscured:true,width:410,height:320},
       {event:'/ready',status:200},{event:'/workspace-ready',status:200},{event:'active-core-agent'},
-      ...(i ? [{event:'verified-saved-document'}] : [
+      {event:'profile-settings'},{event:'reload-sample',samples:10,seen:false},{event:'codex-reload-sample',samples:5,seen:false},
+      {event:i?'restored-preview-rendered':'dirty-preview-rendered',width:140,height:120},
+      ...(i ? [{event:'tabs-before-explicit-open',source:1,preview:1,displayed:1},
+        ...['restored-source','restored-preview','restored-content','explicit-open','verified-saved-document'].map(event=>({event}))] : [
         {event:'checksum-rejected',bytes:after.bytes,expectedSha256:after.sha256},
         {event:'callback-child-exit',ok:true},{event:'progress',number:1,phase:'downloading'},
         {event:'progress',number:2,phase:'failed'},{event:'progress',number:4,phase:'windowsStopped'},
-        ...['qa-browser-return','dirty-markdown-with-preview','verified-cancel','verified-bad','fixture-later',
-          'verified-later','fixture-save','verified-stopped','inert-handoff'].map(event=>({event}))
+        {event:'qa-browser-return'},{event:'dirty-markdown-with-preview'},
+        {event:'dirty-tab-counts',source:1,preview:1,displayed:1},
+        ...['verified-cancel','verified-bad','fixture-later','verified-later','fixture-save','sample-saved',
+          'inert-handoff','verified-stopped','request-retry','fixture-retry'].map(event=>({event})),
+        {event:'lab-transfer-accepted',at:110},{event:'gate-quit',at:120}
       ])]
   }));
   const ids = [require('../access/agents.json').find(a=>a.id === 'openai.chatgpt'),require('../access/codex-audio.json')];
@@ -199,7 +205,10 @@ function pair() {
     protocolRegistration:'validated-inert-copy',relaunch:'explicit-copy',urlDelivery:'second-instance',protocol:'quoted-exe --open-url -- quoted-uri',
     protocolChecks:['before-base','before-install','after-install','after-reopen'],sourceDigests,runs,
     passed:true,registration:'loopback-test-double',confirmation:'application-test-double',
-    handoff:'inert',installSource:'independent-local-media',privateValue:'do-not-emit',
+    handoff:'isolated-supervisor',installSource:'independent-local-media',privateValue:'do-not-emit',
+    windowRestore:'observed',previewRestore:'observed',baseSourceDigests:sourceDigests,installStartedAt:400,
+    transfer:{mediaSha256:after.sha256,downloadSha256:after.sha256,bytes:after.bytes,zone:3,
+      acceptedAt:100,downloadLaunched:false},
     checks:Object.fromEntries([...gateSteps,...installSteps].map(k => [k,true])),
     provider:{fixtureRejectedByInstalledKey:true,browserReturns:1,redemptions:1,challenges:1,
       grants:3,downloads:3,disconnections:1,corruption:{complete:true,bytes:after.bytes,sha256:hash('bad')},
@@ -213,7 +222,7 @@ function pair() {
   return {host,guest,evidence,lab,result:() => summarize(host,'returned',guest,revision,evidence)};
 }
 
-test('local success never counts as live acceptance, implicit restoration or OS permission', () => {
+test('automatic restore is verified separately from explicit open and OS permission', () => {
   const {lab,result} = pair(), report = result();
   assert.equal(report.result,'passed-local');
   assert.equal(report.releaseEligible,false);
@@ -224,15 +233,54 @@ test('local success never counts as live acceptance, implicit restoration or OS 
   assert.deepEqual(report.labTimingMs,{beforeReady:502,afterReady:502,freshInstaller:473,
     separateInstaller:579,separateInstallerWithChecks:600});
   assert.equal(report.stages.savedContentAfterExplicitOpen,'passed');
-  for (const key of ['windowRestore','previewRestore','liveRegistration','liveUpdate','onlineDownload','windowsPrompt']) {
+  for (const key of ['markedInstallerLaunch','installerRelaunch','liveRegistration','liveUpdate','onlineDownload','windowsPrompt']) {
     assert.equal(report.stages[key],'not-run');
   }
   assert(!JSON.stringify(report).includes('do-not-emit'));
-  lab.windowRestore = 'observed'; lab.previewRestore = 'observed';
-  assert.equal(result().stages.windowRestore,'not-run');
-  lab.runs[1].events.push({event:'restored-source'});
   assert.equal(result().stages.windowRestore,'observed');
-  assert.equal(result().stages.previewRestore,'not-run');
+  assert.equal(result().stages.previewRestore,'observed');
+  assert.equal(result().stages.workbenchReloadNotice,'not-observed');
+  lab.runs[0].events.push({event:'reload-visible'});
+  assert.equal(result().stages.workbenchReloadNotice,'observed');
+});
+
+test('only an ordered build pair, with both VSIX and installers distinct, may proceed', () => {
+  const {before,after}=pair().host.inputs;
+  const next={...after,source:revision,version:'2.7.66'};
+  const run=([op,arg])=>{
+    if(op==='merge-base') return source;
+    if(op==='diff') return '';
+    const version=arg.startsWith(source)?before.version:next.version;
+    return JSON.stringify({name:'editorlm',version,packages:{'':{version}}});
+  };
+  validatePair(before,after);
+  validatePair(before,next,before.version,run);
+  for(const [a,b,prior,read] of [
+    [after,before],[before,{...after,sha256:before.sha256}],[before,{...after,vsixSha256:undefined}],
+    [before,{...after,version:'2.7.60066'}],[before,{...after,source:revision}],
+    [before,next],[before,next,'2.7.64'],[before,next,before.version,() => revision],
+    [before,next,before.version,args=>args[0]==='diff'?'agents.json':run(args)],
+    [before,next,before.version,args=>args[1]?.endsWith('package-lock.json')?'{}':run(args)]
+  ]) assert.throws(()=>validatePair(a,b,prior,read||run));
+});
+
+test('rejects substituted media, repeated saves, synthetic reopen, duplicate tabs and missing observations', () => {
+  for (const change of [
+    l=>delete l.transfer,l=>l.transfer.mediaSha256=hash('bad'),l=>l.transfer.downloadSha256=hash('bad'),
+    l=>l.transfer.zone=0,l=>l.transfer.bytes--,l=>l.transfer.downloadLaunched=true,
+    l=>l.transfer.acceptedAt=200,l=>l.installStartedAt=240,l=>l.baseSourceDigests={},
+    l=>l.runs[0].events.push({event:'sample-saved'}),l=>l.runs[1].events.push({event:'sample-saved'}),
+    l=>l.runs[1].events.find(e=>e.event==='tabs-before-explicit-open').preview++,
+    l=>l.runs[1].events.find(e=>e.event==='restored-preview-rendered').width=0,
+    l=>l.runs[1].events.unshift(...l.runs[1].events.splice(-2,1)),
+    l=>l.windowRestore='not-run', l=>l.previewRestore='not-run',
+    ...['gate-quit','restored-source','restored-preview','restored-content','reload-sample','codex-reload-sample','profile-settings']
+      .map(name=>l=>l.runs.forEach(r=>r.events=r.events.filter(e=>e.event!==name)))
+  ]) {
+    const {lab,result}=pair();
+    change(lab);
+    assert.equal(result().result,'failed',String(change));
+  }
 });
 
 test('no success with aggregate booleans alone or missing setup / teardown proof', () => {

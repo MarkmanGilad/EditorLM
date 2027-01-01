@@ -95,4 +95,86 @@ async function observeCodex(win, note, marker) {
     await wait(220);
   }
 }
-module.exports={codexFrame,inspectLayer,observeCodex,isolateProtocol};
+function markdownFrame(href) {
+  try {
+    const url = new URL(href);
+    return url.protocol==='vscode-webview:' && url.pathname.endsWith('/index.html') &&
+      url.searchParams.get('extensionId')?.toLowerCase()==='vscode.markdown-language-features' &&
+      !!url.searchParams.get('id');
+  } catch { return false; }
+}
+
+// Only the built-in Markdown frame of the scratch profile is inspected.
+// Return a point for an unobscured occurrence of our exact synthetic text.
+function previewPoint(doc) {
+  const frame=doc.getElementById('active-frame');
+  const body=frame?.contentDocument;
+  if (!body || !frame.checkVisibility({opacityProperty:true,visibilityProperty:true})) return null;
+  const matches=[...body.querySelectorAll('p')].filter(p=>
+    p.textContent.replace(/\s+/g,' ').trim()==='Saved text. Preserved after update.');
+  if (matches.length!==1) return null;
+  const p=matches[0], r=p.getBoundingClientRect(), box=frame.getBoundingClientRect();
+  const x=r.left+r.width/2, y=r.top+r.height/2;
+  if (!r.width || !r.height || !p.contains(body.elementFromPoint(x,y)) ||
+      doc.elementFromPoint(box.left+x,box.top+y)!==frame) return null;
+  return {x:box.left+x,y:box.top+y};
+}
+
+function reloadVisible(doc,assistant=false) {
+  const frame=assistant && doc.getElementById('active-frame');
+  const scope=assistant?frame?.contentDocument:doc;
+  const visible=element=>element?.checkVisibility({opacityProperty:true,visibilityProperty:true});
+  if (!scope || (assistant && !visible(frame))) return null;
+  const selectors=assistant?'[role="alert"],[role="status"],button,[role="button"]':
+    '.notifications-toasts .notification-list-item,.notifications-center .notification-list-item,.monaco-dialog-box';
+  return [...scope.querySelectorAll(selectors)].some(item=>{
+    if (!visible(item)) return false;
+    const r=item.getBoundingClientRect();
+    return r.width>0 && r.height>0 && /\breload(?: window)?\b|טעינה מחדש|טען מחדש/i.test(item.innerText);
+  });
+}
+
+async function observeWorkbench(win,note,marker,stage) {
+  const evaluate=async (frame,fn,...args)=>{
+    const params=['document',...args.map(x=>JSON.stringify(x))].join(',');
+    try {return await Promise.race([frame.executeJavaScript('('+fn.toString()+')('+params+')'),wait(600,null)]);}
+    catch {return null;}
+  };
+  let rendered=false, samples=0, reload=false, agentSamples=0, agentReload=false;
+  const deadline=Date.now()+300000;
+  while (!win.isDestroyed() && Date.now()<deadline) {
+    const main=win.webContents.mainFrame;
+    if (win.isVisible() && !win.isMinimized()) {
+      const observed=await evaluate(main,reloadVisible);
+      if (typeof observed==='boolean') {
+        samples++;
+        if (observed && !reload) {note('reload-visible');reload=true;}
+        if (samples===1 || samples%5===0) note('reload-sample',{samples,seen:reload});
+      }
+      if (win.isDestroyed()) break;
+      for (const frame of main.framesInSubtree) {
+        if (frame.detached || frame.isDestroyed?.() || !codexFrame(frame.url)) continue;
+        const observed=await evaluate(frame,reloadVisible,true);
+        if (typeof observed!=='boolean') continue;
+        agentSamples++;
+        if (observed && !agentReload) {note('codex-reload-visible');agentReload=true;}
+        if (agentSamples===1 || agentSamples%5===0) note('codex-reload-sample',{samples:agentSamples,seen:agentReload});
+      }
+      if (!rendered && !win.isDestroyed()) {
+        for (const frame of main.framesInSubtree) {
+          if (frame.detached || frame.isDestroyed?.() || !markdownFrame(frame.url)) continue;
+          const url=frame.url, p=await evaluate(frame,previewPoint);
+          if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+          const size=await evaluate(main,inspectLayer,url,p);
+          if (!size || size.width<=0 || size.height<=0 || win.isDestroyed() || frame.detached || frame.url!==url) continue;
+          note(stage==='after'?'restored-preview-rendered':'dirty-preview-rendered',size);
+          marker('preview-rendered');
+          rendered=true;
+          break;
+        }
+      }
+    }
+    await wait(320);
+  }
+}
+module.exports={codexFrame,inspectLayer,observeCodex,isolateProtocol,observeWorkbench,markdownFrame,previewPoint,reloadVisible};

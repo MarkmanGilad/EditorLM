@@ -40,7 +40,7 @@ const codex = 'openai.chatgpt', voice = 'openai.codex-audio';
 const sample = join(home,'Documents/sample/work/sample.md');
 const checks = {};
 const result = {revision,runId:cfg.runId,checks,passed:false,registration:'loopback-test-double',urlDelivery:'second-instance',
-  confirmation:'application-test-double',handoff:'inert',installSource:'independent-local-media',
+  confirmation:'application-test-double',handoff:'isolated-supervisor',installSource:'independent-local-media',
   protocolChecks:[],protocolRegistration:'validated-inert-copy',relaunch:'explicit-copy',windowRestore:'not-run',previewRestore:'not-run',runs:[]};
 const save = () => write(join(report,'lab-result.json'),result);
 function stage(name) {result.stage=name;save();console.log(name);}
@@ -145,12 +145,13 @@ function windows(checkpoint) {
 function verifyApp(version) {
   check(json(join(access,'product-version.json')).version === version &&
     json(join(original,'extensions/editorlm/package.json')).version === version,'installed-version');
-  const keys = Object.keys(cfg.source);
+  const source=version===base && cfg.baseAccess ? cfg.baseAccess : cfg.source;
+  const keys = Object.keys(source);
   for (const name of ['gate.cjs','updates.cjs','startup-timing.cjs','session-broker.cjs','lease.cjs',
       'prepare-agents.cjs','agent-selection.cjs','windows-update.cjs','update-progress.cjs','save-before-lock.cjs',
       'agents.json','codex-audio.json']) check(keys.includes(name),'missing-source-pin');
   for (const name of keys) {
-    check(/^[a-z0-9.-]+$/.test(name) && sha(text(join(access,name)).replace(/\r\n/g,'\n')) === cfg.source[name],
+    check(/^[a-z0-9.-]+$/.test(name) && sha(text(join(access,name)).replace(/\r\n/g,'\n')) === source[name],
       'source-mismatch-'+name);
   }
   const production = json(join(access,'deployment.json'));
@@ -173,6 +174,9 @@ function makeCopy(phase, deployment, pins) {
     return true;
   }});
   const app = join(dir,'resources/app'), out = join(app,'out');
+  // --extensionDevelopmentPath forces an extension-development window,
+  // whose restore policy is distinct from a user's ordinary editor.
+  fs.cpSync(probe,join(app,'extensions','lab-only.update-observer'),{recursive:true,errorOnExist:true,force:false});
   for (const [name,hash] of Object.entries(pins)) check(sha(fs.readFileSync(join(app,name))) === hash,'copy-drift');
   const manifest = json(join(app,'package.json'));
   check(/^\.?\/?out\/main\.js$/.test(manifest.main),'unexpected-entry');
@@ -217,7 +221,7 @@ async function launch(phase, version, deployment, stats) {
   const clock = join(profile,'startup-timing.json');
   const previous = fs.existsSync(clock) ? fs.statSync(clock).mtimeMs : 0;
   const child = spawn(join(copyPath(phase),'EditorLM.exe'),[
-    '--user-data-dir='+profile,'--extensions-dir='+extensions,'--extensionDevelopmentPath='+probe,
+    '--user-data-dir='+profile,'--extensions-dir='+extensions,
     '--locale=en',...(phase==='before'?['--new-window']:[]),'--skip-welcome','--skip-release-notes','--disable-telemetry','--disable-updates','--disable-gpu'
   ],{cwd:home,windowsHide:true,stdio:['ignore','pipe','pipe'],env:{...env,EDITORLM_LAB_STAGE:phase,
     ...(phase==='before'?{EDITORLM_SETUP_SIGN_IN:'1',EDITORLM_SETUP_AGENTS:codex}:{})}});
@@ -228,11 +232,25 @@ async function launch(phase, version, deployment, stats) {
   let stopped = false;
   child.once('error',()=>{stopped=true;});
   child.once('exit',()=>{stopped=true;});
-  let last = -1;
+  let last = -1, transferred = false;
   try {
     while (!stopped && Date.now()-start < 330000) {
       await wait(750);
       const lines = history(phase);
+      if (phase==='before' && !transferred && fs.existsSync(join(root,'before-handoff-request'))) {
+        // Only this test supervisor can accept the lab request. There is no
+        // path or executable argument in the request. It never opens a file.
+        verifyScope();
+        check(!path.relative(real(downloaded),downloaded) && /^ZoneId=3\s*$/mi.test(text(downloaded+':Zone.Identifier')) &&
+          fs.statSync(downloaded).size===fs.statSync(media).size && path.relative(media,downloaded) !== '' &&
+          await digest(downloaded)===cfg.sha256 && await digest(media)===cfg.sha256,'supervisor-digest');
+        check(text(sample)==='# QA draft\n\nSaved text.\nPreserved after update.\n','supervisor-save');
+        result.transfer = {mediaSha256:cfg.sha256,downloadSha256:cfg.sha256,bytes:fs.statSync(media).size,
+          zone:3,acceptedAt:Date.now(),downloadLaunched:false};
+        save();
+        fs.writeFileSync(join(root,'before-handoff-accepted'),'1',{flag:'wx'});
+        transferred = true;
+      }
       if (lines.length !== last) {
         run.events = lines;last=lines.length;save();
         if (lines.some(r=>r.event.startsWith('probe-error-') || r.event==='error' ||
@@ -253,6 +271,7 @@ async function launch(phase, version, deployment, stats) {
     run.elapsedMs=Date.now()-start;
     run.events=history(phase);
     run.exitCode=child.exitCode;
+    run.closedAt=Date.now();
     run.startup=fs.existsSync(clock) && fs.statSync(clock).mtimeMs>previous ? json(clock) : {};
     run.errors=[...tags].sort();
     save();
@@ -291,6 +310,9 @@ async function launch(phase, version, deployment, stats) {
     passed('saved');
     check(progress(4,'windowsStopped') && run.events.filter(e=>e.event==='inert-handoff').length===1,'handoff');
     passed('handoffStopped');
+    check(transferred && !fs.existsSync(join(root,'before-quit')) && has('lab-transfer-accepted') &&
+      has('gate-quit') && run.events.filter(e=>e.event==='sample-saved').length===1,'normal-update-quit');
+    passed('gateQuit');
   } else {
     check(has('verified-saved-document') && !run.startup.agentDownload && !run.startup.agentFiles &&
       !run.startup.componentDownload && !run.startup.failed,'reopen');
@@ -298,6 +320,9 @@ async function launch(phase, version, deployment, stats) {
     if (has('restored-preview')) result.previewRestore='observed';
     passed('reopened');
     passed('savedContentAfterExplicitOpen');
+    check(has('restored-source') && has('restored-preview') && has('restored-content') &&
+      has('restored-preview-rendered') && !has('sample-saved'),'automatic-restore');
+    passed('automaticRestore');
   }
 }
 
@@ -312,6 +337,7 @@ async function exercise() {
   check(compare(target,base)>0,'not-forward');
   const production = json(join(access,'deployment.json'));
   result.sourceDigests = cfg.source;
+  result.baseSourceDigests = cfg.baseAccess || cfg.source;
   result.protocol = 'quoted-exe --open-url -- quoted-uri';
   passed('baseVerified');
   const agent = json(join(access,'agents.json')).find(a=>a.id===codex);
@@ -324,7 +350,7 @@ async function exercise() {
   fs.writeFileSync(sample,'# QA draft\n\nSaved text.\n',{flag:'wx'});
   write(join(profile,'User/settings.json'),{
     'workbench.startupEditor':'newUntitledFile','window.restoreWindows':'all','workbench.tips.enabled':false,
-    'files.autoSave':'off','telemetry.telemetryLevel':'off','extensions.autoCheckUpdates':false,'extensions.autoUpdate':false
+    'editor.fontSize':17,'files.autoSave':'off','telemetry.telemetryLevel':'off','extensions.autoCheckUpdates':false,'extensions.autoUpdate':false
   });
   write(join(probe,'package.json'),{name:'update-observer',publisher:'lab-only',version:'1.0.0',
     engines:{vscode:'^1.101.0'},activationEvents:['onStartupFinished'],main:'./probe.cjs'});
@@ -343,6 +369,7 @@ async function exercise() {
     result.agentBefore=registryEvidence(pin,audio.version);
     stage('independent-local-install');
     const t = Date.now();
+    result.installStartedAt=t;
     check(await digest(media)===cfg.sha256 && path.relative(media,downloaded) !== '','lab-source');
     windows('before-install');
     result.installMs=Date.now()-t;

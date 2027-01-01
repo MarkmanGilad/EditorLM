@@ -13,7 +13,8 @@ param(
  [Parameter(Mandatory)][string]$Installer,
  [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$InstallerSha256,
  [Parameter(Mandatory)][string]$Agents,
- [string]$RegistrationContract, [string]$RegistrationSha256, [switch]$StageOnly
+ [string]$RegistrationContract, [string]$RegistrationSha256, [switch]$StageOnly,
+ [object]$PreviousAccess
 )
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
@@ -147,6 +148,12 @@ try {
   finally{$hash.Dispose()}
  }
  $config=[ordered]@{runId=$runId;vmId=$VMId.Guid;diskId=$record.diskId;base=$Base;target=$Target;sha256=$InstallerSha256.ToLowerInvariant();source=$pins;revision=$revision}
+ if($PreviousAccess){
+  foreach($prop in $PreviousAccess.PSObject.Properties) {
+   if($prop.Name -cnotmatch '^[a-z0-9.-]+[.](js|cjs|html|json|css)$' -or $prop.Value -cnotmatch '^[a-f0-9]{64}$'){throw 'Invalid previous source pin'}
+  }
+  $config.baseAccess=$PreviousAccess
+ }
  $inputs=$config|ConvertTo-Json -Depth 5 -Compress
  $runner=Invoke-Command -Session $labSession -ArgumentList $lab.dir,$inputs -ScriptBlock {
   param($where,$text)
@@ -192,7 +199,7 @@ try {
  if((Get-LabSha $evidence) -ne $result.digest){throw 'Evidence copy mismatch'}
  $summary.details=Get-Content -Raw -LiteralPath $evidence|ConvertFrom-Json
  if(!(Test-LabExitSuccess $result.status) -or $summary.details.passed -ne $true -or $summary.details.revision -ne $revision -or $summary.details.runId -cne $runId -or $summary.details.installerSha256 -ne $InstallerSha256){throw 'Guest test failed. Inspect lab-result.json'}
- foreach($step in @('baseVerified','browserCallback','editorReady','cancel','corruptionRejected','verifiedDownload','deferred','saved','handoffStopped','fullInstall','targetVerified','reopened','savedContentAfterExplicitOpen','agentReused')){
+ foreach($step in @('baseVerified','browserCallback','editorReady','cancel','corruptionRejected','verifiedDownload','deferred','saved','handoffStopped','gateQuit','fullInstall','targetVerified','reopened','savedContentAfterExplicitOpen','agentReused','automaticRestore')){
    if($summary.details.checks.$step -isnot [bool] -or !$summary.details.checks.$step){throw 'Incomplete guest results'}
  }
  Assert-LabUpdateVM

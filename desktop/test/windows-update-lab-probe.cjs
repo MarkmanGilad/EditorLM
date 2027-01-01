@@ -1,16 +1,18 @@
 'use strict';
-// Development extension only. Use actual extension entry points and editor
+// Extra built-in in a disposable editor copy. Use actual extension entry points and editor
 // commands. No UI input, exports, access tokens or simulated /ready calls.
 const fs = require('node:fs');
 const path = require('node:path');
 const {setTimeout:wait} = require('node:timers/promises');
 const vscode = require('vscode');
 
-exports.activate = function () {
-  const root = path.dirname(__dirname);
+exports.activate = function (context) {
+  const root = fs.realpathSync.native(require('node:os').tmpdir());
   if (!/^elm-[\w]{6}$/.test(path.basename(root)) || !['before','after'].includes(process.env.EDITORLM_LAB_STAGE))
     throw Error('Invalid scope');
   const stage = process.env.EDITORLM_LAB_STAGE;
+  if (path.relative(path.join(root,'copy-'+stage,'resources/app/extensions/lab-only.update-observer'),__dirname) ||
+      context.extensionMode!==vscode.ExtensionMode.Production) throw Error('Unexpected probe location');
   const flag = x => path.join(root,stage+'-'+x);
   const {base,offer,pin} = JSON.parse(fs.readFileSync(path.join(root,'lab.json'),'utf8'));
   const file = path.join(root,'home','Documents','sample','work','sample.md');
@@ -37,17 +39,45 @@ exports.activate = function () {
     check(!path.relative(path.join(root,'copy-'+stage,'resources/app/extensions/editorlm'),core.extensionPath),
       'core-path');
     log('active-core-agent');
+    const config = vscode.workspace.getConfiguration();
+    check(config.get('editor.fontSize')===17 && config.get('files.autoSave')==='off' &&
+      config.get('window.restoreWindows')==='all','profile-changed');
+    log('profile-settings');
     const api = require(path.join(core.extensionPath,'out/src/gateway/desktopSession.js'));
     step = 'update-check';
     const status = await api.desktopCheckForUpdates();
     const uri = vscode.Uri.file(file);
+    const same = candidate => candidate?.scheme==='file' && candidate.fsPath.toLowerCase()===uri.fsPath.toLowerCase();
+    const counts = () => {
+      const tabs=vscode.window.tabGroups.all.flatMap(g=>g.tabs).filter(tab=>same(tab.input?.uri));
+      return {source:tabs.filter(t=>t.input instanceof vscode.TabInputText).length,
+        preview:tabs.filter(t=>t.input?.viewType==='vscode.markdown.preview.editor').length,
+        displayed:vscode.window.visibleTextEditors.filter(editor=>same(editor.document.uri)).length};
+    };
+    const noteCounts = event => fs.appendFileSync(events,JSON.stringify({event,at:Date.now(),...counts()})+'\n');
+    context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(doc=>{
+      if (same(doc.uri)) log('sample-saved');
+    }));
     if (stage === 'after') {
-      await wait(950);
-      const tabs = vscode.window.tabGroups.all.flatMap(group=>group.tabs);
-      const matches = tab => tab.input?.uri?.fsPath?.toLowerCase() === uri.fsPath.toLowerCase();
-      if (tabs.filter(tab=>matches(tab) && tab.input instanceof vscode.TabInputText).length===1) log('restored-source');
-      if (tabs.filter(tab=>matches(tab) && tab.input?.viewType==='vscode.markdown.preview.editor').length===1) log('restored-preview');
+      // No document commands until the restored model, both panes and
+      // rendered content have been observed in the real workbench.
+      noteCounts('tabs-at-start');
+      const deadline=Date.now()+25000;
+      while (Date.now()<deadline) {
+        const {source,preview,displayed}=counts();
+        const doc=vscode.workspace.textDocuments.find(d=>same(d.uri));
+        if (source===1 && preview===1 && displayed===1 && !doc?.isDirty && doc?.getText()===text+addition &&
+            fs.existsSync(flag('preview-rendered')) && fs.existsSync(flag('usable'))) break;
+        await wait(200);
+      }
+      noteCounts('tabs-before-explicit-open');
+      const {source,preview,displayed}=counts();
+      const restored=vscode.workspace.textDocuments.find(d=>same(d.uri));
+      if (source===1 && displayed===1) log('restored-source');
+      if (preview===1 && fs.existsSync(flag('preview-rendered'))) log('restored-preview');
+      if (restored && !restored.isDirty && restored.getText()===text+addition) log('restored-content');
     }
+    log('explicit-open');
     const doc = await vscode.workspace.openTextDocument(uri);
     const editor = await vscode.window.showTextDocument(doc,{preview:false});
     if (stage === 'after') {
@@ -72,6 +102,8 @@ exports.activate = function () {
     const unchanged = () => doc.isDirty && doc.getText() === text+addition && fs.readFileSync(file,'utf8') === text;
     check(changed && unchanged(),'dirty-buffer');
     log('dirty-markdown-with-preview');
+    await until('dirty-preview',()=>fs.existsSync(flag('preview-rendered')));
+    noteCounts('dirty-tab-counts');
     const downloads = path.join(root,'home','Downloads','EditorLM Updates');
     for (const name of ['cancel','bad','later','stopped']) {
       step = 'request-'+name;
@@ -90,6 +122,11 @@ exports.activate = function () {
         'download-state-'+name);
       log('verified-'+name);
     }
+    step='handoff-retry';
+    log('request-retry');
+    await api.desktopSession('download-update');
   }
-  run().then(done,() => {log('probe-error-'+step);done();});
+  // The original gate must initiate normal app shutdown after the lab
+  // supervisor acknowledges the request. Do not close it from the probe.
+  run().then(()=>{if(stage==='after')done();},() => {log('probe-error-'+step);done();});
 };
