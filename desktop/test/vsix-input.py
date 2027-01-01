@@ -2,6 +2,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 from unittest.mock import patch
@@ -31,6 +32,45 @@ class SharedVsixTests(unittest.TestCase):
                     with self.assertRaises(ValueError):m.extract(file,digest,root/'wrongversion','2.7.2')
             self.assertFalse((root/'outside').exists())
 
+    def test_check_and_extract_reject_test_trees_and_relocated_native_probes(self):
+        verifier = Path(__file__).resolve().parents[2] / "scripts/verify-vsix.py"
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            for extra in ("desktop/test/fixture", "test/a.ts", "out/test/a.js", "test-reports/run/report.json",
+                          "native-update-probe.cjs", "out/src/native-update-probe.cjs",
+                          "mac-hidden-test.request", "resources/MAC-HIDDEN-TEST.REQUEST"):
+                with self.subTest(extra=extra):
+                    sample = root / "fixture.zip"
+                    with zipfile.ZipFile(sample, "w") as archive:
+                        archive.writestr("extension/package.json", json.dumps(
+                            dict(publisher="editorlm", name="editorlm", version="2.7.1")))
+                        archive.writestr("extension/" + extra, "test")
+                    result = subprocess.run([sys.executable, "-I", "-B", str(verifier), str(sample)],
+                                            cwd=root, capture_output=True, text=True, timeout=15)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("development-only assets: extension/" + extra, result.stderr)
+                    digest = hashlib.sha256(sample.read_bytes()).hexdigest()
+                    with self.assertRaisesRegex(ValueError, "shared_vsix_test_members"):
+                        m.extract(sample, digest, root / "payload", "2.7.1")
+                    self.assertFalse((root / "payload").exists())
+
+    def test_filter_preserves_runtime_dependencies_and_similar_names(self):
+        allowed = ("out/src/extension.js", "resources/lib/test/entry.js", "out/test-data/example",
+                   "resources/native-update-probe.cjs.map", "mac-hidden-test.requested")
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            sample = root / "fixture.zip"
+            with zipfile.ZipFile(sample, "w") as archive:
+                archive.writestr("extension/package.json", json.dumps(
+                    dict(publisher="editorlm", name="editorlm", version="2.7.1")))
+                for name in allowed:
+                    archive.writestr("extension/" + name, "fixture")
+            digest = hashlib.sha256(sample.read_bytes()).hexdigest()
+            m.extract(sample, digest, root / "payload", "2.7.1")
+            for name in allowed:
+                self.assertEqual((root / "payload" / name).read_bytes(), b"fixture")
+
+
 class DesktopViewerInputTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -38,6 +78,35 @@ class DesktopViewerInputTests(unittest.TestCase):
         import package_pilot
         cls.pilot = package_pilot
         cls.addClassCleanup(sys.path.pop, 0)
+
+    def test_only_native_testing_can_add_the_probe_to_a_clean_access_tree(self):
+        from build_gate import finish_access_gate
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            access = root / "access"
+            (access / "nested").mkdir(parents=True)
+            gate = access / "gate.cjs"
+            config = root / "configuration.json"
+            original = b"// production"
+            gate.write_bytes(original)
+            (access / "native-update-probe.cjs.map").write_bytes(b"fixture")
+            finish_access_gate(access, config, native_test=False)
+            self.assertEqual(gate.read_bytes(), original)
+            self.assertFalse((access / "native-update-probe.cjs").exists())
+            for name in ("native-update-probe.cjs", "nested/MAC-HIDDEN-TEST.REQUEST"):
+                (access / name).write_bytes(b"fixture")
+                with self.assertRaisesRegex(ValueError, "test-only"):
+                    finish_access_gate(access, config, native_test=False)
+                (access / name).unlink()
+            gate.write_text('require("./native-update-probe.cjs")', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "test-only"):
+                finish_access_gate(access, config, native_test=False)
+            gate.write_bytes(original)
+            finish_access_gate(access, config, native_test=True)
+            probe = "native-update-probe.cjs"
+            self.assertEqual((access / probe).read_bytes(), Path(__file__).with_name(probe).read_bytes())
+            self.assertIn('require("./native-update-probe.cjs").install(' + json.dumps(str(root.resolve())) + ');',
+                          gate.read_text(encoding="utf-8"))
 
     def test_pins_match_maintained_versions_and_reject_ambiguous_or_stale_inputs(self):
         pilot = self.pilot

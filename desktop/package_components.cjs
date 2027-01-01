@@ -9,6 +9,14 @@ const { compare, validateEnvelope, managed, validComponentPath, validateAgents }
 
 const { completeSnapshot, checkStagedExtensions } = require('./component_continuity.cjs');
 
+function checkProductionPath(relative) {
+  const lower = relative.toLowerCase();
+  const name = path.posix.basename(lower);
+  if (name === 'mac-hidden-test.request' || name === 'native-update-probe.cjs' ||
+      /^editorlm\.editorlm\/(?:desktop\/test|test|out\/test|test-reports)\//.test(lower))
+    throw Error('Unexpected test-only component input: '+relative);
+}
+
 async function collect(root, prefix, files) {
   for (const entry of (await fs.readdir(root, {withFileTypes:true})).sort((a,b) => a.name.localeCompare(b.name, 'en'))) {
     const relative = prefix + '/' + entry.name;
@@ -16,6 +24,7 @@ async function collect(root, prefix, files) {
     const source = path.join(root, entry.name);
     if (entry.isDirectory()) await collect(source, relative, files);
     else if (entry.isFile()) {
+      checkProductionPath(relative);
       const stat = await fs.stat(source);
       files.push({path:relative, data:(await fs.readFile(source)).toString('base64'), executable:!!(stat.mode & 0o111)});
     } else throw Error('Only regular package files are supported');
@@ -53,6 +62,8 @@ async function prepare(options) {
   if (!directories.length && !agents) throw Error('Empty component release');
   const files = await extensionFiles(directories);
   const snapshot = completeSnapshot(options,files);
+  // Agent-only updates can also carry files from an earlier signed snapshot.
+  if (options.previous) for (const file of snapshot.files) checkProductionPath(file.path);
   const raw = Buffer.from(JSON.stringify(snapshot));
   if (raw.length > 384 * 1024 ** 2 || snapshot.files.length > 25000) throw Error('Component bundle too large');
   const archive = gzipSync(raw);
@@ -62,8 +73,11 @@ async function prepare(options) {
 }
 
 async function build(options) {
-  const {key,keys,platform} = options;
-  const {archive,payload} = await prepare(options);
+  const prepared = await prepare(options);
+  return signPrepared(options,prepared);
+}
+
+function signPrepared({key,keys,platform},{archive,payload}) {
   const publicKey = createPublicKey(key);
   const signer = keys.find(k => createPublicKey(k.publicKey).equals(publicKey));
   if (!signer) throw Error('Signing key is not trusted by the desktop base');
@@ -99,10 +113,11 @@ if (require.main === module) (async () => {
     const archive = await fs.readFile(path.join(folder,'EditorLM-Components-'+parent.version+'.json.gz'));
     previous = {archive,envelope};
   }
+  const agents = agentFile === '-' ? undefined : JSON.parse(await fs.readFile(agentFile,'utf8'));
+  const prepared = await prepare({platform,version,minBase,directories,agents,keys,previous});
   const bytes = await fs.readFile(keyFile,'utf8');
   const key = bytes.trimStart().startsWith('{') ? require('../scripts/protected-signing-key.cjs').loadProtectedKey(JSON.parse(bytes)) : createPrivateKey(bytes);
-  const agents = agentFile === '-' ? undefined : JSON.parse(await fs.readFile(agentFile,'utf8'));
-  const result = await build({platform,version,minBase,directories,agents,key,keys,previous});
+  const result = signPrepared({key,keys,platform},prepared);
   await fs.mkdir(output);
   await fs.writeFile(path.join(output,'EditorLM-Components-' + version + '.json.gz'),result.archive,{flag:'wx'});
   await fs.writeFile(path.join(output,'envelope.json'),JSON.stringify(result.envelope,null,2) + '\n',{flag:'wx'});

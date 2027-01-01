@@ -6,6 +6,8 @@ out/src/impairmentSchedule/**
 resources/project-shell/skills/stubs/medical-*/**
 .test-runtime/**
 test-reports/**
+**/mac-hidden-test.request
+**/native-update-probe.cjs
 .test-supabase
 .test-supabase/**
 .test-postgres/**

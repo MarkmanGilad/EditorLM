@@ -8,6 +8,12 @@ import sys
 import tempfile
 import zipfile
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "desktop"))
+try:
+    from vsix_input import is_test_only_member
+finally:
+    sys.path.pop(0)
+
 
 with tempfile.TemporaryDirectory(prefix="editorlm-vsix-check-") as directory:
     with zipfile.ZipFile(sys.argv[1]) as package:
@@ -22,6 +28,7 @@ with tempfile.TemporaryDirectory(prefix="editorlm-vsix-check-") as directory:
         )
         forbidden = [name for name in package.namelist()
                      if name.startswith(forbidden_prefixes)
+                     or is_test_only_member(name)
                      or "editorlm-medical-" in name
                      or "conflicted copy" in name.lower()
                      or " (selective sync conflict" in name.lower()

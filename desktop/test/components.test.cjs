@@ -5,7 +5,7 @@ const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs/promises');
 const {generateKeyPairSync} = require('node:crypto');
-const {build} = require('../package_components.cjs');
+const {build,prepare} = require('../package_components.cjs');
 const {coreAdaptations,checkStagedExtensions} = require('../component_continuity.cjs');
 
 async function fixtureCore(folder) {
@@ -17,6 +17,47 @@ async function fixtureCore(folder) {
 }
 const {refreshBuiltinCache, incompleteBuiltinCache} = require('../access/builtin-cache.cjs');
 const {components, validateEnvelope, prepareComponent} = require('../access/updates.cjs');
+
+test('component inputs exclude native probes everywhere and core test trees before opening any signing key', async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'elm-component-probe-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const core=path.join(dir,'core'), mail=path.join(dir,'mail');
+  const put=async (folder,name,text='fixture')=>{
+    await fs.mkdir(path.dirname(path.join(folder,name)),{recursive:true});
+    await fs.writeFile(path.join(folder,name),text);
+  };
+  const manifest=(name,main)=>JSON.stringify({publisher:'editorlm',name,main,version:'1.2.0'});
+  await fixtureCore(core);
+  await put(core,'package.json',manifest('editorlm','./out/src/extension.js'));
+  await put(mail,'package.json',manifest('email-reader','./dist/extension.js'));
+  await put(mail,'dist/extension.js','editorlm-preview-refresh.cjs dir="auto" decode:');
+  await put(mail,'dist/editorlm-preview-refresh.cjs','watchLocalFile closedOfficePackage markdownSnapshot');
+  const options={previous:null,platform:'windows',minBase:'1.0.0',version:'1.2.0',directories:[core,mail]};
+  const valid=[[core,'resources/lib/test/data.js'],[core,'out/test-support/data.js'],
+    [core,'mac-hidden-test.requested'],[mail,'test/lib.js'],[mail,'dist/native-update-probe.cjs.map']];
+  for (const [folder,name] of valid) await put(folder,name);
+  const snapshot=JSON.parse(require('node:zlib').gunzipSync((await prepare(options)).archive));
+  for (const [folder,name] of valid) {
+    const id=folder===core?'editorlm.editorlm':'editorlm.email-reader';
+    assert(snapshot.files.some(row=>row.path===id+'/'+name));
+  }
+  for (const [folder,name] of [[mail,'dist/NATIVE-UPDATE-PROBE.CJS'],[mail,'mac-hidden-test.request'],
+    [core,'nested/mac-hidden-test.request'],[core,'native-update-probe.cjs'],[core,'test/file'],
+    [core,'desktop/test/file'],[core,'out/test/file'],[core,'test-reports/file']]) {
+    await put(folder,name);
+    await assert.rejects(build({...options,get key(){throw Error('premature key access');}}),/test-only component/);
+    await fs.unlink(path.join(folder,name));
+  }
+  await put(core,'nested/mac-hidden-test.request');
+  const out=path.join(dir,'output');
+  const result=require('node:child_process').spawnSync(process.execPath,[
+    require.resolve('../package_components.cjs'),'windows',options.version,options.minBase,
+    out,path.join(dir,'nonexistent-key'),'-','--from-base',core
+  ],{cwd:dir,encoding:'utf8',timeout:15000});
+  assert.equal(result.status,1);
+  assert.match(result.stderr,/test-only component/);
+  await assert.rejects(fs.stat(out),{code:'ENOENT'});
+});
 
 test('snapshot reports real progress, validates every path before writes and drains failed writes',async t=>{
   const {installSnapshot}=require('../access/updates.cjs');
@@ -478,6 +519,15 @@ test('every follow-up snapshot carries prior overrides, retains approvals, and r
   const next=await build(update);
   assert.deepEqual(unpack(next).files,unpack(original).files,'agent-only changes must not reset the editor');
   assert.deepEqual(unpack(next).agents,agents);
+  // An older test signer may have included a probe in a core carried forward by an agent-only update.
+  const {createHash,sign}=require('node:crypto');
+  const dirty=unpack(original);
+  dirty.files.push({path:'editorlm.editorlm/test/inherited',data:Buffer.from('fixture').toString('base64')});
+  const archive=require('node:zlib').gzipSync(JSON.stringify(dirty));
+  const payload=Buffer.from(JSON.stringify({...validateEnvelope(original.envelope,settings.keys,settings.platform),
+    bytes:archive.length,sha256:createHash('sha256').update(archive).digest('hex')}));
+  const envelope={keyId:'qa',payload:payload.toString('base64url'),signature:sign(null,payload,privateKey).toString('base64url')};
+  await assert.rejects(prepare({...update,previous:{archive,envelope}}),/test-only component/);
   const replaced={...settings,version:'1.4.0',previous:next};
   assert.deepEqual(unpack(await build(replaced)),unpack(next));
   await fs.writeFile(item,'different');

@@ -498,6 +498,26 @@ def verify_editor_adaptations(payload, target):
         raise ValueError("Review extension installation progress")
 
 
+def finish_access_gate(access, config, *, native_test):
+    from vsix_input import NATIVE_TEST_FILES
+
+    # The checked-in gate must be clean before any optional native test hook.
+    source = (access / "gate.cjs").read_text(encoding="utf-8")
+    if (any(p.name.casefold() in NATIVE_TEST_FILES for p in access.rglob("*"))
+            or any(re.search(r"(?<![\w.-])" + re.escape(name) + r"(?![\w.-])", source, re.I)
+                   for name in NATIVE_TEST_FILES)):
+        raise ValueError("Desktop access tree contains test-only assets")
+    if native_test:
+        # Real-window regression probe after the workbench installs its file protocol
+        # guard. Production bundles contain neither the test hook nor the probe.
+        shutil.copyfile(HERE / "test/native-update-probe.cjs", access / "native-update-probe.cjs")
+        with (access / "gate.cjs").open("a", encoding="utf-8") as stream:
+            # LaunchServices, the Windows runner and the test supervisor can
+            # use different temp roots. Bind evidence to this build only.
+            stream.write('\nrequire("./native-update-probe.cjs").install(' +
+                         json.dumps(str(config.resolve().parent)) + ');\n')
+
+
 def build(destination, archive, config, native_test=False):
     target = {"Windows": "win32-x64", "Darwin": "darwin-arm64"}[platform.system()]
     if platform.machine().lower() not in ({"amd64", "x86_64"} if target == "win32-x64" else {"arm64"}):
@@ -615,15 +635,7 @@ def build(destination, archive, config, native_test=False):
     shutil.copyfile(BRAND_MARK, access / "account-mark.png")
     write_json(access / "deployment.json", cfg)
     verify_editor_adaptations(destination, target)
-    if native_test:
-        # Real-window regression probe after the workbench installs its file protocol
-        # guard. Production bundles contain neither the test hook nor the probe.
-        shutil.copyfile(HERE / "test/native-update-probe.cjs", access / "native-update-probe.cjs")
-        with (access / "gate.cjs").open("a", encoding="utf-8") as stream:
-            # LaunchServices, the Windows runner and the test supervisor can
-            # use different temp roots. Bind evidence to this build only.
-            stream.write('\nrequire("./native-update-probe.cjs").install(' +
-                         json.dumps(str(config.resolve().parent)) + ');\n')
+    finish_access_gate(access, config, native_test=native_test)
     if mac and native_test:
         # Only disposable CI bundles use ad-hoc signing. Production uses Developer ID.
         subprocess.run(["codesign", "--force", "--deep", "--sign", "-", bundle], check=True)

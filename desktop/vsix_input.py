@@ -7,6 +7,17 @@ import stat
 import zipfile
 
 
+NATIVE_TEST_FILES = frozenset({"mac-hidden-test.request", "native-update-probe.cjs"})
+
+
+def is_test_only_member(name):
+    """Match native-only filenames anywhere, but test trees only at the package root."""
+    path = PurePosixPath(name.replace("\\", "/").casefold())
+    relative = path.as_posix().removeprefix("extension/")
+    return path.name in NATIVE_TEST_FILES or relative.startswith(
+        ("desktop/test/", "test/", "out/test/", "test-reports/"))
+
+
 def extract(file,sha256,destination,version):
     file,destination=Path(file),Path(destination)
     if (not re.fullmatch('[a-f0-9]{64}',sha256 or '') or file.is_symlink() or not file.is_file()
@@ -16,6 +27,8 @@ def extract(file,sha256,destination,version):
         if hashlib.file_digest(stream,'sha256').hexdigest()!=sha256:
             raise ValueError('shared_vsix_hash_mismatch')
     with zipfile.ZipFile(file) as archive:
+        if any(is_test_only_member(name) for name in archive.namelist()):
+            raise ValueError("shared_vsix_test_members")
         rows=[row for row in archive.infolist() if not row.is_dir() and row.filename.startswith('extension/')]
         names=[row.filename for row in rows]
         if (len(set(names))!=len(names) or not rows or sum(row.file_size for row in rows)>512*1024*1024
