@@ -20,10 +20,10 @@ function assertProduct(git, productRevision, revision) {
   assert.equal(git('diff','--name-only',productRevision,revision,'--',
     'gateway','desktop/access','src','resources','package.json','package-lock.json'), '');
 }
-function source(git, revision, forward) {
+function source(git, revision, forward, previousBase) {
   assert.match(revision,/^[a-f0-9]{40}$/);
   const current = JSON.parse(git('show',revision + ':package.json')).version;
-  const {base,target} = pairVersions(current,forward);
+  const {base,target} = pairVersions(current,forward,previousBase);
   // Read back both actual EXEs, both VSIXes, receipts from GitHub and Azure,
   // clean-install checks and Git ancestry, before any test services start.
   const {before,after,revision:checkedRevision} = pair(forward ? undefined : base);

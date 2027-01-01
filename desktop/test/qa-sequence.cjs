@@ -37,7 +37,7 @@ function batch(root, id, label, revision, since, exit, links) {
   return {read,digests,folder,start,end};
 }
 
-function registration(stage,revision,forward) {
+function registration(stage,revision,forward,preflight) {
   const j=stage.read('registration-journey.json'), r=stage.read('offline-registration.json');
   const d=stage.read('offline-delivery.json');
   const runId=path.basename(path.dirname(stage.folder))+'/'+path.basename(stage.folder);
@@ -51,6 +51,16 @@ function registration(stage,revision,forward) {
   ensure([baseRevision,productRevision].every(s=>commit.test(s)) && [installerSha256,vsixSha256].every(s=>hash.test(s)) &&
     [base,target].every(s=>/^\d+\.\d+\.\d+$/.test(s)) && base!==target &&
     Number.isSafeInteger(installerBytes) && installerBytes>0 && forward===(baseRevision===productRevision),'pair');
+  // Two paths may end at the same installer. Compare both source trees and
+  // receipt identities before any guest is provisioned, not just the target.
+  expect(preflight,pair);
+  const {baseReceipt,targetReceipt,baseInstallerSha256,baseVsixSha256,basePins,targetPins}=preflight;
+  ensure([baseReceipt,targetReceipt].every(row=>Number.isSafeInteger(row?.run) && row.run>0 &&
+    hash.test(row.sha256)) && baseReceipt.sha256!==targetReceipt.sha256,'receipts');
+  expect(r.source,{baseReceipt,targetReceipt,baseInstallerSha256,baseVsixSha256});
+  expect(r.source.inputs,{...pair,forward,basePins,targetPins});
+  expect(j,{source:r.source});
+  expect(d,{baseReceipt,targetReceipt});
   const fields={runId,revision,localOnly:true,releaseEligible:false,liveRegistration:false,liveUpdate:false,result:'passed-local'};
   expect(r,{...fields,schema:'editorlm.qa.desktop.offline-registration.v1',nativeOsDispatch:false,externalMail:false});
   expect(r.checks,{reset:true,client:j.observed.client,delivery:j.observed.delivery});
@@ -164,6 +174,13 @@ function guestRun(mode,local,report,id,revision,pair,failed) {
   const h=local.read('unattended-host.json'), s=report.read('unattended-desktop.json');
   const common={schema:'editorlm.qa.unattended.v1',revision,mode,runId:id,cleanSource:true};
   expect(h,{...common,artifacts:'passed'});
+  if (baseRevision!==productRevision) {
+    expect(h.inputs,{previous:base});
+    ensure(hash.test(pair.basePins?.['gate.cjs']),'base-pins');
+    expect(h.inputs.baseAccess,pair.basePins);
+  } else {
+    ensure(!('previous' in h.inputs) && !('baseAccess' in h.inputs),'unexpected-baseline');
+  }
   expect(h.inputs.before,{version:base,source:baseRevision,bytes:pair.baseInstallerBytes,
     sha256:pair.baseInstallerSha256,vsixSha256:pair.baseVsixSha256});
   expect(h.inputs.after,{version:target,source:productRevision,bytes:installerBytes,sha256:installerSha256,vsixSha256});
@@ -205,7 +222,7 @@ function guestRun(mode,local,report,id,revision,pair,failed) {
 }
 
 function verifyIntendedPair(state,current,actual) {
-  const {base,target}=require('./registration-versions.cjs').pairVersions(current,state.forward);
+  const {base,target}=require('./registration-versions.cjs').pairVersions(current,state.forward,state.previousBase);
   ensure(commit.test(state.productRevision) && target===state.expectedTarget,'unexpected-target');
   expect(actual,{base,target,productRevision:state.productRevision});
 }
@@ -216,11 +233,12 @@ function sourcePreflight(state,root) {
   const {execFileSync}=require('node:child_process');
   const git=(...args)=>execFileSync('git',args,{cwd:root,windowsHide:true,encoding:'utf8',stdio:['ignore','pipe','pipe']});
   const current=JSON.parse(git('show',revision+':package.json')).version;
-  const source=require('../../scripts/test-desktop-registration-linked.cjs').source(git,revision,forward);
+  const source=require('../../scripts/test-desktop-registration-linked.cjs').source(git,revision,forward,state.previousBase);
   const {base,target,baseRevision,productRevision,installerSha256,installerBytes,vsixSha256}=source.inputs;
   verifyIntendedPair(state,current,source.inputs);
   verifyGuestSource(guestRoot,guestRevision,productRevision);
   return {revision,guestRevision,base,target,baseRevision,productRevision,installerSha256,installerBytes,vsixSha256,
+    basePins:source.inputs.basePins,targetPins:source.inputs.targetPins,
     baseInstallerSha256:source.baseInstallerSha256,baseVsixSha256:source.baseVsixSha256,
     baseReceipt:source.baseReceipt,targetReceipt:source.targetReceipt};
 }
@@ -268,9 +286,10 @@ function attest(state, output, root) {
   expect(record,{schema:'editorlm.qa.desktop.sequence.v1',phase:'preflight',runId:state.preflight,
     result:'ready',revision,guestRevision,target:state.expectedTarget,productRevision:state.productRevision});
   ensure(pre.digests['sequence.json']===state.preflightSha256,'preflight-changed');
+  verifyIntendedPair(state,forward?record.base:record.target,record);
   output.preflight=proof[0];
   const first=batch(root,state.journey,'desktop-qa-linked',revision,pre.end,0,links);
-  const pair=verifiedSource(guestRoot,guestRevision,registration(first,revision,forward));
+  const pair=verifiedSource(guestRoot,guestRevision,registration(first,revision,forward,record));
   const {baseInstallerBytes,...pinned}=pair;
   expect(record,pinned);
   Object.assign(output,{revision,guestRevision,...pair,journey:'passed-local'});
@@ -285,7 +304,7 @@ function attest(state, output, root) {
     const failed=info.status!=='ok';
     const local=batch(guestRoot,info.local,'desktop-qa-local',guestRevision,since,0,links);
     const report=batch(guestRoot,info.summary,'desktop-qa-summary',guestRevision,local.end,failed?1:0,links);
-    const {result,machine}=guestRun(mode,local,report,info.local,guestRevision,pair,failed);
+    const {result,machine}=guestRun(mode,local,report,info.local,guestRevision,{...pair,basePins:record.basePins},failed);
     if (i===2) {
       const holder=batch(guestRoot,state.cache,'desktop-qa-cache',guestRevision,first.end,0,links);
       ensure(holder.start<=local.start && holder.end<=report.start,'cache-order');

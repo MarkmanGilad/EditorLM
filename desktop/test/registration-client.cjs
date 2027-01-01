@@ -83,7 +83,7 @@ function clientAdapter() {
   }};
 }
 
-const {pairVersions} = require('./registration-versions.cjs');
+const {pairVersions,linkedVersions} = require('./registration-versions.cjs');
 
 async function redirect(request, token, offer) {
   const response = await request(offer.path,{headers:{Authorization:'Bearer ' + token},method:'GET',redirect:'manual'});
@@ -103,7 +103,7 @@ async function runClient({storage,origin,publicKey,post,account,base,offer,reque
   const prior = require('../../package-lock.json').version === offer.version;
   assert.ok(typeof request === 'function');
   const current = require('../../package-lock.json').version;
-  assert.deepEqual({base,target:offer.version},pairVersions(current,!prior));
+  assert.deepEqual({base,target:offer.version},linkedVersions(current) ?? pairVersions(current,!prior));
   const {initializeTestProject} = require('../../out/test/projectFixture.js');
   const {hasDesktopProjectShell} = require('../../out/src/project/setupFolder.js');
   const {readProjectCapabilities} = require('../../out/src/capabilities/projectState.js');

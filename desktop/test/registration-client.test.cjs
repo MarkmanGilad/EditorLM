@@ -103,6 +103,24 @@ test('a denied entitlement cannot reopen from a cached lease',async () => {
   } finally {gate.close(); f.cleanup();}
 });
 
+test('linked sign-in requires the selected version and matching controller before opening a profile',()=>{
+  const vars=['EDITORLM_TEST_LINKED_CLIENT','EDITORLM_TEST_CLIENT_INPUT'];
+  const old=vars.map(key=>process.env[key]);
+  const storage=profile();
+  try {
+    process.env.EDITORLM_TEST_LINKED_CLIENT='1';
+    process.env.EDITORLM_TEST_CLIENT_INPUT=JSON.stringify({base:previous,target:base,forward:false});
+    for(const wrong of [{},{version:previous},{version:base,baseline:true},{version:target},{version:'0.0.0',baseline:true}])
+      assert.throws(()=>controller(storage,wrong),/wrong QA controller or baseline/);
+    process.env.EDITORLM_TEST_CLIENT_INPUT=JSON.stringify({base,target,forward:true});
+    for(const wrong of [{version:previous,baseline:true},{version:target,baseline:true},{version:base,baseline:true}])
+      assert.throws(()=>controller(storage,wrong),/wrong QA controller or baseline/);
+  } finally {
+    storage.clear();
+    vars.forEach((key,i)=>{if(old[i]===undefined)delete process.env[key];else process.env[key]=old[i];});
+  }
+});
+
 test('reject unrecognized profiles, cross-origin offer routes, wrong pairs and extra data',async () => {
   assert.throws(()=>controller({},{}));
   assert.throws(()=>controller(profile(),{version:base,baseline:true}));

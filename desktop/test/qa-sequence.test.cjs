@@ -108,13 +108,19 @@ test('other failures, missing observations or a different active pane cannot cou
 });
 
 test('preflight binds the intended receipt revision and target, including the explicit 66 to 70 step',()=>{
-  for(const [current,base,target,forward] of [
+  for(const [current,base,target,forward,previousBase] of [
     ['2.7.66','2.7.65','2.7.66',false],['2.7.66','2.7.66','2.7.60066',true],
-    ['2.7.70','2.7.66','2.7.70',false]]) {
-    const expected={expectedTarget:target,productRevision:rev,forward};
+    ['2.7.70','2.7.66','2.7.70',false],['2.7.70','2.7.65','2.7.70',false,'2.7.65'],
+    ['2.7.70','2.7.70','2.7.60070',true]]) {
+    const expected={expectedTarget:target,productRevision:rev,forward,previousBase};
     const actual={base,target,productRevision:rev};
     verifyIntendedPair(expected,current,actual);
-    for(const wrong of [{expectedTarget:'2.7.67'},{productRevision:pair.baseRevision},{expectedTarget:null},
+    if(current==='2.7.70'&&!forward){
+      const other=previousBase?'2.7.66':'2.7.65';
+      assert.throws(()=>verifyIntendedPair(expected,current,{...actual,base:other}));
+      assert.throws(()=>verifyIntendedPair({...expected,previousBase:previousBase?undefined:'2.7.65'},current,actual));
+    }
+    for(const wrong of [{previousBase:''},{previousBase:'2.7.64'},{expectedTarget:'2.7.67'},{productRevision:pair.baseRevision},{expectedTarget:null},
       {forward:!forward},{expectedTarget:undefined},{productRevision:'short'}]){
       assert.throws(()=>verifyIntendedPair({...expected,...wrong},current,actual));
     }
@@ -123,6 +129,48 @@ test('preflight binds the intended receipt revision and target, including the ex
     assert.throws(()=>verifyIntendedPair(expected,current==='2.7.70'?'2.7.66':'2.7.70',actual));
   }
 });
+
+// Exercise real parameter binding and guards on both supported engines. The
+// caller and guest are deliberately the same directory and the report
+// supervisor is active, so even valid selections must stop before Git or WSL.
+for(const [executable,major] of [['powershell.exe',5],['pwsh.exe',7]]) {
+  test('direct QA option has no prompt or implicit default in '+executable,{skip:process.platform!=='win32'},t=>{
+    const {spawnSync}=require('node:child_process');
+    assert.ok(process.env.EDITORLM_TEST_REPORT);
+    const shell=String.raw`
+      $ErrorActionPreference='Stop'
+      $root=(Get-Location).Path
+      $script=Join-Path $root 'scripts\Test-DesktopQaSequence.ps1'
+      if(!$env:EDITORLM_TEST_REPORT){throw 'test report required'}
+      $common=@{GuestCheckout=$root;GuestRevision=('1'*40);ExpectedTarget='2.7.70';ProductRevision=('2'*40)}
+      function Confirm-Guard([hashtable]$Flags,[string]$Expected) {
+        try { & $script @common @Flags }
+        catch { if($_.Exception.Message -clike $Expected){return};throw }
+        throw 'test input unexpectedly accepted'
+      }
+      Confirm-Guard @{} 'Dedicated run required'
+      Confirm-Guard @{PreviousBase='2.7.65'} 'Dedicated run required'
+      Confirm-Guard @{PreviousBase='2.7.65';PrepareAndRun=$true} 'Dedicated run required'
+      Confirm-Guard @{PreviousBase='2.7.65';Forward=$true} 'PreviousBase only*'
+      foreach($bad in @('', $null, '2.7.64', '2.7.66', '2.7.65 ')){
+        Confirm-Guard @{PreviousBase=$bad} 'PreviousBase only*'
+      }
+      try { & $script @common -PreviousBase;throw 'missing value accepted' }
+      catch {if($_.FullyQualifiedErrorId -notlike 'MissingArgument*'){throw}}
+      foreach($target in '2.7.66','2.7.60066','2.7.71') {
+        $common.ExpectedTarget=$target
+        Confirm-Guard @{PreviousBase='2.7.65'} 'PreviousBase only*'
+        Confirm-Guard @{Forward=($target -eq '2.7.60066')} 'Dedicated run required'
+      }
+      [Console]::WriteLine($PSVersionTable.PSVersion.Major)
+    `;
+    const r=spawnSync(executable,['-NoLogo','-NoProfile','-NonInteractive','-Command',shell],
+      {cwd:path.resolve(__dirname,'../..'),encoding:'utf8',windowsHide:true,timeout:20000});
+    if(r.error?.code==='ENOENT')return t.skip('shell unavailable');
+    assert.equal(r.status,0,r.stderr);
+    assert.equal(Number(r.stdout.trim()),major);
+  });
+}
 
 test('a specific clean report, revision, launch time and exit status are mandatory',t=>{
   const tmp=fs.realpathSync.native(os.tmpdir());
@@ -141,18 +189,29 @@ test('a specific clean report, revision, launch time and exit status are mandato
     [ref,'desktop-qa-summary',rev,0,0],['../../'+ref,label,rev,0,0]])assert.throws(()=>batch(root,...args,[]));
 });
 
-test('different run id or metadata cannot use another step’s evidence',()=>{
+// Synthetic comparison: both candidate QA paths end at exactly the same .70.
+for(const selected of [pair,...['2.7.65','2.7.66'].map(base=>({...pair,base,target:'2.7.70'}))]) {
+test('guest evidence pins the selected base and its access sources: '+selected.base,()=>{
+  const pair=selected, basePins={'gate.cjs':setup};
   const host={schema:'editorlm.qa.unattended.v1',revision:rev,runId:id,cleanSource:true,mode:'check',
-    artifacts:'passed',inputs:{before:{version:pair.base,source:pair.baseRevision,bytes:512,sha256:setup,vsixSha256:setup},
+    artifacts:'passed',inputs:{previous:pair.base,baseAccess:basePins,before:{version:pair.base,source:pair.baseRevision,bytes:512,sha256:setup,vsixSha256:setup},
       after:{version:pair.target,source:pair.productRevision,sha256:sha,bytes:1024,vsixSha256:pair.vsixSha256}}};
   const local=record({'unattended-host.json':host},{'unattended-host.json':sha});
   const summary={...host,...pair,targetVsixSha256:pair.vsixSha256,evidence:id,result:'ready',baseInstallerSha256:setup,
     baseVsixSha256:setup,hostRecordSha256:sha,releaseEligible:false,localOnly:true,
     stages:{registrationTools:'ready',guestTools:'ready',freshGuest:'not-run',installerInputs:'passed',
       liveRegistration:'not-run',liveUpdate:'not-run',windowsPrompt:'not-run'}};
-  const verified={...pair,baseInstallerSha256:setup,baseVsixSha256:setup,baseInstallerBytes:512};
+  const verified={...pair,basePins,baseInstallerSha256:setup,baseVsixSha256:setup,baseInstallerBytes:512};
   const check=fields=>guestRun('check',local,record({'unattended-desktop.json':{...summary,...fields}}),id,rev,verified,false);
   assert.deepEqual(check({}),{result:'ready'});
+  const other=pair.base==='2.7.65'?'2.7.66':'2.7.65';
+  const saved=host.inputs;
+  for(const wrong of [{previous:other},{previous:undefined},{baseAccess:{}},{baseAccess:{'gate.cjs':sha}},
+    {before:{...saved.before,version:other}},{before:{...saved.before,source:pair.productRevision}}]) {
+    host.inputs={...saved,...wrong};
+    assert.throws(()=>check({}));
+  }
+  host.inputs=saved;
   for(const [field,value] of Object.entries({bytes:256,sha256:sha,vsixSha256:sha})) {
     const before=host.inputs.before;
     host.inputs.before={...before,[field]:value};
@@ -163,7 +222,13 @@ test('different run id or metadata cannot use another step’s evidence',()=>{
     {releaseEligible:true},{installerSha256:setup},{targetVsixSha256:setup}])assert.throws(()=>check(f));
 });
 
-test('the registration controller, delivery proof and selected version must belong together',()=>{
+test('registration, delivery and both receipts must belong together: '+selected.base,()=>{
+  const pair=selected, other=pair.base==='2.7.65'?'2.7.66':'2.7.65';
+  const receipts={baseReceipt:{sha256:setup,run:1,certificate:false},targetReceipt:{sha256:sha,run:2,certificate:false}};
+  const pins={basePins:{'gate.cjs':setup},targetPins:{'gate.cjs':sha}};
+  const baseChecks={...receipts,baseInstallerSha256:setup,baseVsixSha256:setup};
+  const preflight={...pair,...baseChecks,...pins};
+  const source={...baseChecks,inputs:{...pair,...pins,forward:false}};
   const fields={...pair,revision:rev,runId:id,localOnly:true,releaseEligible:false,liveUpdate:false,
     liveRegistration:false,result:'passed-local'};
   const client={controller:'gate.cjs',ui:'fixture',savedProfile:true,project:'initialized-retained-removed',
@@ -171,23 +236,34 @@ test('the registration controller, delivery proof and selected version must belo
     baseGate:'baseline/desktop/access',targetGate:'desktop/access'};
   const delivery={offer:{version:pair.target,bytes:pair.installerBytes,sha256:pair.installerSha256}};
   const d={
-    'registration-journey.json':{schema:'editorlm.qa.desktop.registration.journey.v1',runId:id,revision:rev,
+    'registration-journey.json':{source:structuredClone(source),schema:'editorlm.qa.desktop.registration.journey.v1',runId:id,revision:rev,
       localOnly:true,stage:'complete',result:'passed',delivery:'passed-local',externalMail:false,
       productionAccount:false,releaseProof:false,nativeOsDispatch:false,workerSucceeded:true,reset:true,
       browserNetworkResponses:0,renderer:{profileRemoved:true,browserNetworkResponses:0},
       observed:{expiredCode:410,assignments:1,afterRepeat:1,afterReturn:1,client,delivery}},
-    'offline-registration.json':{...fields,schema:'editorlm.qa.desktop.offline-registration.v1',
+    'offline-registration.json':{source,...fields,schema:'editorlm.qa.desktop.offline-registration.v1',
       nativeOsDispatch:false,externalMail:false,checks:{reset:true,client,delivery}},
-    'offline-delivery.json':{...fields,schema:'editorlm.qa.desktop.delivery.v1',installerExecuted:false,
+    'offline-delivery.json':{...receipts,...fields,schema:'editorlm.qa.desktop.delivery.v1',installerExecuted:false,
       productionStorageContacted:false,approvalCreated:false,windowsPrompt:false,
       source:'registration-response-replay',transport:'local-file-replay',
       checks:{cleanup:true,rechecked:true,rangeResume:true,fullDownload:true,originMarked:true,digest:true,noSecondTransfer:true},
       transfer:{transferred:pair.installerBytes,downloadSha256:sha,grantsRequested:2,grantResponsesFromService:0,originMarked:true}},
   };
-  const run=(values,forward=false)=>registration({...record(values),folder:id},rev,forward);
+  const run=(values,forward=false,expected=preflight)=>registration({...record(values),folder:id},rev,forward,expected);
   assert.deepEqual(run(d),pair);
   assert.throws(()=>run(d,true));
+  for(const mismatch of [{base:other},{baseRevision:rev},{baseReceipt:receipts.targetReceipt},
+    {baseInstallerSha256:sha},{basePins:pins.targetPins}]) assert.throws(()=>run(d,false,{...preflight,...mismatch}));
   for(const change of [o=>o['registration-journey.json'].runId='stale',
+    o=>o['registration-journey.json'].source.inputs.base=other,
+    o=>o['offline-registration.json'].source.inputs.base=other,
+    o=>o['offline-registration.json'].source.inputs.forward=true,
+    o=>o['offline-registration.json'].source.inputs.baseRevision=rev,
+    o=>o['offline-registration.json'].source.baseReceipt=receipts.targetReceipt,
+    o=>o['offline-registration.json'].checks.client.base=other,
+    o=>o['offline-delivery.json'].baseReceipt=receipts.targetReceipt,
+    o=>o['offline-delivery.json'].targetReceipt=receipts.baseReceipt,
+    o=>o['offline-delivery.json'].base=other,
     o=>o['offline-registration.json'].checks.reset=false,
     o=>o['offline-delivery.json'].checks.cleanup=false,
     o=>o['offline-delivery.json'].approvalCreated=true,
@@ -202,6 +278,25 @@ test('the registration controller, delivery proof and selected version must belo
     o=>o['offline-registration.json'].checks.client.offerShownOnce=false]) {
     const altered=structuredClone(d); change(altered); assert.throws(()=>run(altered));
   }
+});
+
+}
+
+test('private forward guest evidence omits both baseline keys instead of using null',()=>{
+  const forward={...pair,base:'2.7.66',target:'2.7.60066',baseRevision:pair.productRevision,
+    baseInstallerBytes:512,baseInstallerSha256:setup,baseVsixSha256:setup};
+  const host={schema:'editorlm.qa.unattended.v1',revision:rev,runId:id,cleanSource:true,mode:'check',
+    artifacts:'passed',inputs:{before:{version:forward.base,source:forward.baseRevision,bytes:512,sha256:setup,vsixSha256:setup},
+      after:{version:forward.target,source:forward.productRevision,sha256:sha,bytes:1024,vsixSha256:forward.vsixSha256}}};
+  const report=record({'unattended-desktop.json':{...host,...forward,targetVsixSha256:forward.vsixSha256,
+    evidence:id,result:'ready',hostRecordSha256:sha,releaseEligible:false,localOnly:true,
+    stages:{registrationTools:'ready',guestTools:'ready',freshGuest:'not-run',installerInputs:'passed',
+      liveRegistration:'not-run',liveUpdate:'not-run',windowsPrompt:'not-run'}}});
+  const check=extra=>guestRun('check',record({'unattended-host.json':{...host,inputs:{...host.inputs,...extra}}},
+    {'unattended-host.json':sha}),report,id,rev,forward,false);
+  assert.deepEqual(check({}),{result:'ready'});
+  for(const invalid of [{previous:null},{baseAccess:null},{previous:forward.base},{baseAccess:{'gate.cjs':setup}}])
+    assert.throws(()=>check(invalid),/unexpected-baseline/);
 });
 
 test('a later Relaunch never clears a prior failure or reuses an earlier machine',()=>{

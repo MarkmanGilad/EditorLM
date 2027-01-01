@@ -98,6 +98,91 @@ test('separate recipient, callback, client, replay and real elapsed time cannot 
   }
 });
 
+test('direct Windows QA requires a named base and an exact target, without changing the release order',()=>{
+  const {nextRelease,previousRelease,linkedVersions} = require('../desktop/test/registration-versions.cjs');
+  const {linkedOptions}=require('./test-desktop-registration-journey.cjs');
+  const current='2.7.70', previous='2.7.66', direct='2.7.65', privateTarget='2.7.60070';
+  assert.equal(nextRelease(direct),previous);
+  assert.equal(previousRelease(current),previous);
+  const args=['--prepare-and-run','--with-client'];
+  assert.equal(linkedOptions(args).previousBase,undefined);
+  const options=linkedOptions([...args,'--previous-base',direct]);
+  assert.equal(options.previousBase,direct);
+  assert.equal(options.forward,false);
+  assert.deepEqual(pairVersions(current,false,direct),{base:direct,target:current});
+  assert.deepEqual(pairVersions(current,false),{base:previous,target:current});
+  assert.deepEqual(pairVersions(current,true),{base:current,target:privateTarget});
+  for(const values of [[current,true,direct],[current,false,null],[current,false,''],
+    [previous,false,direct],[current,false,'2.7.64'],['2.7.71',false,direct],['2.8.70',false,'2.8.65']])
+    assert.throws(()=>pairVersions(...values));
+  for(const bad of [[...args,'--previous-base'],[...args,'--previous-base',''],[...args,'--previous-base','2.7.64'],
+    [...args,'--previous-base',direct,direct],['--prepare-and-run','--with-forward','--previous-base',direct],
+    ['--prepare-and-run','--previous-base',direct]]) assert.throws(()=>linkedOptions(bad));
+  // Synthetic worker fields only. No .70 package is constructed here.
+  for(const [base,target,forward] of [[direct,current,false],[previous,current,false],[current,privateTarget,true]]) {
+    const selected={base,target,forward};
+    const env={EDITORLM_TEST_LINKED_CLIENT:'1',EDITORLM_TEST_CLIENT_INPUT:JSON.stringify(selected)};
+    assert.deepEqual(linkedVersions(current,env),{base,target});
+    for(const change of [{forward:!forward},{base:'2.7.64'},{target:'2.7.71'},{base:null},{base:undefined}])
+      assert.throws(()=>linkedVersions(current,{...env,EDITORLM_TEST_CLIENT_INPUT:JSON.stringify({...selected,...change})}));
+  }
+});
+
+test('synthetic preflight binds both distinct public baselines and the same-source private build',t=>{
+  // Keep Git and both release receipts entirely in memory. No guest,
+  // installer, machine credential or service can be selected by this mock.
+  const key=require.resolve('./test-desktop-registration-linked.cjs');
+  const original=require.cache[key];
+  t.after(()=>{require.cache[key]=original;});
+  const delivery=require('../desktop/test/offline-delivery.cjs');
+  let pair,selected;
+  t.mock.method(delivery,'pair',previous=>{selected=previous;return pair;});
+  delete require.cache[key];
+  const preflight=require(key).source;
+  const revision='f'.repeat(40);
+  for(const [current,forward,previous,base,target] of [
+    ['2.7.66',false,undefined,'2.7.65','2.7.66'],
+    ['2.7.66',true,undefined,'2.7.66','2.7.60066'],
+    ['2.7.70',false,undefined,'2.7.66','2.7.70'],
+    ['2.7.70',false,'2.7.65','2.7.65','2.7.70'],
+    ['2.7.70',true,undefined,'2.7.70','2.7.60070'],
+  ]) {
+    const before=forward?productRevision:baseRevision;
+    const git=(op,path)=>{
+      if(op==='diff')return '';
+      if(op==='rev-parse')return 'e'.repeat(40);
+      assert.equal(op,'show');
+      const [commit,name]=path.split(':');
+      assert.ok([revision,before,productRevision].includes(commit));
+      if(name.startsWith('desktop/access/'))return commit+' '+name;
+      assert.ok(['package.json','package-lock.json'].includes(name));
+      const version=commit===before?base:current;
+      return JSON.stringify({name:'editorlm',version,packages:{'':{version}}});
+    };
+    const mock=(version,source,run,digit)=>({version,source,bytes:123,sha256:digit.repeat(64),vsixSha256:digit.repeat(64),
+      buildReceipt:{run,sha256:digit.repeat(64),certificate:false}});
+    pair={revision,before:mock(base,before,1,'1'),after:mock(target,productRevision,2,'2')};
+    const result=preflight(git,revision,forward,previous);
+    assert.equal(selected,forward?undefined:base);
+    assert.deepEqual([result.inputs.base,result.inputs.target,result.inputs.forward],[base,target,forward]);
+    assert.equal(result.inputs.baseRevision,before);
+    assert.deepEqual(result.baseReceipt,pair.before.buildReceipt);
+    assert.deepEqual(result.targetReceipt,pair.after.buildReceipt);
+    assert.equal(Object.keys(result.inputs.basePins).length,6);
+    assert.equal(result.inputs.basePins['gate.cjs']===result.inputs.targetPins['gate.cjs'],forward);
+    const initial=pair;
+    for(const wrong of [{revision:productRevision},{before:{...pair.before,version:base==='2.7.65'?'2.7.66':'2.7.65'}},
+      {before:{...pair.before,source:forward?baseRevision:productRevision}},
+      {after:{...pair.after,version:base}},{before:{...pair.before,buildReceipt:{run:0}}}]){
+      pair={...initial,...wrong};
+      assert.throws(()=>preflight(git,revision,forward,previous));
+    }
+    pair=initial;
+    const changed=(op,...args)=>op==='diff'?'gateway/account-service/test_admin_web.py\n':git(op,...args);
+    assert.throws(()=>preflight(changed,revision,forward,previous));
+  }
+});
+
 test('release order and private builds are inferred from the build manifest only',()=>{
   for(const [current,expected] of [['2.7.66','2.7.65'],['2.7.70','2.7.66'],['2.7.71','2.7.70']]) {
     assert.deepEqual(pairVersions(current,false),{base:expected,target:current});

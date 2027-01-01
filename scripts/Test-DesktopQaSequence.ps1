@@ -1,7 +1,8 @@
 # Local QA only. Supply the already authorized, process-local Tester PSCredential.
 # -PrepareAndRun explicitly requests the existing verified
 # preparation flows (journey and one-use guest cache). No GUI is started here.
-# -Forward selects the private pair, otherwise test the preceding public base.
+# -Forward selects a private pair. The default tests the preceding public base.
+# -PreviousBase 2.7.65 is exclusively for the direct 2.7.65 to 2.7.70 test.
 # ExpectedTarget and ProductRevision identify the intended installer version
 # and complete product build commit. Both are required, even for a dry run.
 # GuestCheckout must be a separate clean, exact QA worktree of this repository.
@@ -10,13 +11,18 @@ param(
   [string]$GuestCheckout,
   [ValidatePattern('^[0-9a-f]{40}$')][string]$GuestRevision,
   [string]$ExpectedTarget, [string]$ProductRevision,
-  [object]$Credential, [switch]$Forward, [switch]$PrepareAndRun
+  [object]$Credential, [switch]$Forward, [switch]$PrepareAndRun,
+  [string]$PreviousBase
 )
 $ErrorActionPreference='Stop'
 if(!$GuestCheckout -or !$GuestRevision -or $GuestCheckout -cnotmatch '^[A-Za-z]:\\'){throw 'Provide a separate guest checkout and its exact QA revision'}
 if(!$ExpectedTarget -or $ExpectedTarget -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -or
    !$ProductRevision -or $ProductRevision -cnotmatch '^[a-f0-9]{40}$'){
   throw 'Specify ExpectedTarget and the exact ProductRevision from the release receipt'
+}
+$direct=$PSBoundParameters.ContainsKey('PreviousBase')
+if($direct -and ($Forward -or $PreviousBase -cne '2.7.65' -or $ExpectedTarget -cne '2.7.70')){
+  throw 'PreviousBase only selects the direct 2.7.65 to 2.7.70 test and cannot be combined with Forward'
 }
 $repo=Split-Path -Parent $PSScriptRoot
 $node=(Get-Command -Name node.exe -CommandType Application -ErrorAction Stop|Select-Object -First 1).Source
@@ -82,6 +88,7 @@ function Confirm-LinkedInputs {
   if($proof.runId -cne $run.id -or $proof.schema -cne 'editorlm.qa.desktop.sequence.v1' -or
       $proof.phase -cne 'preflight' -or $proof.result -cne 'ready' -or
       $proof.guestRevision -cne $GuestRevision -or $proof.revision -cne $state.revision -or
+      ($direct -and $proof.base -cne $PreviousBase) -or
       $proof.target -cne $ExpectedTarget -or $proof.productRevision -cne $ProductRevision){
     throw 'Preflight identity mismatch'
   }
@@ -101,7 +108,9 @@ function Confirm-LinkedStage([string]$Phase) {
   if($out.runId -cne $run.id -or $out.schema -cne 'editorlm.qa.desktop.sequence.v1'){throw 'Sequence identity'}
   $script:logged=$true
   if($out.phase -cne $Phase -or !$out.digest -or $out.digest -cnotmatch '^[0-9a-f]{64}$' -or
-    $out.revision -cne $state.revision -or $out.guestRevision -cne $GuestRevision){throw 'Incomplete QA chain'}
+    $out.revision -cne $state.revision -or $out.guestRevision -cne $GuestRevision -or
+    $out.base -cne $inputs.base -or $out.target -cne $inputs.target -or
+    $out.baseRevision -cne $inputs.baseRevision -or $out.productRevision -cne $ProductRevision){throw 'Incomplete QA chain'}
   # Keep both the runner and sequence failed for the welcome-tab case.
   # Only that exact complete failure permits an independent Relaunch.
   $allowIndependent=$Phase -ceq 'offline' -and $run.code -eq 1 -and
@@ -192,6 +201,7 @@ try {
   $state=[ordered]@{started=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds();forward=$Forward.IsPresent;
     revision=(git rev-parse HEAD);guestRoot=$GuestCheckout;guestRevision=$GuestRevision;confirmed=@();
     expectedTarget=$ExpectedTarget;productRevision=$ProductRevision}
+  if($direct){$state.previousBase=$PreviousBase}
   Confirm-LinkedSources
   $inputs=Confirm-LinkedInputs
   if(!$PrepareAndRun){Write-Output $inputs;return}
@@ -202,7 +212,9 @@ try {
   $started=$true
   $state.phase='journey'
   $choice=if($Forward){'--with-forward'}else{'--with-client'}
-  $linked=Invoke-LinkedReport 'desktop-qa-linked' @('scripts/test-desktop-registration-journey.cjs','--prepare-and-run',$choice)
+  $journeyArgs=@('scripts/test-desktop-registration-journey.cjs','--prepare-and-run',$choice)
+  if($direct){$journeyArgs+=@('--previous-base',$PreviousBase)}
+  $linked=Invoke-LinkedReport 'desktop-qa-linked' $journeyArgs
   $state.journey=$linked.id
   if(!$linked.ok){throw 'Registration or transfer failed'}
   $pair=Confirm-LinkedStage 'journey'

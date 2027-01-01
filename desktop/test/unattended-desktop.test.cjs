@@ -289,13 +289,14 @@ test('the approved Windows QA jump preserves release identity checks and the sep
   };
   check('2.7.65','2.7.66');
   check('2.7.66','2.7.70');
+  check('2.7.65','2.7.70');
   check('2.7.70','2.7.71');
-  for (const [from,to] of [['2.7.65','2.7.70'],['2.7.66','2.7.67'],['2.7.66','2.7.69'],
+  for (const [from,to] of [['2.7.64','2.7.70'],['2.7.65','2.7.69'],['2.7.65','2.7.71'],['2.7.66','2.7.67'],['2.7.66','2.7.69'],
     ['2.7.66','2.7.71'],['2.8.66','2.8.70'],['2.7.70','2.7.66'],['2.7.70','2.7.73']])
     assert.throws(() => check(from,to), /wrong-release-pair/);
   for (const changes of [{ancestor:revision},{lock:'2.7.69'},{catalog:'desktop/access/agents.json'},
     {target:{source:before.source}},{target:{sha256:before.sha256}},{target:{vsixSha256:before.vsixSha256}}])
-    assert.throws(() => check('2.7.66','2.7.70',changes));
+    for (const base of ['2.7.65','2.7.66']) assert.throws(() => check(base,'2.7.70',changes));
   const current = {...before,version:'2.7.66'};
   const forward = {...after,version:'2.7.60066'};
   validatePair(current,forward);

@@ -138,10 +138,21 @@ function browserPackage(env, vendor, exists = fs.existsSync, common = () =>
   return shared;
 }
 
+function linkedOptions(args) {
+  const mode=args[1];
+  const linked=mode==='--with-client'||mode==='--with-forward';
+  const forward=mode==='--with-forward';
+  if (args.length>2) {
+    assert.deepEqual(args,['--prepare-and-run','--with-client','--previous-base','2.7.65']);
+    return {linked,forward,previousBase:args[3]};
+  }
+  assert.deepEqual(args,linked?['--prepare-and-run',mode]:['--prepare-and-run']);
+  return {linked,forward};
+}
+
 async function run(report) {
-  const mode = process.argv[3];
-  const linked = ['--with-client','--with-forward'].includes(mode) && require('./test-desktop-registration-linked.cjs');
-  assert.deepEqual(process.argv.slice(2), linked ? ['--prepare-and-run',mode] : ['--prepare-and-run']);
+  const options=linkedOptions(process.argv.slice(2));
+  const linked=options.linked && require('./test-desktop-registration-linked.cjs');
   const config = qa.options(['--prepare-and-run'], {
     EDITORLM_TEST_WSL_DISTRO: process.env.EDITORLM_TEST_WSL_DISTRO || 'Ubuntu-22.04',
   });
@@ -153,7 +164,7 @@ async function run(report) {
   if (linked) {
     report.stage = 'receipts';
     report.runId = linked.runId(process.env.EDITORLM_TEST_REPORT);
-    report.source = linked.source(git,revision,mode==='--with-forward');
+    report.source = linked.source(git,revision,options.forward,options.previousBase);
     report.stage = 'source';
   }
   const source = qa.material(revision,false,true,report.source?.inputs);
@@ -242,7 +253,7 @@ async function run(report) {
   Object.assign(report,{stage:'complete',result:'passed'});
 }
 
-module.exports = { verify, browserPackage };
+module.exports = { verify, browserPackage, linkedOptions };
 if (require.main === module) {
   require('./test-report.cjs').superviseEntry('desktop-registration-journey');
   const report = {...base,stage:'setup',result:'failed'};

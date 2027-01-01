@@ -40,13 +40,18 @@ function profile() {
 
 function controller(storage, {origin, publicKey, post, client, version, baseline = false}) {
   assert.ok(profiles.has(storage) && typeof baseline === 'boolean');
-  if (version !== undefined || baseline || client) {
+  if (version !== undefined || baseline || client || process.env.EDITORLM_TEST_LINKED_CLIENT==='1') {
     const current = require('../package-lock.json').version;
-    const {previousRelease,privateTarget} = require('../desktop/test/registration-versions.cjs');
-    const selected = process.env.EDITORLM_TEST_LINKED_CLIENT === '1' &&
-      JSON.parse(process.env.EDITORLM_TEST_CLIENT_INPUT).target;
-    assert.ok(baseline ? version === previousRelease(current) :
-      version === current || ((client || selected === version) && version === privateTarget(current)), 'wrong QA source version');
+    const {previousRelease,privateTarget,linkedVersions} = require('../desktop/test/registration-versions.cjs');
+    const selected=linkedVersions(current);
+    if (selected) {
+      const isBase=version===selected.base;
+      assert.ok((isBase || version===selected.target) && baseline===(isBase && selected.target===current),
+        'wrong QA controller or baseline');
+    } else {
+      assert.ok(baseline ? version===previousRelease(current) :
+        version===current || (client && version===privateTarget(current)), 'wrong QA source version');
+    }
   }
   const root = path.resolve(__dirname, baseline ? '../baseline/desktop/access' : '../desktop/access');
   const lease = require(path.join(root,'lease.cjs'));

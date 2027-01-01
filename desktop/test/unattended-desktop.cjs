@@ -105,7 +105,7 @@ function release(dir, version, includeReceipt = false) {
 }
 // Owner-approved release order (2027-01-01). QA only. This neither reserves
 // a build in storage nor changes the same-source, private +60000 check below.
-const {nextRelease} = require('./registration-versions.cjs');
+const {nextRelease,directUpgrade} = require('./registration-versions.cjs');
 function validatePair(before,after,previous,run=git) {
   must([before,after].every(x=>revisionPattern.test(x.source) && hex.test(x.vsixSha256) &&
     hex.test(x.sha256)) && before.sha256!==after.sha256 && before.vsixSha256!==after.vsixSha256,'mixed-builds');
@@ -118,7 +118,7 @@ function validatePair(before,after,previous,run=git) {
   }
   const successor = nextRelease(before.version);
   must(previous===before.version && before.source!==after.source &&
-    after.version===successor,'wrong-release-pair');
+    (after.version===successor || directUpgrade(previous,after.version)),'wrong-release-pair');
   must(run(['merge-base',before.source,after.source]).trim()===before.source, 'unrelated-base');
   for (const {source,version} of [before,after]) {
     const pkg=JSON.parse(run(['show',source+':package.json']));
