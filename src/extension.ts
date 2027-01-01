@@ -660,8 +660,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
 
   // Account/setup visibility must not wait for a remote account/catalog response.
-  if (!getWorkspaceRoot()) void focusEntryNavigation()
-    .catch(() => { /* The registered views remain available from the activity bar. */ });
+  if (!getWorkspaceRoot()) {
+    // Keep the sidebar with the assistant until its native view has opened.
+    // A restored tab can also arrive while the activity bar is opening.
+    const keepDocument = provider.desktopStartup && process.env.EDITORLM_DESKTOP_WAIT_CHAT === "1"
+      && !process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE
+      ? hasVisibleDesktopDocument : undefined;
+    if (!keepDocument?.()) void focusEntryNavigation(keepDocument)
+      .catch(() => { /* The registered views remain available from the activity bar. */ });
+  }
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((event) => {
     const root = getWorkspaceRoot();
     if (root && event.affectsConfiguration("files.exclude", root)) {

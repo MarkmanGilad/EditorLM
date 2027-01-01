@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
+import { agentHosts, copilotAgentHost } from "../src/core/agentHosts.js";
 import * as panel from "../src/ui/panel.js";
 import * as welcome from "../src/ui/welcome.js";
 import { usageReviewHtml, usageReviewScript } from "../src/ui/usageReview.js";
@@ -23,6 +24,7 @@ async function launch(options: {
   stage?: string;
   accepted?: boolean;
   sharedBar?: "waiting" | "presenting";
+  builtInChat?: boolean;
   lateActivation?: boolean;
   deliveryFailed?: boolean;
   preparationFailed?: "throw" | "recovery";
@@ -90,6 +92,7 @@ async function launch(options: {
     vscode: {workspace: {isTrusted: true}, ViewColumn: {Active: -1}, commands: {executeCommand: async (cmd: string) => {
       actions.push(cmd);
       if (cmd === "chatgpt.openSidebar") data.chatVisible = true;
+      if (cmd === "workbench.action.chat.open") {data.chatVisible = true; return chat;}
       if (cmd === "_editorlm.waitForAssistantView") return chat;
       if (cmd !== "editorlm.home.focus") return;
       data.chatVisible = false;
@@ -126,10 +129,10 @@ async function launch(options: {
   if (options.sharedBar) {
     if (options.lateActivation) provider.desktopActivation = new Promise<void>(resolve => {activate = resolve;});
     const api = {} as typeof import("../src/integrations/desktopStartup.js");
+    const first = options.builtInChat ? copilotAgentHost : "codex";
     const modules: Record<string, unknown> = {
       vscode: scope.vscode,
-      "../core/agentHosts.js": {desktopStarterHosts: () => ["codex"], agentHosts: {
-        codex: {extensionId:"openai.chatgpt", panelCommand:"chatgpt.openSidebar"}}},
+      "../core/agentHosts.js": {desktopStarterHosts: () => [first], agentHosts, copilotAgentHost},
       "../gateway/desktopSession.js": {desktopSession: async (action: string) => {
         actions.push(action);
         if (action === "workspace-ready") {
@@ -140,11 +143,14 @@ async function launch(options: {
       }},
     };
     const process = {platform: "darwin", env: {EDITORLM_DESKTOP_WAIT_CHAT:"1",
-      EDITORLM_DESKTOP_FIRST_AGENT:"openai.chatgpt", EDITORLM_DESKTOP_SESSION_FILE:"session"}};
+      EDITORLM_DESKTOP_FIRST_AGENT:agentHosts[first].extensionId.toLowerCase(), EDITORLM_DESKTOP_SESSION_FILE:"session"}};
     Object.assign(scope.process, process);
     runInNewContext(await readFile("out/src/integrations/desktopStartup.js", "utf8"),
       {exports: api, process, require: (id:string) => modules[id] ?? {}, console: {error() {}}});
     provider.desktopStartup = new api.DesktopStartup({} as never, {} as never, "test", async () => "", () => {});
+    runInNewContext(section("async function focusEntryNavigation(", "async function openWelcome(")
+      + section("// Account/setup visibility", "context.subscriptions.push"),
+      {...scope, provider});
     if (options.preparationFailed) {
       const prepared = new Promise<void>(resolve => {failPreparation = resolve;});
       const prepare = runInNewContext(
@@ -196,6 +202,21 @@ test("the shared sidebar stays with the chat until the desktop has presented the
     assert.equal(f.setup.length, 0);
     assert.equal(f.actions.length, 5, "no second agent action, focus or setup");
   }
+});
+
+test("the built-in Copilot panel finishes its own open command before Home, without a webview probe", async () => {
+  const f = await launch({sharedBar:"waiting", builtInChat:true});
+  assert.deepEqual(f.actions, ["workbench.action.chat.open"]);
+  assert.equal(f.data.chatVisible, true);
+  assert.equal(f.deadline(), undefined);
+  f.answer(); await tick();
+  assert.deepEqual(f.actions, ["workbench.action.chat.open", "workspace-ready", "finished"]);
+  assert.equal(f.home.length + f.setup.length, 0);
+  f.present(); await tick();
+  assert.equal(f.actions.at(-1), "editorlm.home.focus");
+  await f.ready(); await f.done;
+  assert.equal(f.setup.length, 0);
+  assert.equal(f.data.saves, 0);
 });
 
 test("a slow extension activation cannot consume the Home visibility deadline or block workspace readiness", async () => {

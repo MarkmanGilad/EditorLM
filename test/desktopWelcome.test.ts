@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import { agentHosts } from "../src/core/agentHosts.js";
 import { getEditorLmPanelHtml } from "../src/ui/panel.js";
 import { shouldShowWelcome } from "../src/ui/welcome.js";
 
@@ -31,7 +32,10 @@ async function desktopHost(vscode: unknown, overrides: Record<string, unknown> =
 interface WindowCase {
   groups?: ReturnType<typeof group>[];
   activeText?: boolean;
-  route?: "startup" | "installer" | "explicit";
+  route?: "startup" | "installer" | "explicit" | "early";
+  waitForChat?: boolean;
+  firstAgent?: string;
+  evidence?: boolean;
   account?: string;
   consent?: boolean;
   desktop?: boolean;
@@ -61,7 +65,9 @@ async function launch(options: WindowCase = {}) {
   };
   const scope = {
     process: { platform: "win32", env: desktop ? { EDITORLM_DESKTOP_SESSION_FILE: "fixture", EDITORLM_DESKTOP_OWNER: "fixture",
-      EDITORLM_DESKTOP_STARTER_OWNER: "fixture" } : {} },
+      EDITORLM_DESKTOP_STARTER_OWNER: "fixture", EDITORLM_DESKTOP_WAIT_CHAT: options.waitForChat ? "1" : undefined,
+      EDITORLM_DESKTOP_OPENING_EVIDENCE: options.evidence ? "1" : undefined,
+      EDITORLM_DESKTOP_FIRST_AGENT: options.firstAgent ?? agentHosts.codex.extensionId } : {} },
     vscode: {
       TabInputText, TabInputCustom, ViewColumn: { Active: -1 },
       workspace: { isTrusted: options.trusted !== false, workspaceFolders, workspaceFile: options.workspaceFile ? {} : undefined },
@@ -91,7 +97,8 @@ async function launch(options: WindowCase = {}) {
     capabilityMessages_js_1: { capabilityMessage: String }, interfaceLocale_js_1: { getInterfaceLocale: () => "en" },
     setupResume: { start: async () => "none" }, showProjectUpgradeIfNeeded: async () => false, refreshWelcomePanel: async () => {},
   };
-  const run = options.route === "installer" ? "openWelcomeIfNeeded(accountService, provider)"
+  const run = options.route === "early" ? section("// Account/setup visibility", "context.subscriptions.push")
+    : options.route === "installer" ? "openWelcomeIfNeeded(accountService, provider)"
     : options.route === "explicit" ? "openWelcome(accountService, provider)"
     : section("const welcomeTimer = setTimeout(", "context.subscriptions.push");
   await runInNewContext(section("async function openWelcomeIfNeeded(", "function showInitializationWait(")
@@ -100,6 +107,29 @@ async function launch(options: WindowCase = {}) {
   assert.deepEqual(errors, []);
   return calls;
 }
+
+const firstAgents = Object.values(agentHosts).map(host => host.extensionId.toLowerCase());
+test("early navigation leaves a restored source or preview with the native chat during startup", async () => {
+  for (const firstAgent of firstAgents)
+    for (const groups of [[group(text)], [group(preview)], [group(text),group(preview)]])
+      assert.deepEqual(await launch({route:"early", waitForChat:true, firstAgent, groups}), []);
+});
+
+test("a document restored while the activity bar opens prevents a late Home focus", async () => {
+  for (const firstAgent of firstAgents)
+    for (const restore of [text,preview])
+      assert.deepEqual(await launch({route:"early", waitForChat:true, firstAgent, during:"activity", restore}),
+        ["workbench.view.extension.editorlm-activitybar"]);
+});
+
+test("empty, untrusted, non-waiting and explicit entries keep their normal navigation", async () => {
+  const home = ["workbench.view.extension.editorlm-activitybar", "editorlm.home.focus"];
+  for (const override of [{groups:[]}, {groups:[group(draft)]}, {trusted:false}, {waitForChat:false},
+    {evidence:true}, {desktop:false}])
+    assert.deepEqual(await launch({route:"early", waitForChat:true, groups:[group(text)], ...override}), home);
+  for (const route of ["explicit","installer"] as const)
+    assert.deepEqual(await launch({route, waitForChat:true, groups:[group(text)]}), [...home,"editorlm.welcome"]);
+});
 
 for (const [kind, groups] of [["source", [group(text)]], ["custom preview", [group(preview)]],
   ["secondary group", [group(draft), group(text)]], ["split view", [group(text), group(preview)]]] as const) {

@@ -282,18 +282,23 @@ test('deleting the open project resumes into a visible list with another project
 
 test('delayed welcome keeps Projects visible in an empty cloud window',async()=>{
  const source=await fs.readFile('out/src/extension.js','utf8');
- const start=source.indexOf('async function focusEntryNavigation('),end=source.indexOf('async function openWelcome(',start);
- assert.ok(start>=0&&end>start);
+ const start=source.indexOf('async function focusEntryNavigation('),end=source.indexOf('async function handleEditorGuideCommand(',start);
+ const early=source.indexOf('// Account/setup visibility'),after=source.indexOf('context.subscriptions.push',early);
+ assert.ok(start>=0&&end>start&&early>=0&&after>early);
  for(const cloud of [true,false])for(const hasProject of [true,false]){
-  const calls=[];
-  const focus=vm.runInNewContext('('+source.slice(start,end).trim()+')',{
+  const calls=[],expected=cloud&&!hasProject?['editorlm.manageProjectFolders']:['workbench.view.extension.editorlm-activitybar','editorlm.home.focus'];
+  const provider={};
+  const openWelcome=vm.runInNewContext(source.slice(start,end)+source.slice(early,after)+'\nopenWelcome',{
+   provider,activeWelcomePanel:undefined,pendingInitializationPanel:undefined,
+   capabilityIntegration_js_1:{revealCapabilitySetup:()=>true},
    process:{platform:'linux'},getWorkspaceRoot:()=>hasProject?{}:undefined,node_os_1:{homedir:()=>'/home/user'},
    setupFolder_js_1:{cloudDocumentsRoot:()=>cloud?'/home/user/Documents':undefined},
    vscode:{commands:{executeCommand:async command=>calls.push(command)}}
   });
-  await focus();
-  assert.deepEqual(calls,cloud&&!hasProject?['editorlm.manageProjectFolders']:['workbench.view.extension.editorlm-activitybar','editorlm.home.focus']);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,hasProject?[]:expected);
+  calls.length=0;
+  await openWelcome({},provider);
+  assert.deepEqual(calls,expected);
  }
- assert.match(source.slice(end,end+230),/await focusEntryNavigation\(\)/);
- assert.match(source,/if \(!getWorkspaceRoot\(\)\)\s+void focusEntryNavigation\(\)/);
 });
