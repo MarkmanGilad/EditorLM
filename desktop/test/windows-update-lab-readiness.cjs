@@ -30,7 +30,9 @@ function codexFrame(href) {
 // This function runs once inside the matching webview wrapper and once in
 // the workbench. Check the same point through the active frame and both
 // iframe boundaries. A hidden tab or a covering dialog must fail this check.
-function inspectLayer(doc, expected, point) {
+function inspectLayer(doc, expected, point, mode) {
+  const nativeProbe = mode === 'native-agent-probe';
+  if (nativeProbe && doc.visibilityState !== 'visible') return null;
   const visible = element => {
     if (!element?.isConnected || !element.checkVisibility({opacityProperty:true,visibilityProperty:true}) ||
         element.closest('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"],[aria-readonly="true"]')) return false;
@@ -54,19 +56,31 @@ function inspectLayer(doc, expected, point) {
   const inner=doc.getElementById('active-frame');
   if (!visible(inner) || !inner.contentDocument) return null;
   const body=inner.contentDocument;
-  for (const control of body.querySelectorAll('button,[role=button]')) {
+  if (nativeProbe && body.visibilityState !== 'visible') return null;
+  const composer = ':is([data-codex-composer],[data-codex-composer-root]) ' +
+    ':is(.ProseMirror,[role="textbox"])[contenteditable="true"]';
+  const controls = nativeProbe ? 'button,[role=button],' + composer : 'button,[role=button]';
+  let candidate;
+  for (const control of body.querySelectorAll(controls)) {
     if (control.disabled || !visible(control)) continue;
     const r=control.getBoundingClientRect(), x=r.left+r.width/2, y=r.top+r.height/2;
     const hit=body.elementFromPoint(x,y);
     if (!hit || !control.contains(hit)) continue;
     const at=project(inner,x,y);
     if (!at) continue;
+    if (nativeProbe && control.matches(composer)) {
+      if (control.isContentEditable && !control.readOnly) candidate ??= {x:at.x,y:at.y,kind:'composer'};
+      continue;
+    }
     const label=(control.getAttribute('aria-label') || control.innerText || '').trim();
-    if (/^(Try again|Reload window|Go to home)$/i.test(label)) return {recovery:true};
+    if (/^(Try again|Reload window|Go to home)$/i.test(label))
+      return nativeProbe ? {x:at.x,y:at.y,kind:'recovery'} : {recovery:true};
     // The QA editor runs with --locale=en and a fresh, signed-out profile.
-    if (/^Sign in with ChatGPT$/i.test(label)) return {x:at.x,y:at.y};
+    if (nativeProbe) {
+      if (/^(sign|log) in with ChatGPT$/i.test(label)) candidate = {x:at.x,y:at.y,kind:'login'};
+    } else if (/^Sign in with ChatGPT$/i.test(label)) return {x:at.x,y:at.y};
   }
-  return null;
+  return candidate || null;
 }
 
 async function observeCodex(win, note, marker) {

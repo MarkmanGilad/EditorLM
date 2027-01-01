@@ -18,10 +18,17 @@ async function exercise() {
   }
 
   const report = {};
+  const names = {'openai.chatgpt':'Codex','anthropic.claude-code':'Claude Code','github.copilot-chat':'Copilot'};
+  const started = Date.now(), activationMs = {}, registrationMs = {}, activationCallMs = {};
+  let preparationComplete = false;
   await writeFile(path.join(__dirname, 'progress.txt'), 'Extension host started. Desktop session present: ' + Boolean(process.env.EDITORLM_DESKTOP_SESSION_FILE));
   let observed = '';
   const observe = () => {
-    const versions = ['openai.chatgpt','anthropic.claude-code','github.copilot-chat'].map(id => id + '=' + (vscode.extensions.getExtension(id)?.packageJSON.version || 'absent')).join(' ');
+    const versions = Object.keys(names).map(id => {
+      const extension = vscode.extensions.getExtension(id);
+      if (extension) registrationMs[names[id]] ??= Date.now() - started;
+      return id + '=' + (extension?.packageJSON.version || 'absent');
+    }).join(' ');
     if (observed !== versions) { trace(versions); observed = versions; }
   };
   observe();
@@ -35,11 +42,17 @@ async function exercise() {
     }
     const first = process.env.EDITORLM_DESKTOP_FIRST_AGENT;
     if (!first || !vscode.extensions.getExtension(first)) throw Error('First provider absent from workbench');
-    const started = Date.now(), activationMs = {}, registrationMs = {}, activationCallMs = {};
     const progress = new Map();
     const observeState = rows => {
       for (const row of rows) {
-        if (row.phase === 'ready') registrationMs[row.name] ??= Date.now() - started;
+        // The primary's readiness follows its activation. A secondary's
+        // readiness can mean registration only. Observe isActive separately.
+        if (row.phase === 'ready') {
+          const id = Object.keys(names).find(id => names[id] === row.name);
+          const ext = id && vscode.extensions.getExtension(id);
+          if (ext) registrationMs[row.name] ??= Date.now() - started;
+          if (ext?.isActive) activationMs[row.name] ??= Date.now() - started;
+        }
         const bucket = row.total ? 5 * Math.floor(20 * (row.received || 0) / row.total) + '%' :
           row.received ? Math.floor(row.received / 1048576) + ' MB' : '';
         const state = [row.phase, bucket].join(' ').trim();
@@ -57,27 +70,32 @@ async function exercise() {
       if (!extension) throw Error('Required provider missing: ' + id);
       trace('Activating ' + id);
       const before = Date.now();
+      registrationMs[names[id]] ??= before - started;
       await extension.activate();
       activationCallMs[id] = Date.now() - before;
-      activationMs[{'openai.chatgpt':'Codex','anthropic.claude-code':'Claude Code','github.copilot-chat':'Copilot'}[id]] =
-        id === first ? registrationMs[desktopAgentInstallation().find(row => row.primary).name] : Date.now() - started;
+      if (!extension.isActive) throw Error('Provider inactive after activation');
+      activationMs[names[id]] ??= Date.now() - started;
       const commands = await vscode.commands.getCommands(true);
       const registered = extension.packageJSON.contributes?.commands?.some(item => commands.includes(item.command));
       if (!extension.isActive || !registered) throw Error('Provider did not activate its commands: ' + id);
       report[id] = extension.packageJSON.version;
     }
-    await writeFile(path.join(__dirname, 'activation.json'), JSON.stringify({
-      started, selected:first, registrationMs, activationMs, activationCallMs, pendingAtLaunch, activeBeforeRequest
-    }));
     // Reveal each native panel without credentials or submitting a provider request.
-    for (const command of ['workbench.action.chat.open', 'claude-vscode.sidebar.open', 'chatgpt.openSidebar']) {
-      await vscode.commands.executeCommand(command);
-    }
-  } catch (error) {
-    trace('Preparation error ' + error.name + ': ' + error.message);
+    await vscode.commands.executeCommand('workbench.action.chat.open');
+    await vscode.commands.executeCommand('claude-vscode.sidebar.open');
+    const codexRequestMs = Date.now() - started;
+    await vscode.commands.executeCommand('chatgpt.openSidebar');
+    const codexOpenedMs = Date.now() - started;
+    await writeFile(path.join(__dirname, 'activation.json'), JSON.stringify({
+      started, selected:first, registrationMs, activationMs, activationCallMs, pendingAtLaunch,
+      activeBeforeRequest, codexRequestMs, codexOpenedMs
+    }));
+    preparationComplete = true;
+  } catch {
+    trace('Native provider preparation or panel opening failed.');
   } finally {
     change.dispose();
-    await writeFile(path.join(__dirname, 'result.json'), JSON.stringify(report));
+    await writeFile(path.join(__dirname, 'result.json'), JSON.stringify(preparationComplete ? report : {failed:true}));
   }
 };
 

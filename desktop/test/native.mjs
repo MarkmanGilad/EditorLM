@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import testReport from '../../scripts/test-report.cjs';
 import assertUpdateWindow from './assert-update-window.cjs';
+import agentEvidence from './native-agent-evidence.cjs';
 testReport.superviseEntry('native');
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Use an isolated GitHub runner');
@@ -131,7 +132,7 @@ async function wait(fn, label, attempts = 160) {
   }
   throw Error('Timed out: ' + label + (last ? ' (' + last + ')' : ''));
 }
-async function debuggerCommand(page, method, params = {}) {
+async function debuggerCommand(page, method, params = {}, frameId) {
   const socket = new WebSocket(page.webSocketDebuggerUrl);
   try {
     const timeout = AbortSignal.timeout(15000);
@@ -139,15 +140,29 @@ async function debuggerCommand(page, method, params = {}) {
     await new Promise((resolve, reject) => { socket.onclose = () => reject(Error('Debugger closed')); socket.onopen = resolve; socket.onerror = reject; });
     return await new Promise((resolve, reject) => {
       socket.onclose = () => reject(Error('Debugger closed during evaluation'));
-      socket.onmessage = ({ data }) => { const msg = JSON.parse(data); if (msg.id === 1) {
+      socket.onmessage = ({ data }) => { const msg = JSON.parse(data);
+        if (msg.id === 2 && frameId) {
+          const contextId = msg.result?.executionContextId;
+          if (!Number.isSafeInteger(contextId)) return reject(Error('Frame changed'));
+          socket.send(JSON.stringify({id:1, method, params:{...params, contextId}}));
+          return;
+        }
+        if (msg.id !== 1) return;
         if (msg.error || msg.result?.exceptionDetails) reject(Error('Renderer evaluation failed'));
         else if (method === 'Page.getFrameTree') resolve(msg.result.frameTree);
-        else if (method === 'Accessibility.getFullAXTree') resolve(msg.result.nodes);
         else resolve(msg.result?.result?.value ?? true);
-      } };
-      socket.send(JSON.stringify({ id: 1, method, params }));
+      };
+      // Chromium can host a webview inside the page process. Use a normal
+      // isolated world for that frame only, with default origin restrictions.
+      if (frameId) socket.send(JSON.stringify({id:2,method:'Page.createIsolatedWorld',
+        params:{frameId,worldName:'editorlm-native-presence'}}));
+      else socket.send(JSON.stringify({ id: 1, method, params }));
     });
   } finally { socket.close(); }
+}
+async function codexControl(page) {
+  const targets = await (await fetch('http://127.0.0.1:19243/json/list', {signal:AbortSignal.timeout(3000)})).json();
+  return agentEvidence.observedControl(page, targets, debuggerCommand);
 }
 const evaluate = (page, expression) => debuggerCommand(page, 'Runtime.evaluate', {expression, returnByValue:true});
 // Restoration can paint notes.txt before the keybinding service has attached.
@@ -360,28 +375,8 @@ try {
     assert.deepEqual(result, {...Object.fromEntries(catalog.map(row => [row.id, row.version])), 'github.copilot-chat':copilot});
     console.log('Provider activation after probe startup in ms:', readFileSync(path.join(probe, 'activation.json'), 'utf8'));
     await wait(() => evaluate(work, `Array.from(document.querySelectorAll('.composite-bar [role="tab"]')).some(tab => /^Copilot(?:$|\\s|\\()/i.test((tab.getAttribute('aria-label') || tab.textContent).trim()))`), 'native Copilot tab');
-    let controls = [];
-    try {
-      await wait(async () => {
-        const targets = await (await fetch('http://127.0.0.1:19243/json/list')).json();
-        const frames = targets.filter(target => target.type === 'iframe' && target.webSocketDebuggerUrl);
-        controls = [];
-        for (const target of [work, ...frames]) {
-          const tree = await debuggerCommand(target, 'Page.getFrameTree').catch(() => undefined);
-          if (!tree) continue;
-          const visit = async branch => {
-            const nodes = await debuggerCommand(target, 'Accessibility.getFullAXTree', {frameId:branch.frame.id}).catch(() => []);
-            for (const node of nodes) if (node.role?.value === 'button') controls.push(node.name?.value || '');
-            for (const child of branch.childFrames || []) await visit(child);
-          };
-          await visit(tree);
-        }
-        return controls.some(name => /(?:log|sign) in with chatgpt/i.test(name));
-      }, 'usable Codex sign-in button on the fresh installation');
-    } catch (error) {
-      console.log('Fresh runner controls: ' + [...new Set(controls)].slice(-80).join(' | '));
-      throw error;
-    }
+    const initialControl = await wait(() => codexControl(work), 'usable Codex sign-in button on the fresh installation');
+    assert.equal(initialControl.kind,'login','First launch must show a usable Codex sign-in button');
     const setupDialog = 'document.querySelector(".chat-setup-dialog")';
     assert.equal(await evaluate(work, `Boolean(${setupDialog})`), false, 'preparing tabs must not ask for a Copilot account');
     const tab = await evaluate(work, `(() => {
@@ -423,21 +418,27 @@ try {
     assert.notEqual(sample('workbench-pid'),pid);
     assert.ok(issuedDeadlines.length>leases,'reopened with a renewed desktop lease');
     assert.deepEqual(repeated,result);
-    const {started,activationMs,registrationMs,activationCallMs,selected,pendingAtLaunch}=sample('agent-probe/activation.json');
+    const reopened = await wait(async () => {
+      const visible = (await pages()).filter(p => p.url.includes('workbench.html') && p.id && p.id !== work.id);
+      return visible.length === 1 && visible[0];
+    }, 'new workbench on the second launch');
+    const observation = await wait(() => codexControl(reopened), 'usable Codex control on the second launch');
+    const observedAt = Date.now();
+    const second = sample('agent-probe/activation.json');
+    const {registrationMs,activationCallMs,selected,pendingAtLaunch} = second;
     assert.equal(selected, first.selected);
     assert.deepEqual(pendingAtLaunch, [], 'second launch must reuse every installed package');
-    assert.ok(started>=openedAt);
-    const readyMs=Object.fromEntries(Object.entries(activationMs).map(([name,ms])=>[name,started-openedAt+ms]));
-    for (const name of ['Codex','Claude Code','Copilot']) assert.ok(Number.isFinite(readyMs[name]),name);
+    const measurements = agentEvidence.launchMeasurements(openedAt,second,observedAt,observation);
     const timing={
       platform:process.platform,
       revision:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),
       installedAndActivated:result, reopened:repeated,
       selected, firstRegistrationMs:first.registrationMs, firstActivationMs:first.activationMs, firstActivationCallMs:first.activationCallMs,
       background:first.pendingAtLaunch, activeBeforeRequest:first.activeBeforeRequest, secondBackground:pendingAtLaunch,
-      secondLaunchToProbeMs:started-openedAt, secondLaunchToActivationMs:readyMs,
+      ...measurements,
       secondRegistrationMs:registrationMs, secondActivationCallMs:activationCallMs
     };
+    assert.equal(agentEvidence.readTimings(timing).codexControl, observation.kind);
     console.log('Native provider timings',JSON.stringify(timing));
     writeFileSync(path.join(process.env.EDITORLM_TEST_REPORT,'native-agents.json'),JSON.stringify(timing));
   } else {
