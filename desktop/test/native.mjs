@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import testReport from '../../scripts/test-report.cjs';
 import assertUpdateWindow from './assert-update-window.cjs';
+import nativeUpdateProbe from './native-update-probe.cjs';
 import agentEvidence from './native-agent-evidence.cjs';
 testReport.superviseEntry('native');
 
@@ -121,6 +122,10 @@ async function verifyUpdateWindow() {
   const proof=await wait(()=>sample('editorlm-native-update-window.json'),'update window receipt',40);
   writeFileSync(path.join(process.env.EDITORLM_TEST_REPORT,'native-update-window.json'),JSON.stringify(proof));
   assertUpdateWindow(proof);
+  if (mac && !agentMode) {
+    nativeUpdateProbe.assertHiddenAssistant(proof.hiddenAssistant);
+    console.log('Hidden Mac window with synthetic sign-in controls',JSON.stringify(proof.hiddenAssistant));
+  }
 }
 const pages = async () => (await (await fetch('http://127.0.0.1:19243/json/list', {signal:AbortSignal.timeout(3000)})).json()).filter(page => page.type === 'page');
 async function wait(fn, label, attempts = 160) {
@@ -207,6 +212,11 @@ try {
   if (mac) {
     mkdirSync(path.dirname(bundle), { recursive: true });
     renameSync(path.join(appDir, 'EditorLM.app'), bundle);
+    if (!agentMode) {
+      const installed=path.join(bundle,'Contents/Resources/app/out/editorlm-access/native-update-probe.cjs');
+      assert.ok(readFileSync(installed).equals(readFileSync('desktop/test/native-update-probe.cjs')));
+      writeFileSync(path.join(temp,'mac-hidden-test.request'),'',{flag:'wx'});
+    }
     const executable = execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Print CFBundleExecutable', path.join(bundle, 'Contents/Info.plist')], { encoding: 'utf8' }).trim();
     exe = path.join(bundle, 'Contents/MacOS', executable);
     execFileSync('/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister', ['-f', bundle]);
