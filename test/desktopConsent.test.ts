@@ -19,6 +19,7 @@ async function launch(options: {
   route?: "explicit" | "installer";
   locale?: string;
   installed?: boolean;
+  secondaryInstalling?: boolean;
   local?: boolean;
   account?: string;
   stage?: string;
@@ -123,7 +124,8 @@ async function launch(options: {
     accountService, renderRevision: 0, panelDocument: 0, signInForm: {state: {}, renderRevision: 0},
     hasSavedSetup: async () => false, locale: options.locale ?? "en", interfaceLocale: () => options.locale ?? "en",
     desktopStartup: {stage: options.stage ?? "ready", ownsCurrent: async () => false},
-    desktopInstallation: [{name: "Codex", phase: options.installed === false ? "failed" : "ready"}],
+    desktopInstallation: [{name: "Codex", primary:true, phase: options.installed === false ? "failed" : "ready"},
+      ...(options.secondaryInstalling ? [{name:"Claude Code", phase:"queued"}] : [])],
     onStateChanged: () => void refresh(),
   });
   if (options.sharedBar) {
@@ -309,6 +311,7 @@ test("mandatory usage review keeps the restored source and preview selected", as
     assert.match(html, /data-command="account-menu"/);
     assert.match(html, /data-command="show-desktop-update"/);
     assert.doesNotMatch(html, /data-command="open-welcome"|type="checkbox" checked/);
+    assert.match(html, /<button data-review-installation hidden disabled>/);
     assert.ok(html.includes(locale === "he" ? 'dir="rtl"' : 'dir="ltr"'));
     assert.ok(welcome.getWelcomeHtml({workspaceOpen: false, initialized: false, accountState: "active",
       usageConsentAccepted: false, interfaceLocale: locale}).includes(usageReviewHtml(locale === "he")));
@@ -376,6 +379,86 @@ test("checking, an offer, progress and completion update only the updater while 
   assert.equal(fields[3].textContent, "");
   update({data: {...f.posted.at(-1), reviewUpdate:{command:"accept-usage-consent"}}});
   assert.equal(button.dataset.command, "check-desktop-update");
+});
+
+test("registering a secondary assistant leaves a partially checked review in the same document", async () => {
+  for (const locale of ["he", "en"]) {
+    const f = await launch({locale, secondaryInstalling:true});
+    await f.ready(); await f.done;
+    const id = f.id(), html = f.home[0];
+    assert.match(html, /<button data-review-installation data-command="open-welcome">/);
+    assert.ok(html.includes(locale === "he" ? "התקנת הסוכנים" : "Assistant installation"));
+    // A full webview HTML assignment creates fresh inputs, even for identical
+    // markup. Live updates run only the document's own panel-data listener.
+    let generation = 0, update!: (event:any)=>void;
+    const inputs = new Map<string, {checked:boolean; addEventListener():void}>();
+    const getElementById = (key:string) => {
+      if (generation !== f.home.length) {
+        inputs.clear();
+        generation = f.home.length;
+        for (const match of f.home.at(-1)!.matchAll(/<input id="([^"]+)" type="checkbox"[^>]*>/g))
+          inputs.set(match[1], {checked:/\bchecked\b/.test(match[0]), addEventListener() {}});
+      }
+      return inputs.get(key);
+    };
+    const local = getElementById("local-tools-consent")!, costs = getElementById("editorlm-token-consent")!;
+    assert.equal(inputs.size, 2);
+    const accept = {disabled:/data-command="accept-usage-consent" disabled/.test(html), addEventListener() {}};
+    const install = {hidden:false, disabled:false, dataset:{command:"open-welcome"}, addEventListener() {}};
+    const box = {hidden:false, classList:{toggle(){}}, querySelector:()=>({dataset:{}, setAttribute(){}}), querySelectorAll:()=>[]};
+    const messages: unknown[] = [];
+    const scripts = [...html.matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)].map(match => match[1]);
+    runInNewContext(scripts.join("\n"), {
+      document:{
+        getElementById,
+        querySelector:(selector:string)=>selector === ".desktop-update" ? box : accept,
+        querySelectorAll:(selector:string)=>selector.includes("[data-review-installation]") ? [install] : [],
+        addEventListener() {},
+      },
+      window:{addEventListener:(name:string, fn:typeof update)=>{if (name === "message") update=fn;}},
+      requestAnimationFrame() {},
+      acquireVsCodeApi:()=>({getState:()=>undefined, postMessage:(message:unknown)=>messages.push(message)}),
+    });
+    assert.deepEqual([local.checked, costs.checked, accept.disabled], [false, false, true]);
+    local.checked = true;
+    for (const phase of ["extracting", "ready", "queued", "ready"]) {
+      f.provider.desktopInstallation[1].phase = phase;
+      f.provider.refresh(); await tick();
+      assert.equal(f.home.length, 1, phase + " replaced the form");
+      assert.equal(f.id(), id);
+      const data = f.posted.at(-1);
+      assert.equal(data.documentId, id);
+      assert.doesNotMatch(JSON.stringify(data), /[Cc]onsent|[Aa]ccepted|checked/);
+      update({data});
+      assert.equal(getElementById("local-tools-consent"), local);
+      assert.equal(getElementById("editorlm-token-consent"), costs);
+      assert.equal(install.hidden, phase === "ready");
+      assert.equal(install.disabled, phase === "ready");
+      assert.equal(install.dataset.command, phase === "ready" ? undefined : "open-welcome");
+      assert.deepEqual([local.checked, costs.checked, accept.disabled], [true, false, true]);
+      assert.equal(f.data.saves + f.setup.length, 0);
+      assert.equal(JSON.stringify(messages), JSON.stringify([{command:"panel-ready", documentId:id}]));
+    }
+    update({data:{type:"panel-data", documentId:id-1, reviewInstalling:true}});
+    update({data:{type:"panel-data", documentId:id, reviewInstalling:"true"}});
+    assert.equal(install.hidden, true);
+    assert.equal(install.disabled, true);
+    assert.deepEqual(f.actions, ["editorlm.home.focus"]);
+    assert.equal(f.data.saves, 0);
+  }
+});
+
+test("a session change while the secondary assistant finishes retires the old form", async () => {
+  const f = await launch({secondaryInstalling:true});
+  await f.ready(); await f.done;
+  const id = f.id();
+  f.provider.desktopInstallation[1].phase = "ready";
+  f.data.epoch++;
+  f.provider.refresh(); await tick();
+  assert.notEqual(f.id(), id);
+  assert.doesNotMatch(f.home.at(-1)!, /id="usage-review"/);
+  await f.ready(id); await f.receive(submit(id));
+  assert.equal(f.data.saves + f.setup.length, 0);
 });
 
 test("an identity change or hidden view during update checking retires the review without opening another tab", async () => {

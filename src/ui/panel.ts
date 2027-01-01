@@ -55,11 +55,10 @@ export function getPanelLoadErrorHtml(locale: string): string {
 /** Only layout/account transitions replace the document; live counters do not. */
 export function getPanelLayoutKey(state: EditorLmPanelState, signInFormRevision: number): string {
   const display = state.accountDisplay, snapshot = display?.snapshot;
-  // An uninitialized Desktop window has no balance card, source list or
-  // agent rows. Their background updates must not recreate the checkboxes.
+  // Background installation and update checks only change existing controls.
+  // Replacing this document would discard the user's unfinished selection.
   if (state.reviewUsageInPlace) return JSON.stringify({
     review: true, locale: state.interfaceLocale, pendingTransfers: state.pendingTransfers,
-    installing: state.desktopInstallation?.some(row => row.phase !== "ready"),
   });
   return JSON.stringify({ ...state, signInForm: undefined, signInFormRevision,
     desktopUpdate: state.desktopUpdate && {...state.desktopUpdate, percent:undefined},
@@ -153,7 +152,8 @@ export function getPanelData(state: EditorLmPanelState) {
     inventory.unsupported.length, inventory.pathCollisions.length, inventory.needsPlacementReview.length, inventory.excludedCount].map(String) : [];
   const expiry = snapshot && !display?.stale ? Date.parse(snapshot.expiresAt) : NaN;
   return { texts, metrics, expiresAt: Number.isFinite(expiry) ? expiry : null,
-    ...(state.reviewUsageInPlace ? { reviewUpdate: desktopUpdatePresentation(state, he) ?? null } : {}) };
+    ...(state.reviewUsageInPlace ? { reviewUpdate: desktopUpdatePresentation(state, he) ?? null,
+      reviewInstalling: Boolean(state.desktopInstallation?.some(row => row.phase !== "ready")) } : {}) };
 }
 
 export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0): string {
@@ -168,6 +168,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
   const refreshDelay = Number.isFinite(snapshotExpiry) ? Math.max(1, Math.min(300_001, snapshotExpiry - Date.now() + 1)) : undefined;
   const review = state.reviewUsageInPlace && state.usageConsentAccepted === false && state.accountState === "active"
     && !state.initialized && !state.migration;
+  const installing = state.desktopInstallation?.some(row => row.phase !== "ready");
   const action = review ? "" : !usageConsentAccepted
     ? `<button class="primary" data-command="open-welcome">${t("Review Usage Terms", "עיון בתנאי השימוש")}</button>`
     : state.primaryAction && setupAllowed
@@ -264,7 +265,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     ${state.initialized && usageConsentAccepted && !state.migration ? `<div class="agent-direction">${t("Ask the agent how to continue", "שאל את הסוכן כיצד להמשיך")}<small>${t("The agent knows your sources and suggests the next step.", "הסוכן מכיר את המקורות ומציע את הצעד הבא.")}</small></div>` : ""}
     ${state.pendingTransfers && !["signed-out", "unconfigured"].includes(accountState) ? `<div class="notice"><strong>${state.pendingTransfers === 1 ? t("A project transfer is waiting for you", "משלוח פרויקט ממתין לקבלה") : t(`${state.pendingTransfers} project transfers are waiting for you`, `${state.pendingTransfers} משלוחי פרויקט ממתינים לקבלה`)}</strong><button data-command="receive-transfers">${t("Receive project", "קבלת הפרויקט")}</button></div>` : ""}
     ${state.desktopInstallation ? (state.initialized ? `<div class="agent-buttons">${state.desktopInstallation.filter(agent => agent.phase === "ready" && agent.name !== "Codex Audio").map(agent => `<button type="button" data-command="${agent.name === "Copilot" ? "guide-copilot" : agent.name === "Codex" ? "guide-codex" : "guide-claude"}" dir="ltr">${escapeHtml(agent.name)}</button>`).join("")}</div>` : "") : `<div class="agent-buttons"><button type="button" data-command="guide-codex" dir="ltr">Codex</button><button type="button" data-command="guide-claude" dir="ltr">Claude Code</button><button type="button" data-command="guide-copilot" dir="ltr">GitHub Copilot</button></div>`}
-    ${state.desktopInstallation?.some(agent => agent.phase !== "ready") ? `<button data-command="open-welcome">${t("Assistant installation", "התקנת הסוכנים")}</button>` : ""}
+    ${review || installing ? `<button${review ? " data-review-installation" : ""}${installing ? ' data-command="open-welcome"' : " hidden disabled"}>${t("Assistant installation", "התקנת הסוכנים")}</button>` : ""}
     ${state.sourceRegistrationUnavailable ? `<div class="warning" role="alert">${t("Source registration status could not be read. Ask the agent to check this project's registry; do not delete or reset it.", "לא ניתן לקרוא את מצב רישום המקורות. בקש מהסוכן לבדוק את מאגר הרישום של הפרויקט; אין למחוק או לאפס אותו.")}</div>` : ""}
     ${state.initialized && (state.sourceInventory || state.sourceFeedback) ? getSourcesCardHtml(state, he) : ""}
     ${!state.desktopInstallation || state.initialized ? getAccountBalanceHtml(state.accountDisplay, he) : ""}
@@ -290,9 +291,10 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     });
     ${getSignInFormScript(state.interfaceLocale)}
     ${review ? usageReviewScript(documentId, true) : ""}
-    document.querySelectorAll('button[data-command]').forEach((button) => {
+    document.querySelectorAll('button[data-command]${review ? ", button[data-review-installation]" : ""}').forEach((button) => {
       if (button.dataset.command === 'accept-usage-consent') return;
       button.addEventListener('click', () => {
+        ${review ? "if (!button.dataset.command) return;" : ""}
         if (button.dataset.command === 'download-desktop-update' && button.dataset.reveal !== 'true') {
           button.disabled = true;
           button.textContent = button.dataset.installerReady === 'true' ? ${JSON.stringify(t("Checking saved installer…", "בודקים את המתקין השמור…"))} : ${JSON.stringify(t("Opening download…", "פותחים הורדה…"))};
@@ -307,6 +309,13 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     window.addEventListener('message', event => {
       const data=event.data;if(data?.type!=='panel-data'||data.documentId!==${documentId})return;
       ${review ? `
+      if (typeof data.reviewInstalling === 'boolean') {
+        document.querySelectorAll('[data-review-installation]').forEach(button => {
+          button.hidden = button.disabled = !data.reviewInstalling;
+          if (data.reviewInstalling) button.dataset.command = 'open-welcome';
+          else delete button.dataset.command;
+        });
+      }
       if (data.reviewUpdate !== undefined) {
         const box = document.querySelector('.desktop-update');
         const update = data.reviewUpdate;
