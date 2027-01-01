@@ -187,11 +187,13 @@ async function stageWithLoader(tools,installedKeys,bytes,root,builtin) {
 // This function runs only inside the EditorLM webview of the dedicated QA
 // copy. The outer page also has to verify BOTH hits inside the sidebar.
 function retryControl(doc,href,press) {
+  const measuring=press==null;
+  const reject=reason=>measuring ? null : {rejected:reason};
   const visible=e=>e?.isConnected && e.checkVisibility({opacityProperty:true,visibilityProperty:true}) &&
     !e.closest('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"]');
   const host=doc.getElementById('active-frame'),body=host?.contentDocument;
   if (doc.location.href!==href || doc.visibilityState!=='visible' ||
-      body?.visibilityState!=='visible' || !visible(host)) return null;
+      body?.visibilityState!=='visible' || !visible(host)) return reject('frame');
   const one=selector=>{
     const all=body.querySelectorAll(selector);
     return all.length===1?all[0]:null;
@@ -205,7 +207,7 @@ function retryControl(doc,href,press) {
      warning.lastChild?.nodeType!==3 || !warning.lastChild.nodeValue.startsWith('EditorLM could not verify your account status.') ||
      button.textContent.trim()!=='Retry connection' ||
      body.querySelector('#usage-review,button[data-command="accept-usage-consent"],#local-tools-consent,#editorlm-token-consent') ||
-     box.querySelectorAll('button').length!==1) return null;
+     box.querySelectorAll('button').length!==1) return reject('control');
   const locate=node=>{
     const r=node.getBoundingClientRect(), frame=host.getBoundingClientRect();
     const x=r.left+r.width/2,y=r.top+r.height/2;
@@ -217,13 +219,26 @@ function retryControl(doc,href,press) {
       doc.elementFromPoint(point.x,point.y)===host?point:null;
   };
   const hit={warning:locate(warning),button:locate(button)};
-  if (!hit.warning || !hit.button) return null;
-  if (!press) return hit;
-  // Compare against the exact points just checked in the parent. Do not
-  // queue a stale click or attempt a fallback action on another surface.
+  if (!hit.warning || !hit.button) return reject('coverage');
+  if (measuring) return hit;
+  // Electron can reorder object keys on the way back to main. Require the
+  // exact field set and exact numeric points on this final frame inspection.
+  const exact=(value,keys)=>value!==null && typeof value==='object' && !Array.isArray(value) &&
+    Reflect.ownKeys(value).length===keys.length && keys.every(k=>{
+      const field=Object.getOwnPropertyDescriptor(value,k);
+      return field?.enumerable && Object.hasOwn(field,'value');
+    });
+  if (!exact(press,['allow','checkedAt','hit']) || press.allow!=='retry-once' ||
+      !Number.isSafeInteger(press.checkedAt)) return reject('request');
+  if (!exact(press.hit,['warning','button'])) return reject('schema');
+  for (const name of ['warning','button']) {
+    const point=press.hit[name];
+    if (!exact(point,['x','y']) || !Number.isFinite(point.x) || !Number.isFinite(point.y))
+      return reject('schema');
+    if (!Object.is(point.x,hit[name].x) || !Object.is(point.y,hit[name].y)) return reject('moved');
+  }
   const at=Date.now();
-  if (!(press.allow==='retry-once' && Number.isSafeInteger(press.checkedAt) &&
-    at>=press.checkedAt && at-press.checkedAt<350 && JSON.stringify(press.hit)===JSON.stringify(hit))) return null;
+  if (at<press.checkedAt || at-press.checkedAt>=350) return reject('stale');
   button.click();
   return {at};
 }
@@ -294,8 +309,11 @@ async function retryExperiment(win,readiness,note,readRows,has,marker,closing) {
     return {...targets[0],panes};
   };
   await until('retry-requested',85000);
+  const reordered=hit=>Object.keys(hit).join(',')!=='warning,button' ||
+    [hit.warning,hit.button].some(point=>Object.keys(point).join(',')!=='x,y');
   const first=await measure();
-  note('retry-geometry',{panes:first.panes,warningVisible:true,uncoveredButton:true});
+  note('retry-geometry',{panes:first.panes,warningVisible:true,uncoveredButton:true,
+    hitKeysReordered:reordered(first.hit)});
   check(initialPair(readRows(),readiness),'unverified-retry-pane');
   marker('retry-observed');
   await until('retry-allowed',20000);
@@ -309,8 +327,12 @@ async function retryExperiment(win,readiness,note,readRows,has,marker,closing) {
     'retry-control-changed');
   const pressed=await evaluate(second.frame,retryControl,second.href,
     {allow:'retry-once',checkedAt:second.checkedAt,hit:second.hit});
-  check(Number.isSafeInteger(pressed?.at) && pressed.at>auth[0].at,'unproven-retry-press');
-  note('retry-pressed',{at:pressed.at});
+  // Do not include renderer strings, URLs, coordinates or DOM content in errors.
+  if (['frame','control','coverage','request','schema','moved','stale'].includes(pressed?.rejected))
+    check(false,'retry-rejected-'+pressed.rejected);
+  check(Number.isSafeInteger(pressed?.at) && Object.keys(pressed).length===1,'unproven-retry-press');
+  check(pressed.at>auth[0].at,'retry-clock-order');
+  note('retry-pressed',{at:pressed.at,hitKeysReordered:reordered(second.hit)});
   marker('retry-finished');
   const end=Date.now()+20000;
   while(Date.now()<end && exposed()){

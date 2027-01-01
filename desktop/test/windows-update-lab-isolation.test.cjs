@@ -505,15 +505,73 @@ test('the isolated retry requires a single enabled unobscured retry control and 
   ]){
     const isolated=retryPage();
     mutate(isolated);
-    assert.equal(run(isolated.doc,{allow:'retry-once',hit,checkedAt:Date.now()}),null);
+    assert.equal(run(isolated.doc,null),null);
+    assert.ok(['frame','control','coverage'].includes(run(isolated.doc,{allow:'retry-once',hit,checkedAt:Date.now()})?.rejected));
     assert.equal(isolated.read(),0);
   }
   const cold=retryPage();
   for (const opts of [{allow:'other',hit},{allow:'retry-once',hit:{...hit,button:null}},
         {allow:'retry-once',hit,checkedAt:Date.now()-1000}]){
-    assert.equal(run(cold.doc,{checkedAt:Date.now(),...opts}),null);
+    assert.ok(['request','schema','stale'].includes(run(cold.doc,{checkedAt:Date.now(),...opts})?.rejected));
   }
   assert.equal(cold.read(),0);
+});
+test('retry compares identical points across the alphabetized renderer round trip',()=>{
+  const page=retryPage();
+  const run=press=>require('node:vm').runInNewContext('('+isolatedCore.retryControl.toString()+')(doc,"test",'+
+    JSON.stringify(press)+')',{doc:page.doc});
+  const hit=run(null);
+  // The actual executeJavaScript round trip sorted the keys of paneGeometry.
+  // Recreate that order with no coordinate changes in either target.
+  assert.deepEqual(Object.keys(hit),['warning','button']);
+  const sorted={button:hit.button,warning:hit.warning};
+  assert.notEqual(JSON.stringify(sorted),JSON.stringify(hit));
+  assert.deepEqual(sorted.button,hit.button);
+  assert.deepEqual(sorted.warning,hit.warning);
+  assert.equal(page.read(),0);
+  const result=run({allow:'retry-once',checkedAt:Date.now(),hit:sorted});
+  assert.ok(result?.at>0,'identical points were rejected after transport');
+  assert.equal(page.read(),1);
+});
+test('retry requires exactly two finite x/y pairs and a current request, with no tolerance',()=>{
+  const page=retryPage(),control=isolatedCore.retryControl;
+  const measured=control(page.doc,'test',null);
+  const request=()=>({allow:'retry-once',checkedAt:1000,hit:structuredClone(measured)});
+  const run=(press,now=1010)=>require('node:vm').runInNewContext('('+control.toString()+')(doc,"test",press)',
+      {doc:page.doc,press,Date:{now:()=>now}});
+  const reject=(press,reason,now)=>{
+    const proof=run(press,now);
+    assert.deepEqual({...proof},{rejected:reason});
+    assert.equal(page.read(),0);
+  };
+  for(const mutate of [a=>delete a.hit.warning,a=>delete a.hit.button,a=>a.hit.other={},
+    a=>a.hit.warning=null,a=>a.hit.button=[],a=>a.hit={...a.hit,[Symbol('extra')]:1},
+    a=>Object.defineProperty(a.hit.button,'other',{value:1}),
+    a=>Object.defineProperty(a.hit.warning,'x',{get(){throw Error('must not read an accessor');}})]){
+    const sample=request();mutate(sample);reject(sample,'schema');
+  }
+  for(const name of ['button','warning']){
+    for(const key of ['x','y']){
+      for(const invalid of [null,undefined,NaN,Infinity,-Infinity,true,{},[1],String(measured[name][key])]){
+        const sample=request();sample.hit[name][key]=invalid;reject(sample,'schema');
+      }
+      const missing=request();delete missing.hit[name][key];reject(missing,'schema');
+      const extra=request();extra.hit[name].z=0;reject(extra,'schema');
+      for(const factor of [1-Number.EPSILON,1+Number.EPSILON]){
+        const moved=request();moved.hit[name][key]*=factor;reject(moved,'moved');
+      }
+    }
+  }
+  reject({...request(),extra:1},'request');
+  reject({...request(),checkedAt:1.5},'request');
+  reject({...request(),allow:'different'},'request');
+  reject(request(),'stale',999);reject(request(),'stale',1350);
+  const reordered=request();
+  for(const name of ['button','warning']){
+    const {x,y}=reordered.hit[name];reordered.hit[name]={y,x};
+  }
+  assert.equal(run(reordered,1349).at,1349);
+  assert.equal(page.read(),1);
 });
 function isolatedPair(){
   const tabs={source:1,preview:1,displayed:1,custom:0,
@@ -549,7 +607,15 @@ test('a supervised retry uses both iframe hit tests, confirms recovery and never
   async function attempt(mode){
     const page=retryPage(),draft=isolatedPair(),rows=draft.slice(0,-1),panes=draft.at(-1).panes;
     const flags=new Set(['retry-requested']);
-    const evaluate=doc=>async code=>require('node:vm').runInNewContext(code,{document:doc});
+    const evaluate=doc=>async code=>{
+      if(mode==='last-cover' && code.includes('"allow":"retry-once"'))page.body.elementFromPoint=()=>null;
+      if(mode==='invalid-reply' && code.includes('"allow":"retry-once"'))
+        return {rejected:'untrusted response'};
+      const result=require('node:vm').runInNewContext(code,{document:doc});
+      if(mode==='sorted' && result?.button && result?.warning)
+        return {button:result.button,warning:result.warning};
+      return result;
+    };
     const workbench={panes,covered:0};
     const frame={url:'test',executeJavaScript:evaluate(page.doc)};
     const md={url:'md',executeJavaScript:evaluate({})};
@@ -575,18 +641,24 @@ test('a supervised retry uses both iframe hit tests, confirms recovery and never
     if(mode==='covered')workbench.covered=1;
     if(mode==='early')note('retry-authorized');
     const action=isolatedCore.retryExperiment(win,readiness,note,()=>rows, id=>flags.has(id),marker,()=>false);
-    if(mode==='ok'){
+    if(mode==='ok' || mode==='sorted'){
       await action;
       assert.ok(flags.has('retry-finished') && flags.has('retry-reviewed'));
       assert.equal(page.read(),1);
       assert.deepEqual(rows.slice(-4).map(e=>e.event),['retry-geometry','retry-authorized','retry-pressed','retry-review-ready']);
+      for(const event of [rows.at(-4),rows.at(-2)]){
+        assert.equal(event.hitKeysReordered,mode==='sorted');
+        assert.ok(!('hit' in event));
+      }
     } else {
-      await assert.rejects(action);
+      const reason={'last-cover':'retry-rejected-coverage','invalid-reply':'unproven-retry-press'}[mode];
+      await assert.rejects(action,error=>!reason || error.labError===reason);
       assert.equal(page.read(),0);
       assert.ok(!flags.has('retry-finished') && !flags.has('retry-reviewed'));
     }
   }
-  for(const mode of ['ok','early','late-cover','covered','late-form','lost-tab','duplicate']) await attempt(mode);
+  for(const mode of ['ok','sorted','early','late-cover','last-cover','covered','late-form','lost-tab','duplicate','invalid-reply'])
+    await attempt(mode);
 });
 test('a retry outside the top-level workbench or behind another layer is never visible',()=>{
   const page=retryPage(),href='test';
