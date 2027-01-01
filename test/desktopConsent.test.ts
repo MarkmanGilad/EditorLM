@@ -22,6 +22,10 @@ async function launch(options: {
   account?: string;
   stage?: string;
   accepted?: boolean;
+  sharedBar?: "waiting" | "presenting";
+  lateActivation?: boolean;
+  deliveryFailed?: boolean;
+  preparationFailed?: "throw" | "recovery";
 } = {}) {
   const source = await readFile("out/src/extension.js", "utf8");
   const section = (from: string, to: string) => {
@@ -45,7 +49,11 @@ async function launch(options: {
   };
   const data = {local: options.local !== false, accepted: Boolean(options.accepted), saves: 0, used: 1, percent: 2,
     account: options.account ?? "active", epoch: 1, read: async () => {}, failWrite: false,
+    tab: {}, session: "session", project: false, chatVisible: false, presented: false,
     busy: true, available: "", check: async () => {}};
+  let answer!: (ready: boolean) => void, present!: () => void, activate!: () => void, failPreparation!: () => void;
+  const chat = new Promise<boolean>(resolve => {answer = resolve;});
+  const presentation = new Promise<void>(resolve => {present = resolve;});
   const accountService = {
     get displaySessionRevision() { return data.epoch; },
     state: async () => { await data.read(); return data.account; },
@@ -58,20 +66,20 @@ async function launch(options: {
   const scope = {
     accountService, pendingInitializationPanel: undefined, activeWelcomePanel: undefined,
     welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
-    desktopStartup_js_1: {hasVisibleDesktopDocument: () => data.local},
+    desktopStartup_js_1: {hasVisibleDesktopDocument: () => data.local && !data.project},
     panel_js_1: panel, welcome_js_1: welcome,
     setTimeout(run: () => void, delay: number) {
       const timer = {unref() {}}; timers.set(timer, {run, delay}); return timer;
     },
     clearTimeout: (id: object) => timers.delete(id), setInterval: () => ({}), clearInterval() {},
-    desktopSession_js_1: {desktopSessionFile: () => "session", desktopUpdateStatus: async () => ({
+    desktopSession_js_1: {desktopSessionFile: () => data.session, desktopUpdateStatus: async () => ({
       currentVersion: "2.7.70", availableVersion: data.available || undefined,
       busy: data.busy, phase: data.busy ? "downloading" : undefined, percent: data.percent,
     })},
     checkForDesktopUpdates: async () => {await data.check(); return {state:"current", currentVersion:"2.7.70"};},
     schoolMcp_js_1: {schoolStatus: async () => undefined},
     projectWorkflow_js_1: {getPrimaryInitializationAction: () => undefined},
-    getWorkspaceRoot: () => undefined, getInitializationSnapshot: async () => ({initialized: false}),
+    getWorkspaceRoot: () => data.project ? {} : undefined, getInitializationSnapshot: async () => ({initialized: false}),
     usageConsent_js_1: {hasUsageConsent: async () => data.accepted, acceptUsageConsent: async () => {
       if (data.failWrite) throw Error("unavailable");
       data.saves++; data.accepted = true;
@@ -81,11 +89,15 @@ async function launch(options: {
     capabilityIntegration_js_1: {revealCapabilitySetup: () => false},
     vscode: {workspace: {isTrusted: true}, ViewColumn: {Active: -1}, commands: {executeCommand: async (cmd: string) => {
       actions.push(cmd);
+      if (cmd === "chatgpt.openSidebar") data.chatVisible = true;
+      if (cmd === "_editorlm.waitForAssistantView") return chat;
       if (cmd !== "editorlm.home.focus") return;
+      data.chatVisible = false;
       if (options.focus === "reject") throw Error("no view");
       if (options.focus === "hang") return new Promise(() => {});
       if (options.focus !== "no-view" && !receive) provider.resolveWebviewView(view);
     }}, window: {
+      tabGroups: {activeTabGroup: {get activeTab() {return data.tab;}}},
       showErrorMessage: () => actions.push("error"),
       createWebviewPanel: (id: string) => {
         actions.push(id);
@@ -111,14 +123,158 @@ async function launch(options: {
     desktopInstallation: [{name: "Codex", phase: options.installed === false ? "failed" : "ready"}],
     onStateChanged: () => void refresh(),
   });
+  if (options.sharedBar) {
+    if (options.lateActivation) provider.desktopActivation = new Promise<void>(resolve => {activate = resolve;});
+    const api = {} as typeof import("../src/integrations/desktopStartup.js");
+    const modules: Record<string, unknown> = {
+      vscode: scope.vscode,
+      "../core/agentHosts.js": {desktopStarterHosts: () => ["codex"], agentHosts: {
+        codex: {extensionId:"openai.chatgpt", panelCommand:"chatgpt.openSidebar"}}},
+      "../gateway/desktopSession.js": {desktopSession: async (action: string) => {
+        actions.push(action);
+        if (action === "workspace-ready") {
+          await presentation;
+          if (options.deliveryFailed) throw Error("unavailable");
+          data.presented = true;
+        }
+      }},
+    };
+    const process = {platform: "darwin", env: {EDITORLM_DESKTOP_WAIT_CHAT:"1",
+      EDITORLM_DESKTOP_FIRST_AGENT:"openai.chatgpt", EDITORLM_DESKTOP_SESSION_FILE:"session"}};
+    Object.assign(scope.process, process);
+    runInNewContext(await readFile("out/src/integrations/desktopStartup.js", "utf8"),
+      {exports: api, process, require: (id:string) => modules[id] ?? {}, console: {error() {}}});
+    provider.desktopStartup = new api.DesktopStartup({} as never, {} as never, "test", async () => "", () => {});
+    if (options.preparationFailed) {
+      const prepared = new Promise<void>(resolve => {failPreparation = resolve;});
+      const prepare = runInNewContext(
+        "new (class { " + section("async prepareAgents(options)", "constructor(accountService,") + " })()", {
+          ...scope, process: {env: {EDITORLM_DESKTOP_AGENT_RECOVERY:"1"}},
+          desktopAgents_js_1: {prepareDesktopAgents: async () => {
+            await prepared;
+            if (options.preparationFailed === "throw") throw Error("provider failed");
+            provider.desktopInstallation[0].phase = "failed";
+          }, desktopAgentExtension: () => undefined},
+          agentInstallation_js_1: {requiredDesktopAgentsReady: () => false},
+          desktopSession_js_1: modules["../gateway/desktopSession.js"],
+        });
+      const initialAgents = prepare.prepareAgents.call(provider);
+      runInNewContext(section("void initialAgents?.catch(", "const welcomeTimer = setTimeout("),
+        {provider, initialAgents, desktopSession_js_1: modules["../gateway/desktopSession.js"]});
+    } else void provider.desktopStartup.finish().then(() => actions.push("finished"));
+    await tick();
+    if (options.sharedBar === "presenting") {answer(data.chatVisible); await tick();}
+  }
   const done = options.route === "explicit" ? explicit() : options.route === "installer" ? installer() : automatic();
   await tick();
   const id = () => provider.panelDocument;
   const ready = (documentId = id()) => receive({command: "usage-review-visible", documentId});
   const deadline = () => [...timers.values()].find(timer => timer.delay === 4_000);
-  return {actions, home, setup, posted, data, done, provider, id, ready, deadline, explicit, refresh, receive, center: (m: unknown) => center(m),
+  return {actions, home, setup, posted, data, done, provider, id, ready, deadline, explicit, refresh,
+    get receive() {return receive;}, center: (m: unknown) => center(m), present, activate, failPreparation,
+    answer: () => answer(data.chatVisible), unavailable: () => answer(false),
     hide() {view.visible = false; visibility();}, dispose: () => dispose()};
 }
+
+test("the shared sidebar stays with the chat until the desktop has presented the editor", async () => {
+  for (const sharedBar of ["waiting","presenting"] as const) {
+    const f = await launch({sharedBar});
+    assert.equal(f.data.chatVisible, true, "Home replaced the chat before native readiness");
+    assert.equal(f.deadline(), undefined);
+    f.answer(); await tick();
+    assert.equal(f.provider.desktopStartup.stage, "ready");
+    assert.equal(f.data.presented, false);
+    assert.deepEqual(f.actions, ["chatgpt.openSidebar","_editorlm.waitForAssistantView","workspace-ready","finished"]);
+    assert.equal(f.home.length + f.setup.length, 0);
+    f.present(); await tick();
+    assert.equal(f.data.presented, true);
+    assert.equal(f.actions.at(-1), "editorlm.home.focus");
+    assert.match(f.home.at(-1)!, /id="usage-review"/);
+    await f.ready(); await f.done;
+    await f.receive(submit(f.id())); await tick();
+    assert.equal(f.data.saves, 1);
+    assert.equal(f.setup.length, 0);
+    assert.equal(f.actions.length, 5, "no second agent action, focus or setup");
+  }
+});
+
+test("a slow extension activation cannot consume the Home visibility deadline or block workspace readiness", async () => {
+  const f = await launch({sharedBar: "presenting", lateActivation: true});
+  f.present(); await tick();
+  assert.equal(f.data.presented, true);
+  assert.equal(f.data.chatVisible, true);
+  assert.equal(f.deadline(), undefined);
+  f.activate(); await tick();
+  assert.equal(f.actions.at(-1), "editorlm.home.focus");
+  assert.ok(f.deadline());
+  f.deadline()!.run(); await f.done;
+  assert.equal(f.setup.length, 1, "a missing visibility response still requires the original tab");
+  assert.match(f.setup[0], /data-command="accept-usage-consent" disabled/);
+  assert.equal(f.data.saves, 0);
+});
+
+test("deferred review rechecks the active document, session and decision without overriding a user action", async () => {
+  for (const cause of ["folder", "tab", "no-document", "session", "explicit", "signed-out", "accepted", "late-folder", "late-tab"]) {
+    const f = await launch({sharedBar: "presenting"});
+    assert.equal(f.home.length + f.setup.length, 0);
+    if (cause === "folder") f.data.project = true;
+    if (cause === "tab") f.data.tab = {};
+    if (cause === "no-document") f.data.local = false;
+    if (cause === "session") f.data.session = "another";
+    if (cause === "signed-out") f.data.account = "signed-out";
+    if (cause === "accepted") f.data.accepted = true;
+    if (cause === "explicit") await f.explicit();
+    const count = f.actions.length;
+    let finish!: () => void;
+    if (cause.startsWith("late-")) f.data.read = () => new Promise(resolve => {finish = resolve;});
+    f.present(); await tick();
+    if (cause.startsWith("late-")) {
+      if (cause === "late-tab") f.data.tab = {};
+      else f.data.project = true;
+      finish();
+    }
+    await f.done;
+    assert.equal(f.actions.length, count, cause);
+    assert.equal(f.setup.length, cause === "explicit" ? 1 : 0, cause);
+    assert.equal(f.data.saves, 0);
+    assert.equal(f.home.some(html => html.includes('id="usage-review"')), false);
+  }
+});
+
+test("an account refresh binds only the new review, and an unavailable chat never triggers deferred Home", async () => {
+  const f = await launch({sharedBar: "waiting"});
+  f.data.epoch++;
+  f.answer(); f.present(); await tick();
+  await f.ready(); await f.done;
+  assert.equal(f.provider.homeReview.document.sessionRevision, f.data.epoch);
+  f.data.epoch++;
+  await f.receive(submit(f.id()));
+  assert.equal(f.data.saves, 0);
+  const failed = await launch({sharedBar:"waiting"});
+  failed.unavailable(); await failed.done;
+  assert.equal(failed.actions.includes("workspace-failed"), true);
+  assert.equal(failed.actions.includes("editorlm.home.focus"), false);
+  assert.equal(failed.data.saves, 0);
+});
+
+test("a rejected presentation or failed preparation releases the wait without requesting Home", async () => {
+  for (const failure of ["delivery", "throw", "recovery"] as const) {
+    const f = await launch({sharedBar: "waiting", deliveryFailed: failure === "delivery",
+      preparationFailed: failure === "delivery" ? undefined : failure});
+    const waiting = f.provider.desktopStartup.pendingPresentation;
+    if (failure === "delivery") {f.answer(); f.present();}
+    else f.failPreparation();
+    await tick();
+    assert.equal(f.data.presented, false);
+    assert.equal(f.actions.includes(failure === "delivery" ? "workspace-ready" :
+      failure === "throw" ? "workspace-failed" : "workspace-agent-recovery"), true);
+    assert.equal(f.actions.includes("editorlm.home.focus"), false);
+    assert.equal(await waiting, false);
+    await f.done;
+    assert.equal(f.home.length + f.setup.length + f.data.saves, 0);
+    assert.equal(f.deadline(), undefined);
+  }
+});
 
 test("mandatory usage review keeps the restored source and preview selected", async () => {
   for (const locale of ["en", "he"]) {

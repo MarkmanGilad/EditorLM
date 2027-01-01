@@ -1117,7 +1117,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
   context.subscriptions.push(new vscode.Disposable(() => setupResume.dispose()));
   const initialAgents = returningStart ?? (process.env.EDITORLM_DESKTOP_SESSION_FILE ? provider.prepareAgents() : undefined);
-  void initialAgents?.catch(() => { void desktopSession("workspace-failed").catch(() => {}); });
+  void initialAgents?.catch(() => {
+    provider.desktopStartup?.cancelPendingReview();
+    void desktopSession("workspace-failed").catch(() => {});
+  });
   const welcomeTimer = setTimeout(() => {
     void (async () => {
       // Installer Trust owns the foreground until native approval; startup setup must wait.
@@ -1172,7 +1175,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   if (process.env.EDITORLM_DESKTOP_SESSION_FILE) {
     context.subscriptions.push(vscode.commands.registerCommand("editorlm.desktopDiagnostics", () => desktopSession("diagnostics")));
     context.subscriptions.push(vscode.commands.registerCommand("editorlm.desktopUpdate", () => provider.checkDesktopUpdates()));
-    await desktopSession("ready");
+    provider.desktopActivation = desktopSession("ready");
+    try { await provider.desktopActivation; }
+    finally { provider.desktopActivation = undefined; }
   }
 }
 
@@ -1443,8 +1448,25 @@ async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provi
       ? () => (provider.desktopStartup?.stage === "ready" || provider.desktopStartup?.stage === "preparing")
         && hasVisibleDesktopDocument()
       : undefined;
-    await openWelcome(accountService, provider, usageConsentAccepted ? restored : undefined,
-      !usageConsentAccepted && !initialized ? restored : undefined);
+    const review = !usageConsentAccepted && !initialized ? restored : undefined;
+    const startup = provider.desktopStartup, presentation = startup?.pendingPresentation;
+    if ((presentation || provider.desktopActivation) && review?.() &&
+        !provider.desktopInstallation?.some(row => row.phase === "failed")) {
+      // Home can share the assistant's sidebar. Resolving it during activation
+      // also waits on this extension. Let both startup signals leave first.
+      const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+      const session = desktopSessionFile(), revision = welcomeRenderRevision;
+      const current = () => provider.desktopStartup === startup && startup?.stage === "ready"
+        && desktopSessionFile() === session && !activeWelcomePanel && !pendingInitializationPanel
+        && welcomeRenderRevision === revision && (!tab || vscode.window.tabGroups.activeTabGroup.activeTab === tab)
+        && review();
+      const [presented] = await Promise.all([presentation, provider.desktopActivation]);
+      if (presented === false || !current()) return;
+      // A session refresh, sign-out or another review can occur during the wait.
+      const [account, accepted] = await Promise.all([accountService.state(), hasUsageConsent()]);
+      if (!current() || account !== "active" || accepted) return;
+    }
+    await openWelcome(accountService, provider, usageConsentAccepted ? restored : undefined, review);
   } else pendingInitializationPanel?.dispose();
 }
 
@@ -1661,6 +1683,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private desktopUpdateState: Awaited<ReturnType<typeof desktopUpdateStatus>>;
   private accountPage: vscode.WebviewPanel | undefined;
   desktopStartup?: DesktopStartup;
+  desktopActivation?: Promise<unknown>;
   private trustPrompt?: Promise<unknown>;
   requestDesktopTrust(): Promise<unknown> {
     if (vscode.workspace.isTrusted) return Promise.resolve();
@@ -1717,6 +1740,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   }
   async prepareAgents(options?: {trustGranted: boolean; returningAgent?: Promise<string | undefined>}): Promise<void> {
     if (this.desktopStartup && !vscode.workspace.isTrusted) {
+      this.desktopStartup.cancelPendingReview();
       await desktopSession("workspace-trust");
       await this.requestDesktopTrust();
       return;
@@ -1731,6 +1755,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     if (requiredDesktopAgentsReady(this.desktopInstallation)) await (opening ?? this.desktopStartup?.finish());
     const failed = this.desktopInstallation?.find(row => row.phase === "failed");
     if (this.desktopStartup && failed && !["ready", "consent", "trust"].includes(this.desktopStartup.stage)) {
+      this.desktopStartup.cancelPendingReview();
       // An older desktop base has only the generic recovery screen.
       if (process.env.EDITORLM_DESKTOP_AGENT_RECOVERY === "1") {
         await desktopSession("workspace-agent-recovery");
