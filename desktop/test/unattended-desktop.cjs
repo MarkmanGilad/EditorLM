@@ -315,6 +315,12 @@ function labTimings(host, guest, lab) {
     isDeepStrictEqual(lab.baseSourceDigests,host.inputs.baseAccess || digests) &&
     isDeepStrictEqual(guest.details,lab), 'wrong-guest-probe');
   const stats = lab.provider;
+  if (host.accountScenario==='loopback-fixture') {
+    must(guest.accountScenario===host.accountScenario && lab.accountScenario===host.accountScenario &&
+      lab.supplementalStartup===undefined && requiresReview(host.inputs.after.version) &&
+      require('./windows-update-lab-provider.cjs').verifiedAccount(stats,lab.runs),'account-fixture-unverified');
+  } else must(host.accountScenario===undefined && guest.accountScenario===undefined && lab.accountScenario===undefined &&
+      stats.syntheticAccount===undefined,'unexpected-account-fixture');
   must(stats.fixtureRejectedByInstalledKey === true && stats.browserReturns === 1 && stats.redemptions === 1 &&
     stats.challenges === 1 && stats.grants === 3 && stats.downloads === 3 && stats.disconnections === 1, 'provider-mismatch');
   must(lab.runs?.length === 2 && Number.isSafeInteger(lab.installMs) && lab.installMs > 0, 'missing-guest-runs');
@@ -378,6 +384,12 @@ function summarize(host, guestStatus, record, revision, evidence = {}) {
     Object.assign(out, {productRevision:after.source, baseRevision:before.source, base:before.version, target:after.version,
       baseInstallerSha256:before.sha256, baseVsixSha256:before.vsixSha256, targetVsixSha256:after.vsixSha256, installerSha256:after.sha256});
   }
+  if (host.accountScenario!==undefined) {
+    must(offline && host.accountScenario==='loopback-fixture','invalid-account-scenario');
+    out.accountScenario='loopback-fixture';
+    out.liveBilling=false;
+    out.stages.syntheticAccount='not-run';
+  }
   if (host.reason) out.reason = host.reason;
   if (host.registration.missing) out.missing = host.registration.missing;
   out.cleanSource = host.cleanSource === true;
@@ -440,6 +452,10 @@ function summarize(host, guestStatus, record, revision, evidence = {}) {
         return out;
       }
       out.labTimingMs = labTimings(host, r, evidence.lab);
+      if (host.accountScenario) {
+        out.stages.syntheticAccount='verified-local-only';
+        out.accountStatusMarker=require('./windows-update-lab-provider.cjs').accountStatusMarker(evidence.lab.provider,evidence.lab.runs);
+      }
       out.stages.visibleEditor = 'observed';
       out.stages.codexSignInView = 'observed';
       out.stages.installedProtocol = 'verified';
@@ -585,8 +601,14 @@ if (require.main === module) {
   const report = process.env.EDITORLM_TEST_REPORT;
   if (!report || !['prepare','finish'].includes(action)) throw Error('Use scripts/Test-DesktopUnattended.ps1');
   if (action === 'prepare') {
+    const synthetic=args.at(-1)==='--synthetic-account';
+    if (synthetic) {
+      must(args[0]==='offline','unexpected-account-fixture');
+      args.pop();
+    }
     must(args.length === 3 || (args.length===4 && /^\d+\.\d+\.\d{1,4}$/.test(args[3])),'unexpected-extra-input');
     const host = prepare(report,...args);
+    if (synthetic) host.accountScenario='loopback-fixture';
     console.log('Host record SHA256: ' + save(report,'unattended-host.json',host));
     process.exitCode = hostCode(host);
   }

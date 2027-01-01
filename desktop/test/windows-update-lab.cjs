@@ -9,7 +9,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const {spawn, spawnSync} = require('node:child_process');
 const {setTimeout:wait} = require('node:timers/promises');
-const {startLab,integrityRejected} = require('./windows-update-lab-provider.cjs');
+const {startLab,integrityRejected,stageAccount,verifiedAccount} = require('./windows-update-lab-provider.cjs');
 const {windowWitness,verifiedWindow} = require('./windows-update-lab-native.cjs');
 const {visiblePair,requiresReview,stableReview,observedComponent} = require('./windows-update-lab-readiness.cjs');
 const {repeatId,repetitions,aggregate,timings}=require('./windows-update-lab-startup.cjs');
@@ -186,11 +186,13 @@ function verifyApp(version) {
     'out/editorlm-access/updates.cjs','out/vs/workbench/workbench.desktop.main.js'].map(n=>[n,sha(fs.readFileSync(join(original,n)))]));
 }
 
-function makeCopy(phase, deployment, pins) {
+function makeCopy(phase, deployment, pins, account) {
   const dir = copyPath(phase);
   check(!fs.existsSync(dir),'copy-exists');
   fs.cpSync(install,dir,{recursive:true,force:false,errorOnExist:true,filter:from => {
     const rel = path.relative(install,from).replaceAll('\\','/');
+    // The two operator descriptors are not part of the shared VSIX.
+    if (account && /^resources\/app\/extensions\/editorlm\/desktop-(service|ocr)\.json$/i.test(rel)) return false;
     if (/^resources\/app\/editorlm-runtime\/(?:office|ffmpeg|pandoc)(?:\/|$)/i.test(rel) ||
         /^(?:unins\d+.*|data)$/i.test(rel)) return false;
     const st = fs.lstatSync(from);
@@ -211,6 +213,7 @@ function makeCopy(phase, deployment, pins) {
   fs.copyFileSync(join(__dirname,'windows-update-lab-startup.cjs'),join(out,'lab-startup.cjs'),fs.constants.COPYFILE_EXCL);
   fs.writeFileSync(join(out,'lab.mjs'),"import './lab.cjs';\nimport './main.js';\n",{flag:'wx'});
   write(join(out,'editorlm-access/deployment.json'),deployment);
+  if (account) stageAccount(app,deployment.origin,account.stage(phase));
 }
 
 function registryEvidence(pin, audioVersion) {
@@ -234,12 +237,12 @@ const history = phase => {
   const file = join(root,phase+'.events');
   return !fs.existsSync(file) ? [] : text(file).trim().split(/\r?\n/).filter(Boolean).map(x=>JSON.parse(x));
 };
-async function launch(phase, version, deployment, stats, repeat=0) {
+async function launch(phase, version, deployment, stats, repeat=0, account) {
   const name=repeatId(phase,repeat?String(repeat):undefined);
   const initial=phase==='before' && !repeat;
   stage((repeat?'reuse-':'copy-')+name);
   const pins = verifyApp(version);
-  if (!repeat) makeCopy(phase,deployment,pins);
+  if (!repeat) makeCopy(phase,deployment,pins,account);
   else {
     check(cfg.measureStartup===true && cfg.nativeRelaunch!==true,'unexpected-timing-attempt');
     verifyScope();
@@ -280,6 +283,7 @@ async function launch(phase, version, deployment, stats, repeat=0) {
   try {
     while (!stopped && Date.now()-start < (repeat?145000:330000)) {
       await wait(750);
+      if (cfg.syntheticAccount) offline();
       const lines = history(name);
       if (initial && !transferred && fs.existsSync(join(root,'before-handoff-request'))) {
         // Only this test supervisor can accept the lab request. There is no
@@ -535,6 +539,10 @@ $observed.finishedAt=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 async function exercise() {
   stage('scope');
   verifyScope();windows('before-base');
+  if (cfg.syntheticAccount!==undefined) {
+    check(cfg.syntheticAccount===true && !cfg.nativeRelaunch && !cfg.measureStartup && requiresReview(target),'account-mode');
+    result.accountScenario='loopback-fixture';
+  }
   result.installerSha256 = await digest(media);
   check(result.installerSha256===cfg.sha256,'lab-media-hash');
   verifyApp(base);
@@ -568,11 +576,13 @@ async function exercise() {
     const folder=join(profile,'agent-cache',id);
     fs.mkdirSync(folder,{recursive:true});fs.copyFileSync(vsix,join(folder,id+'.vsix'),fs.constants.COPYFILE_EXCL);
   }
-  const lab=await startLab({media,offer,leaseExpiry:lease.leaseExpiry,installedKey:production.publicKey});
+  const lab=await startLab({media,offer,leaseExpiry:lease.leaseExpiry,installedKey:production.publicKey,
+    synthetic:cfg.syntheticAccount===true});
   result.provider=lab.stats;
   try {
     const measure=cfg.measureStartup===true;
-    write(join(root,'lab.json'),{base,offer,pin,runId:cfg.runId,origin:lab.deployment.origin,measureStartup:measure});
+    write(join(root,'lab.json'),{base,offer,pin,runId:cfg.runId,origin:lab.deployment.origin,measureStartup:measure,
+      ...(lab.account?{syntheticAccount:true}:{})});
     async function restarts(phase,version) {
       if (!measure) return;
       result.supplementalStartup=true;
@@ -588,7 +598,7 @@ async function exercise() {
       };
       save();
     }
-    await launch('before',base,lab.deployment,lab.stats);
+    await launch('before',base,lab.deployment,lab.stats,0,lab.account);
     result.agentBefore=registryEvidence(pin,audio.version);
     await restarts('before',base);
     stage('independent-local-install');
@@ -603,7 +613,7 @@ async function exercise() {
     verifyApp(target);
     check(json(join(access,'deployment.json')).publicKey===production.publicKey,'changed-issuer');
     passed('targetVerified');
-    await launch('after',target,lab.deployment,lab.stats);
+    await launch('after',target,lab.deployment,lab.stats,0,lab.account);
     await restarts('after',target);
     windows('after-reopen');
     result.agentAfter=registryEvidence(pin,audio.version);
@@ -618,6 +628,7 @@ async function exercise() {
       result.previewRestore==='observed' && after.some(e=>e.event==='restored-content') &&
       !after.some(e=>e.event==='sample-saved'),'automatic-restore');
     if (requiresReview(target)) check(stableReview(result.runs[1]),'sidebar-restore-unverified');
+    if (cfg.syntheticAccount) check(verifiedAccount(lab.stats,result.runs),'account-fixture-unverified');
     passed('automaticRestore');
   } finally {await lab.close();}
   result.passed=true;

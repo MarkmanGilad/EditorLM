@@ -14,7 +14,7 @@ param(
  [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$InstallerSha256,
  [Parameter(Mandatory)][string]$Agents,
  [string]$RegistrationContract, [string]$RegistrationSha256, [switch]$StageOnly,
- [object]$PreviousAccess, [switch]$NativeRelaunch, [string]$HostDigest, [switch]$MeasureStartup
+ [object]$PreviousAccess, [switch]$NativeRelaunch, [string]$HostDigest, [switch]$MeasureStartup, [switch]$SyntheticAccount
 )
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
@@ -58,6 +58,12 @@ try {
    $verified=node (Join-Path $PSScriptRoot 'offline-update-contract.cjs') $RegistrationContract $RegistrationSha256 $revision
    if($LASTEXITCODE -ne 0 -or $verified -cne 'verified-independent'){throw 'Invalid or unrelated independent evidence'}
    $summary.registrationEvidence='verified-independent'
+ }
+ if($SyntheticAccount){
+   if($MeasureStartup -or $NativeRelaunch -or $StageOnly -or $summary.registrationEvidence -cne 'verified-independent'){
+     throw 'Synthetic billing status requires a separate full offline run and independent registration'
+   }
+   $summary['accountScenario']='loopback-fixture'
  }
  if($MeasureStartup -and ($NativeRelaunch -or $StageOnly -or $summary.registrationEvidence -cne 'verified-independent')){
    throw 'Startup diagnostics require independent registration and a new full offline run'
@@ -171,6 +177,7 @@ try {
  $config=[ordered]@{runId=$runId;vmId=$VMId.Guid;diskId=$record.diskId;base=$Base;target=$Target;sha256=$InstallerSha256.ToLowerInvariant();source=$pins;revision=$revision}
  if($NativeRelaunch){$config.nativeRelaunch=$true}
  if($MeasureStartup){$config.measureStartup=$true}
+ if($SyntheticAccount){$config.syntheticAccount=$true}
  if($PreviousAccess){
   foreach($prop in $PreviousAccess.PSObject.Properties) {
    if($prop.Name -cnotmatch '^[a-z0-9.-]+[.](js|cjs|html|json|css)$' -or $prop.Value -cnotmatch '^[a-f0-9]{64}$'){throw 'Invalid previous source pin'}
@@ -221,6 +228,13 @@ try {
  Copy-Item -FromSession $labSession -LiteralPath $result.path -Destination $evidence
  if((Get-LabSha $evidence) -ne $result.digest){throw 'Evidence copy mismatch'}
  $summary.details=Get-Content -Raw -LiteralPath $evidence|ConvertFrom-Json
+ if($SyntheticAccount){
+   if($summary.details.accountScenario -cne 'loopback-fixture' -or $summary.details.provider.syntheticAccount.source -cne 'loopback-fixture'){
+     throw 'Missing synthetic account evidence'
+   }
+ }elseif($null -ne $summary.details.accountScenario -or $null -ne $summary.details.provider.syntheticAccount){
+   throw 'Unexpected synthetic account evidence'
+ }
  if($MeasureStartup){
   Assert-LabUpdateVM
   $trace=Invoke-Command -Session $labSession -ArgumentList $result.path,$lab.dir -ScriptBlock {

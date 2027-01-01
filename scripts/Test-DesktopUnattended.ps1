@@ -15,7 +15,7 @@
 param(
     # Relaunch is a separate installer-only trial. It cannot replace Offline.
     [ValidateSet('Check','Offline','Relaunch')][string]$Mode = 'Check',
-    [object]$Credential, [switch]$NewGuest, [switch]$MeasureStartup,
+    [object]$Credential, [switch]$NewGuest, [switch]$MeasureStartup, [switch]$SyntheticAccount,
     [ValidatePattern('^\d+\.\d+\.\d{1,4}$')][string]$PreviousBase
 )
 $ErrorActionPreference = 'Stop'
@@ -120,11 +120,16 @@ try {
     if ($LASTEXITCODE -or $revision -cnotmatch '^[0-9a-f]{40}$') { throw 'Missing source revision' }
     $Mode = $Mode.ToLowerInvariant()
     if ($MeasureStartup -and ($Mode -cne 'offline' -or !$NewGuest)) { throw 'Startup observations require Offline -NewGuest' }
+    # Separate test of an active status with no spending or service rights. Never an online result.
+    if ($SyntheticAccount -and ($Mode -cne 'offline' -or !$NewGuest -or $MeasureStartup)) {
+        throw 'Synthetic account observations require a separate Offline -NewGuest run'
+    }
     $operator = 'desktop/test/unattended-desktop.cjs'
     $development = Join-Path $env:LOCALAPPDATA 'EditorLM\Development'
     Confirm-LocalInput $env:LOCALAPPDATA $true
     $local = @($operator,'prepare',$Mode,$revision,$development)
     if ($PreviousBase) { $local += $PreviousBase }
+    if ($SyntheticAccount) { $local += '--synthetic-account' }
     $hostRun = Invoke-ReportedNode 'desktop-qa-local' $local
     $hostFile = Join-Path $hostRun.Folder 'unattended-host.json'
     Confirm-LocalInput $hostFile
@@ -139,6 +144,9 @@ try {
     try {
         if ($actual -cne $hostRun.Pin) { throw 'Host record changed before guest preparation' }
         $record = [Text.Encoding]::UTF8.GetString($recordBytes) | ConvertFrom-Json
+        if ($SyntheticAccount) {
+            if ($record.accountScenario -cne 'loopback-fixture') { throw 'Wrong host account scenario' }
+        } elseif ($null -ne $record.accountScenario) { throw 'Unexpected host account scenario' }
         $inputs = Get-GuestInputs
         $missing = @($inputs.Missing)
         if (!$missing.Count) {
@@ -166,6 +174,7 @@ try {
                 }
                 if ($Mode -ceq 'offline') {
                     if ($MeasureStartup) { $guestParams.MeasureStartup = $true }
+                    if ($SyntheticAccount) { $guestParams.SyntheticAccount = $true }
                     $guestParams.RegistrationContract = Join-Path $hostRun.Folder 'registration-contract.json'
                     $guestParams.RegistrationSha256 = $record.registration.sha256
                     if ((Get-FileHash -LiteralPath $guestParams.RegistrationContract -Algorithm SHA256).Hash -ne $guestParams.RegistrationSha256 -or

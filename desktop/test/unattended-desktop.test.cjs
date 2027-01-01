@@ -245,6 +245,40 @@ test('new-series restore needs late, unobstructed review and both panes before a
     return {...p,last,event};
   };
   assert.equal(sample().result().result,'passed-local');
+  // Only the explicitly selected fixture may supply a synthetic account.
+  const fixture=()=>{
+    const p=sample();
+    p.host.accountScenario=p.guest.accountScenario=p.lab.accountScenario='loopback-fixture';
+    p.lab.runs[0].startedAt=5;
+    p.last.startedAt=1001;
+    const row={accepted:1,rejected:0,invalidSessionRejected:1};
+    p.lab.provider.syntheticAccount={source:'loopback-fixture',liveBilling:false,grantsServiceAccess:false,
+      before:{...row,refusedAt:10,firstReadAt:11},after:{...row,refusedAt:1111,firstReadAt:1112}};
+    p.last.events.unshift({event:'lab-surfaces',at:1199,visible:true,snapshots:[{home:'sidebar',terms:'sidebar',
+      uninitialized:'present-only',active:'present-only'}]});
+    return p;
+  };
+  const synthetic=fixture().result();
+  assert.equal(synthetic.result,'passed-local');
+  assert.equal(synthetic.stages.syntheticAccount,'verified-local-only');
+  assert.equal(synthetic.liveBilling,false);
+  assert.equal(synthetic.accountStatusMarker,'present-only');
+  const visible=fixture();
+  visible.event('lab-surfaces').snapshots[0].active='sidebar';
+  assert.equal(visible.result().accountStatusMarker,'sidebar');
+  assert.equal(synthetic.releaseEligible,false);
+  for (const change of [
+    p=>{delete p.host.accountScenario;},
+    p=>{delete p.guest.accountScenario;},
+    p=>{delete p.lab.accountScenario;},
+    p=>{delete p.lab.provider.syntheticAccount;},
+    p=>{p.lab.provider.syntheticAccount.before.invalidSessionRejected=0;},
+    p=>{p.event('lab-surfaces').snapshots[0].active='editor';},
+    p=>{p.event('pane-geometry').review=false;},
+    p=>{p.lab.supplementalStartup=true;},
+  ]) {
+    const p=fixture();change(p);assert.equal(p.result().result,'failed',String(change));
+  }
   for(const mutate of [
     ({event})=>{event('pane-geometry').review=false;},
     ({event})=>{delete event('pane-geometry').review;},
@@ -587,6 +621,51 @@ test('check-only, aborted preparation, guest failure and denied live claims stay
 });
 
 for (const shell of ['powershell.exe','pwsh.exe']) {
+  test(shell+' restricts a synthetic account to a separate fresh offline guest', {skip:process.platform!=='win32'},t=>{
+    // Parse both real scripts and exercise the selector blocks alone. No
+    // operator script, guest commands or host account services are executed.
+    const check=String.raw`
+      $ErrorActionPreference='Stop'
+      function Get-SelectionGuard($source,$key) {
+        $tokens=$null; $errors=$null
+        $ast=[Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $source).Path,[ref]$tokens,[ref]$errors)
+        if ($errors -or !($ast.ParamBlock.Parameters | Where-Object {$_.Name.VariablePath.UserPath -ceq 'SyntheticAccount' -and $_.StaticType -eq [switch]})) {
+          throw 'Invalid account switch'
+        }
+        $guards=@($ast.FindAll({param($node) $node -is [Management.Automation.Language.IfStatementAst] -and
+          $node.Clauses[0].Item1.Extent.Text -like '$SyntheticAccount*' -and $node.Extent.Text -like ('*'+$key+'*')},$true))
+        if ($guards.Count -ne 1) {throw 'Expected one mode guard'}
+        [scriptblock]::Create($guards[0].Extent.Text)
+      }
+      $operator=Get-SelectionGuard 'scripts/Test-DesktopUnattended.ps1' 'Synthetic account observations require'
+      $guest=Get-SelectionGuard 'desktop/test/windows-isolated-update.ps1' 'Synthetic billing status requires'
+      $SyntheticAccount=$true
+      foreach ($Mode in 'offline','check','relaunch') {
+        foreach ($NewGuest in $true,$false) { foreach ($MeasureStartup in $true,$false) {
+          $allowed=$true
+          try {& $operator} catch {if ($_.Exception.Message -notlike 'Synthetic account observations require*'){throw};$allowed=$false}
+          if ($allowed -ne ($Mode -ceq 'offline' -and $NewGuest -and !$MeasureStartup)){throw 'Operator selection'}
+        }}
+      }
+      foreach ($NativeRelaunch in $true,$false) { foreach ($StageOnly in $true,$false) {
+        foreach ($MeasureStartup in $true,$false) { foreach ($registration in 'verified-independent','missing') {
+          $summary=@{registrationEvidence=$registration}
+          $allowed=$true
+          try {& $guest} catch {if ($_.Exception.Message -notlike 'Synthetic billing status requires*'){throw};$allowed=$false}
+          if ($allowed -ne (!$NativeRelaunch -and !$StageOnly -and !$MeasureStartup -and $registration -ceq 'verified-independent')){throw 'Guest selection'}
+          if ($allowed -ne ($summary.accountScenario -ceq 'loopback-fixture')){throw 'Fixture label'}
+        }}
+      }}
+      [Console]::WriteLine('verified')
+    `;
+    const proc=require('node:child_process').spawnSync(shell,['-NoProfile','-NonInteractive','-Command',check],
+      {cwd:path.resolve(__dirname,'../..'),windowsHide:true,encoding:'utf8',timeout:15000});
+    if (shell==='pwsh.exe' && proc.error?.code==='ENOENT') return t.skip('PowerShell 7 is not installed');
+    assert.ifError(proc.error);
+    assert.equal(proc.status,0,proc.stderr);
+    assert.equal(proc.stdout.trim(),'verified');
+  });
+
   test(shell + ' propagates a recorded failure through the operator try/finally',
     {skip:process.platform !== 'win32'}, t => {
       const {spawnSync} = require('node:child_process');
