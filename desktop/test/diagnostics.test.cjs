@@ -6,11 +6,187 @@ const os = require('node:os');
 const path = require('node:path');
 const {collect,diagnosticAction} = require('../access/diagnostics.cjs');
 
+const fixture = (extra={})=>({
+  schema:1,platform:'windows',arch:'x64',osVersion:'10.0.26000',base:'2.8.0',components:'2.8.0',
+  agents:{codex:'1.2.3',claude:'missing'},tools:{python:true,node:true,pandoc:true,office:false},
+  access:'locked',time:1780000000,events:[{time:1780000000,code:'startup'}],...extra
+});
+const marker='DO-NOT-SEND-SYNTHETIC';
+function contaminated() {
+  const clean=fixture();
+  return {...clean,account:{email:marker+'@example.invalid'},userId:marker,username:marker,
+    token:marker,reportId:marker,description:marker,document:marker+'.docx',chat:marker,log:[marker],
+    agents:{...clean.agents,codex:marker,location:marker,claude:{version:marker}},
+    tools:{...clean.tools,path:marker},components:marker,osVersion:marker,base:marker,
+    events:[null,{code:marker,time:1},{code:['startup'],time:2},{code:'__proto__',time:2},
+      {code:'startup',time:marker},{code:'startup',time:true},{code:'startup',time:1.2},
+      {code:'startup',time:-1},{code:'startup',time:4102444801},
+      {code:'source_locked',time:1700000000,error:marker,path:marker},
+      {code:'agent_engine_timeout',time:1700000001,stack:marker},
+      {code:'update_windows_timeout',time:1700000002,fullLog:marker}],
+    toJSON:()=>({raw:marker})};
+}
+const minimized=()=>fixture({base:'unknown',components:'unknown',osVersion:'unknown',
+  agents:{codex:'unknown',claude:'unknown'},events:[
+    {code:'source_locked',time:1700000000},{code:'agent_install_failed',time:1700000001},
+    {code:'update_windows_timeout',time:1700000002}]});
+
+test('even a valid event with extra account, chat, file or diagnostic fields is projected before transport',async()=>{
+  const {sendReport}=require('../access/diagnostics.cjs');
+  const input=fixture();
+  input.account={name:marker,id:marker};
+  input.events[0].document=marker+'.md';
+  input.events[0].message=marker;
+  input.description=marker;
+  input.tools.log=marker;
+  input.agents.token=marker;
+  let captured;
+  await sendReport(input,async body=>{captured=JSON.parse(JSON.stringify(body));});
+  assert.deepEqual(captured,fixture());
+});
+
+test('only fixed fields can reach either request, even with injected metadata or serialization hooks',async()=>{
+  const {sendReport}=require('../access/diagnostics.cjs');
+  const sent=[];
+  await sendReport(contaminated(),async body=>{
+    sent.push(JSON.parse(JSON.stringify(body)));
+    if(sent.length===1) throw Object.assign(Error(marker),{status:400});
+  });
+  const expected=minimized();
+  assert.deepEqual(sent,[expected,{...expected,events:expected.events.slice(0,-1)}]);
+  const events=Array.from({length:20},(_,time)=>({time,code:'startup',id:marker}));
+  await sendReport(fixture({events,platform:'macos',arch:'arm64',access:'open'}),async body=>{
+    assert.deepEqual(body.events,events.slice(-12).map(({time,code})=>({time,code})));
+    assert.deepEqual([body.platform,body.arch,body.access],['macos','arm64','open']);
+  });
+});
+
+test('a rejected delivery cannot modify the approved subset for the retry',async()=>{
+  const {sendReport}=require('../access/diagnostics.cjs');
+  const approved=minimized(), attempts=[];
+  await sendReport(approved,async body=>{
+    attempts.push(structuredClone(body));
+    if(attempts.length===1){
+      body.account=marker;
+      body.agents.codex=marker;
+      body.events[0].code='subscription_required';
+      throw Object.assign(Error(marker),{status:400});
+    }
+  });
+  assert.deepEqual(approved,minimized());
+  assert.deepEqual(attempts,[approved,{...approved,events:approved.events.slice(0,-1)}]);
+});
+
+test('gate posts only the previewed JSON without account headers or redirects after one explicit decision',async()=>{
+  const gate=await fs.readFile(path.join(__dirname,'../access/gate.cjs'),'utf8');
+  const transport=gate.slice(gate.indexOf('class HttpError '),gate.indexOf('async function unlock('));
+  const action=gate.slice(gate.indexOf('const events = [];'),gate.indexOf('let stagedComponentHash;'));
+  const route=gate.slice(gate.indexOf("if (action === '/diagnostics')"),gate.indexOf('const issue = diagnostics.issueCode('));
+  assert.ok(transport && action && route);
+  const attempts=[],dialogs=[],answers=[3,0,0];
+  const diagnostics=require('../access/diagnostics.cjs');
+  const config={origin:'https://qa.invalid'};
+  let done;
+  const scope={
+    config,path,AbortSignal,session:{accessToken:marker,userId:marker},admitted:true,closing:false,
+    base:'2.8.0',componentState:{version:'2.8.1'},app:{getAppPath:()=>marker,getPath:()=>marker,getLocale:()=>'en-US'},
+    downloadProgress:()=>({phase:'waitingWindows'}),
+    diagnostics:{...diagnostics,collect:async opts=>({...fixture(),events:opts.events,credentials:marker}),
+      diagnosticAction:args=>{const show=diagnostics.diagnosticAction(args);return locale=>{done=show(locale);};}},
+    dialog:{showMessageBox:async box=>{dialogs.push(box);return {response:answers.shift()};}},
+    fetch:async(url,options)=>{
+      attempts.push({url,options:JSON.parse(JSON.stringify(options))});
+      return {ok:true,json:async()=>({supportNumber:'ELM-AAAA-BBBB'})};
+    }
+  };
+  const trigger=require('node:vm').runInNewContext(transport+'\n'+action+'\n(action=>{'+route+'})',scope);
+  assert.equal(trigger('/diagnostics').opened,true);
+  await done;
+  assert.equal(attempts.length,1);
+  const [{url,options}]=attempts;
+  assert.equal(url,config.origin+'/api/desktop/diagnostics');
+  assert.equal(options.method,'POST');
+  assert.equal(options.redirect,'error');
+  assert.deepEqual(options.headers,{'Content-Type':'application/json'});
+  assert.match(dialogs[0].detail,/technical data only/);
+  assert.deepEqual(JSON.parse(options.body),JSON.parse(dialogs[1].detail));
+  assert.deepEqual(JSON.parse(options.body).events.map(e=>e.code),['startup','update_windows_waiting']);
+  assert.ok(!JSON.stringify({dialogs,attempts}).includes(marker));
+});
+
+test('invalid fixed fields stop before the receiver without rendering raw errors',async()=>{
+  const {sendReport}=require('../access/diagnostics.cjs');
+  let requests=0;
+  for(const extra of [{time:marker},{time:4102444801},{time:true},{access:marker},{arch:marker},
+    {schema:marker},{platform:marker},{platform:'macos'},{arch:'arm64'},{events:marker},
+    {tools:{...fixture().tools,office:marker}}]){
+    const report=fixture(extra);
+    await assert.rejects(sendReport(report,async()=>{requests++;}));
+    const boxes=[];
+    await diagnosticAction({collectReport:async()=>report,dialog:{showMessageBox:async b=>{boxes.push(b);return {response:0};}},
+      send:async()=>{requests++;}})('en');
+    assert.deepEqual(boxes.map(b=>b.type),['warning']);
+    assert.ok(!JSON.stringify(boxes).includes(marker));
+  }
+  assert.equal(requests,0);
+});
+
+test('the short privacy rule precedes optional details, exact save and explicit send in both languages',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-minimal-report-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  for(const locale of ['he-IL','en-US']){
+    const he=locale==='he-IL', preview=[], file=path.join(dir,locale+'.json');
+    const input=contaminated(),sent=[],answers=[];
+    let saveFailed=false;
+    const show=diagnosticAction({collectReport:async()=>input,send:async body=>{
+      sent.push(structuredClone(body));
+      if(sent.length===1)return {supportNumber:'ELM-AAAA-BBBB'};
+      if(sent.length===2)return {supportNumber:['ELM-AAAA-BBBB'],private:marker};
+      throw Error(marker);
+    },dialog:{
+      showMessageBox:async box=>{preview.push(box);return {response:answers.shift()};},
+      showSaveDialog:async()=>{if(saveFailed)throw Error(marker);return {filePath:file};}
+    }});
+    answers.push(2);await show(locale);
+    assert.equal(preview.length,1);
+    const box=preview[0];
+    assert.equal(box.type,'question');
+    assert.equal(box.defaultId,2);
+    assert.equal(box.cancelId,2);
+    assert.equal(box.buttons.length,4);
+    assert.match(box.detail,he?/טכני בלבד/:/technical data/i);
+    assert.match(box.detail,he?/פרטים אישיים/:/personal details/i);
+    assert.match(box.detail,he?/מסמכים/:/documents/i);
+    assert.match(box.detail,he?/שיחות/:/chats/i);
+    assert.ok(box.detail.length<125);
+    assert.doesNotMatch(box.detail,/EditorLM|2\.8\.0|agent_|Codex/);
+    assert.equal(sent.length,0);
+    answers.push(3,2);await show(locale);
+    assert.deepEqual(JSON.parse(preview[2].detail),minimized());
+    assert.match(preview[2].message,he?/בדיקת הפעלת Codex/:/Codex/);
+    assert.equal(sent.length,0);
+    answers.push(1);await show(locale);
+    assert.deepEqual(JSON.parse(await fs.readFile(file,'utf8')),minimized());
+    assert.equal(sent.length,0);
+    answers.push(0,0);await show(locale);
+    assert.equal(preview.at(-1).detail,'ELM-AAAA-BBBB');
+    assert.deepEqual(sent,[minimized()]);
+    answers.push(3,0,1);await show(locale);
+    assert.equal(preview.at(-1).type,'warning');
+    saveFailed=true;
+    answers.push(3,0,0,0);await show(locale);
+    assert.equal(preview.at(-1).type,'warning');
+    assert.deepEqual(sent,[minimized(),minimized(),minimized()]);
+    assert.ok(!JSON.stringify(preview).includes(marker));
+    assert.equal(answers.length,0);
+  }
+});
+
 test('support distinguishes a Windows wait from an install failure and falls back only on explicit rejection', async () => {
   const {sendReport, summary, issueCode} = require('../access/diagnostics.cjs');
-  const report = {platform:'windows',components:'2.7.32',events:[
+  const report = fixture({components:'2.7.32',events:[
     {time:1,code:'startup'},{time:2,code:'update_wait_cancelled'}
-  ]};
+  ]});
   assert.match(summary(report),/ההמתנה לפתיחת המתקין בוטלה/);
   assert.doesNotMatch(summary(report),/עדכון נכשל/);
   assert.equal(issueCode('/issue-update_wait_cancelled'),undefined);
@@ -36,7 +212,7 @@ test('support distinguishes a Windows wait from an install failure and falls bac
 test('Codex timeout and registration stay distinct locally, with only the existing generic code sent on the first request', async () => {
   const {agentFailureCode,sendReport,summary,issueCode}=require('../access/diagnostics.cjs');
   const codes=['agent_engine_timeout','agent_registration'];
-  const report={platform:'windows',components:'2.7.65',events:codes.map((code,i)=>({time:i,code:agentFailureCode(code)}))};
+  const report=fixture({components:'2.7.65',events:codes.map((code,i)=>({time:i,code:agentFailureCode(code)}))});
   assert.match(summary(report),/בדיקת הפעלת Codex/);
   assert.match(summary(report),/רישום הסוכן/);
   for(const code of codes)assert.equal(issueCode('/issue-'+code),undefined);
