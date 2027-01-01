@@ -135,26 +135,37 @@ def adapt_preview_refresh(folder, name):
     entry.write_bytes(data)
 
 
+def adapt_markdown_links(data):
+    # Route through the preview's existing relative-link message to the host.
+    marker = b"./?editorlm-evidence="
+    prefix = rb'/^(?:editorlm|vscode(?:-insiders)?):\/\/editorlm\.editorlm\/open-'
+    citation = prefix + rb'(?:pdf|media|slide)\?/'
+    data = replace_one(data, b't.normalizeLink=r=>{try{',
+                       b't.normalizeLink=r=>{if(' + citation + b'.test(r))return n(r);try{')
+    data = replace_one(data, b'c.attrSet("data-href",u)', b'c.attrSet("data-href",' + citation +
+                       b'.test(u)?"' + marker + b'"+encodeURIComponent(u):u)')
+    # Like rich Markdown, the preview owns slide errors when it invokes the
+    # slide command directly. The compatibility command can provide its own
+    # feedback in a newer core, so only PDF and media still use that route.
+    slide = Path(__file__).with_name("markdown-slide-feedback.js").read_bytes().strip()
+    data = replace_one(data, b'async#x(t){if(Xe.workspace',
+                       b'async#x(t){const openSlide=' + slide + b';if(t.startsWith("' + marker +
+                       b'")){const link=decodeURIComponent(t.slice(' + str(len(marker)).encode() + b'));'
+                       b'if(' + prefix + rb'slide\?/' + b'.test(link))'
+                       b'return openSlide(Xe,"editorlm.openSlideEvidenceLink",link);'
+                       b'return Xe.commands.executeCommand("editorlm.openPdfEvidenceLink",link)}'
+                       rb'const pptx=/^([^?#:]+\.pptx)#(slide=.+)$/i.exec(t);'
+                       b'if(pptx&&this.resource.scheme==="file")return openSlide(Xe,"editorlm.openSlideAt",'
+                       b'Xe.Uri.joinPath(this.resource,"..",decodeURIComponent(pptx[1])),decodeURIComponent(pptx[2]));'
+                       b'if(Xe.workspace')
+    return data
+
+
 def adapt_desktop_links(folder, name):
     adapt_preview_refresh(folder, name)
     if name == "markdown-language-features":
         file = folder / "dist/extension.js"
-        data = file.read_bytes()
-        # Route through the preview's existing relative-link message to the host.
-        marker = b"./?editorlm-evidence="
-        citation = rb'/^(?:editorlm|vscode(?:-insiders)?):\/\/editorlm\.editorlm\/open-(?:pdf|media|slide)\?/'
-        data = replace_one(data, b't.normalizeLink=r=>{try{',
-                           b't.normalizeLink=r=>{if(' + citation + b'.test(r))return n(r);try{')
-        data = replace_one(data, b'c.attrSet("data-href",u)', b'c.attrSet("data-href",' + citation +
-                           b'.test(u)?"' + marker + b'"+encodeURIComponent(u):u)')
-        data = replace_one(data, b'async#x(t){if(Xe.workspace', b'async#x(t){if(t.startsWith("' + marker +
-                           b'"))return Xe.commands.executeCommand("editorlm.openPdfEvidenceLink",decodeURIComponent(t.slice(' +
-                           str(len(marker)).encode() + b')));' +
-                           rb'const pptx=/^([^?#:]+\.pptx)#(slide=.+)$/i.exec(t);'
-                           b'if(pptx&&this.resource.scheme==="file")return Xe.commands.executeCommand("editorlm.openSlideAt",'
-                           b'Xe.Uri.joinPath(this.resource,"..",decodeURIComponent(pptx[1])),decodeURIComponent(pptx[2]));'
-                           b'if(Xe.workspace')
-        file.write_bytes(data)
+        file.write_bytes(adapt_markdown_links(file.read_bytes()))
     elif name == "rtf-markdown-editor":
         # The pinned 3.3.11 predates slide targets. A future source build already
         # contains the new allowlist and commands. Check both halves either way.

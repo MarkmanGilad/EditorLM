@@ -126,6 +126,9 @@ async function checkSlideNavigation({file,messages,sent}) {
   const rtf = 'editorlm.rtf-markdown-editor/';
   const native = read('markdown-language-features/dist/extension.js');
   assert.ok(native.includes('open-(?:pdf|media|slide)') && native.includes('editorlm-evidence=') && native.includes('editorlm.openSlideAt'));
+  const slideFeedback = fs.readFileSync(path.join(__dirname,'../markdown-slide-feedback.js'),'utf8').trim();
+  assert.ok(native.includes('editorlm.openSlideEvidenceLink') && native.includes(slideFeedback),
+    'packaged Markdown must handle missing slides without relying on the core compatibility command');
   assert.ok(read(rtf+'media/editor.bundle.js').includes('/open-slide'));
   for (const prefix of [office,rtf]) {
     const host = read(prefix+'dist/extension.js');
