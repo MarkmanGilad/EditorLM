@@ -1,0 +1,388 @@
+'use strict';
+// Separate, non-release experiment only. Never import this code from an
+// installed component. The original 2.8.0 files and trust store stay intact.
+const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
+const crypto=require('node:crypto');
+const {isDeepStrictEqual:same}=require('node:util');
+const {join}=path;
+const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
+const real=fs.realpathSync.native;
+const json=file=>JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
+const check=(ok,labError)=>{if(!ok)throw Object.assign(new Error(labError),{labError});};
+// Fixed to the independently reviewed development VSIX. Never a channel offer.
+const candidate=Object.freeze({
+  version:'2.8.1',
+  source:'7d3cfafbb61fe9420725673ad8e44f17ee0a91cd',
+  vsixSha256:'56262778c9b3adf2f05c3d3bf11852ede019f82486dca2f24d454f4ccf158abe',
+  bytes:23099029,
+  count:856,
+  extensionJs:'d8db7a54352ec58e4f9d7b76d80a498bcbf83c9b172673aa294498ac52de309a',
+  tree:'77e7e425e921b2da0e3b0414ebc5c12761e8a6e8c9c886c0a6efe2529ab1ff1f'
+});
+function identity(mode) {
+  check((mode==='active'||mode==='retry') && candidate && candidate.version==='2.8.1' &&
+    Number.isSafeInteger(candidate.count) && candidate.count>0 && candidate.count<3000 &&
+    Number.isSafeInteger(candidate.bytes) && candidate.bytes>0 && candidate.bytes<64000000 &&
+    /^[a-f0-9]{40}$/.test(candidate.source) &&
+    [candidate.vsixSha256,candidate.tree,candidate.extensionJs].every(d=>/^[a-f0-9]{64}$/.test(d)),'unknown-core-fixture');
+  return {mode,...candidate};
+}
+function observedTree(dir,spec) {
+  const entries=[];
+  const collect=(folder,prefix='')=>{
+    check(fs.lstatSync(folder).isDirectory() && !path.relative(real(folder),folder),'test-core-folder');
+    for (const leaf of fs.readdirSync(folder)) {
+      const file=join(folder,leaf),info=fs.lstatSync(file);
+      if(info.isDirectory()) {collect(file,prefix+leaf+'/');continue;}
+      check(info.isFile() && !path.relative(real(file),file) && info.size<=64*1024*1024,'test-core-file');
+      // Only the fixture's own separate descriptor is outside the reviewed VSIX.
+      if (!prefix && leaf==='desktop-service.json') continue;
+      check(entries.length<spec.count,'test-core-extra-file');
+      entries.push([prefix+leaf,hash(fs.readFileSync(file))]);
+    }
+  };
+  collect(dir);
+  entries.sort(([a],[b])=>a<b?-1:a>b?1:0);
+  const manifest=json(join(dir,'package.json'));
+  const tree=hash(JSON.stringify(entries));
+  const extensionJs=entries.find(([name])=>name==='out/src/extension.js')?.[1];
+  check(entries.length===spec.count && tree===spec.tree && extensionJs===spec.extensionJs &&
+    manifest.publisher==='editorlm' && manifest.name==='editorlm' && manifest.version===spec.version &&
+    manifest.main.replace(/^\.\//,'')==='out/src/extension.js','test-core-identity');
+  return {count:entries.length,tree,extensionJs,version:manifest.version};
+}
+// The loader accepts a well-formed lab envelope with the in-memory test key,
+// then must reject that same envelope using its own unmodified public keys.
+// There is no key installation, download, call to confirm() or state mutation.
+function testEnvelope(tools,installedKeys,bytes) {
+  check(Array.isArray(installedKeys) && installedKeys.length>0 &&
+    installedKeys.every(k=>k?.id && crypto.createPublicKey(k.publicKey).asymmetricKeyType==='ed25519'),'missing-installed-trust');
+  const manifest={kind:'editorlm.desktop-components.v1',platform:'windows',version:'2.8.1',
+    minBase:'2.8.0',bytes:bytes.length,sha256:hash(bytes)};
+  const payload=Buffer.from(JSON.stringify(manifest));
+  const {publicKey,privateKey}=crypto.generateKeyPairSync('ed25519');
+  const fixtureKeys=[{id:'isolated-fixture',publicKey:publicKey.export({format:'pem',type:'spki'})}];
+  const envelope={keyId:'isolated-fixture',payload:payload.toString('base64url'),
+    signature:crypto.sign(null,payload,privateKey).toString('base64url')};
+  check(same(tools.validateEnvelope(envelope,fixtureKeys,'windows'),manifest),'fixture-manifest');
+  // Also exercise verification with a matching key id to exclude mere id mismatch.
+  for(const keyId of [envelope.keyId,...installedKeys.map(k=>k.id)]) {
+    let denied=false;
+    try { tools.validateEnvelope({...envelope,keyId},installedKeys,'windows'); }
+    catch(error){denied=error.message==='Invalid component signature';}
+    check(denied,'fixture-trusted-by-base');
+  }
+  return {manifest,keys:fixtureKeys,envelope};
+}
+
+// The VSIX is independent input. Generate a test-only archive, excluding the
+// two envelope files. Read no installation configuration or service data.
+const archiveScript=String.raw`import base64,gzip,hashlib,json,sys,zipfile
+source,dest,pin,count=sys.argv[1:]
+def require(ok):
+    if not ok: raise ValueError('reviewed package required')
+with open(source,'rb') as raw:
+    require(hashlib.sha256(raw.read()).hexdigest()==pin)
+    raw.seek(0)
+    with zipfile.ZipFile(raw) as z:
+        rows=[]
+        total=0
+        meta=set()
+        require(len(z.infolist())==int(count)+2)
+        for part in z.infolist():
+            name=part.filename
+            require(not part.is_dir() and not part.flag_bits&1 and part.file_size<64*1024*1024)
+            total+=part.file_size
+            require(total<192*1024*1024)
+            if name in ('extension.vsixmanifest','[Content_Types].xml'):
+                meta.add(name)
+                z.read(part)
+                continue
+            require(name.startswith('extension/') and not name.endswith('/'))
+            path=name[len('extension/'):]
+            require(path.lower() not in ('desktop-ocr.json','desktop-service.json') and name==part.orig_filename)
+            rows.append(dict(path='editorlm.editorlm/'+path,data=base64.b64encode(z.read(part)).decode('ascii')))
+        require(len(rows)==int(count) and len(meta)==2)
+with open(dest,'xb') as handle:
+    handle.write(gzip.compress(json.dumps(dict(format=1,files=rows),separators=(',',':')).encode('ascii'),compresslevel=4,mtime=0))
+`;
+async function stageTestCore({app,original,root,file,mode,env}) {
+  const spec=identity(mode);
+  const win='C:\\Users\\Tester\\AppData\\Local';
+  const scope=()=>process.platform==='win32' && process.env.USERNAME==='Tester' &&
+    !path.relative(real(os.tmpdir()),root) && !path.relative(join(win,'Temp'),path.dirname(root)) &&
+    /^elm-[a-zA-Z0-9]{6}$/.test(path.basename(root)) &&
+    !path.relative(join(win,'Programs/EditorLM Desktop/resources/app'),original) &&
+    !path.relative(join(root,'copy-after/resources/app'),app) && !path.relative(real(app),app) &&
+    !path.relative(real(original),original) && !Object.values(os.networkInterfaces()).flat().some(r=>!r.internal);
+  check(scope() && !path.relative(real(file),file) && fs.lstatSync(file).isFile() &&
+    fs.statSync(file).size===spec.bytes && !fs.existsSync(file+':Zone.Identifier') &&
+    path.basename(file)==='editorlm-2.8.1.vsix' && hash(fs.readFileSync(file))===spec.vsixSha256,'fixture-vsix');
+  const access=join(original,'out/editorlm-access'),target=join(app,'extensions/editorlm');
+  check(!fs.existsSync(target) && !path.relative(real(path.dirname(target)),path.dirname(target)) &&
+    json(join(access,'product-version.json')).version==='2.8.0','fixture-base');
+  const archive=join(root,'isolated-core-fixture.json.gz');
+  const python=join(original,'editorlm-runtime/python/python.exe');
+  check(!path.relative(real(python),python) && fs.lstatSync(python).isFile(),'fixture-bundled-python');
+  const proc=require('node:child_process').spawnSync(python,['-I','-B','-c',archiveScript,file,archive,
+    spec.vsixSha256,String(spec.count)],{env,cwd:root,windowsHide:true,timeout:90000,stdio:'pipe'});
+  check(proc.status===0 && fs.lstatSync(archive).isFile() && fs.statSync(archive).size<=128*1024*1024 &&
+    scope() && hash(fs.readFileSync(file))===spec.vsixSha256,'fixture-archive');
+  const tools=require(join(access,'updates.cjs'));
+  const trust=join(access,'component-trust.json');
+  const trustDigest=hash(fs.readFileSync(trust));
+  const staged=await stageWithLoader(tools,json(trust).keys,fs.readFileSync(archive),root,join(app,'extensions'));
+  const {manifest,folder}=staged;
+  const extracted=join(folder,'editorlm.editorlm');
+  check(fs.lstatSync(extracted).isDirectory() && !path.relative(real(extracted),extracted) &&
+    !fs.existsSync(join(extracted,'desktop-service.json')) &&
+    scope() && hash(fs.readFileSync(trust))===trustDigest,'unexpected-fixture-layout');
+  const tree=observedTree(extracted,spec);
+  fs.mkdirSync(target);
+  fs.cpSync(extracted,target,{recursive:true,errorOnExist:true,force:false});
+  check(same(tree,observedTree(target,spec)),'fixture-copy-mismatch');
+  return {testKeyAccepted:true,isolatedLoader:true,loaderPending:true,networkRequests:0,installedTrustDenied:true,installedTrustUnchanged:true,
+    releaseEligible:false,base:'2.8.0',fixture:spec,snapshot:tree,archiveSha256:manifest.sha256};
+}
+
+async function stageWithLoader(tools,installedKeys,bytes,root,builtin) {
+  const {manifest,keys,envelope}=testEnvelope(tools,installedKeys,bytes);
+  const base=manifest.minBase, userData=join(root,'isolated-loader');
+  fs.mkdirSync(userData);
+  const options={base,userData,builtin,platform:manifest.platform,envelope};
+  const store=tools.componentRoot(userData,base);
+  const snapshot=join(store,manifest.sha256);
+  const pointer=join(store,'active.json');
+  const cache=join(store,manifest.sha256+'.gz');
+  check(!path.relative(join(userData,'User/globalStorage/editorlm.editorlm/desktop-components',base),store) &&
+    !fs.existsSync(store) && fs.lstatSync(builtin).isDirectory() && !path.relative(real(builtin),builtin),'fixture-store');
+  let requests=0;
+  const saved=global.fetch;
+  global.fetch=async()=>{requests++;throw Error('unexpected isolated loader request');};
+  try {
+    const denied=await tools.components({...options,keys:installedKeys});
+    check(!denied.folder && !denied.version && !fs.existsSync(pointer) && !fs.existsSync(snapshot) &&
+      !path.relative(real(store),store) && fs.readdirSync(store).length===0,'fixture-authorized-by-base');
+    fs.writeFileSync(cache,bytes,{flag:'wx'});
+    const selected=await tools.components({...options,keys});
+    check(selected.folder===snapshot && selected.version===manifest.version && !selected.rejected &&
+      !selected.needsBase && !fs.existsSync(cache) && !path.relative(real(snapshot),snapshot) &&
+      fs.lstatSync(snapshot).isDirectory() && requests===0,'fixture-loader');
+    const state=json(pointer);
+    check(state.pending===true && state.previous===null && state.current?.hash===manifest.sha256 &&
+      state.current?.version===manifest.version,'fixture-pointer');
+    const linked=fs.readdirSync(builtin).filter(n=>fs.lstatSync(join(builtin,n)).isDirectory());
+    check(!linked.includes('editorlm') && !linked.includes('editorlm.editorlm') &&
+      same(fs.readdirSync(snapshot).sort(),[...linked,'editorlm.editorlm'].sort()),'fixture-layout');
+    for(const name of linked){
+      const file=join(snapshot,name);
+      check(fs.lstatSync(file).isSymbolicLink() && !path.relative(real(file),join(builtin,name)),'fixture-link');
+    }
+    return {manifest,folder:snapshot};
+  } finally {global.fetch=saved;}
+}
+
+// This function runs only inside the EditorLM webview of the dedicated QA
+// copy. The outer page also has to verify BOTH hits inside the sidebar.
+function retryControl(doc,href,press) {
+  const visible=e=>e?.isConnected && e.checkVisibility({opacityProperty:true,visibilityProperty:true}) &&
+    !e.closest('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"]');
+  const host=doc.getElementById('active-frame'),body=host?.contentDocument;
+  if (doc.location.href!==href || doc.visibilityState!=='visible' ||
+      body?.visibilityState!=='visible' || !visible(host)) return null;
+  const one=selector=>{
+    const all=body.querySelectorAll(selector);
+    return all.length===1?all[0]:null;
+  };
+  const box=one('header.panel-head > #account-retry[role="alert"]');
+  const warning=one('#account-retry > p.warning');
+  const button=one('button[data-command="refresh-account"]');
+  if(!visible(box) || !visible(warning) || !visible(button) || !box.contains(warning) ||
+     !box.contains(button) || button.disabled!==false || button.form || button.parentElement!==box ||
+     !button.classList.contains('primary') || button.hasAttribute('formaction') ||
+     warning.lastChild?.nodeType!==3 || !warning.lastChild.nodeValue.startsWith('EditorLM could not verify your account status.') ||
+     button.textContent.trim()!=='Retry connection' ||
+     body.querySelector('#usage-review,button[data-command="accept-usage-consent"],#local-tools-consent,#editorlm-token-consent') ||
+     box.querySelectorAll('button').length!==1) return null;
+  const locate=node=>{
+    const r=node.getBoundingClientRect(), frame=host.getBoundingClientRect();
+    const x=r.left+r.width/2,y=r.top+r.height/2;
+    if(r.width<=0 || r.height<=0 || r.left<0 || r.top<0 || r.right>body.defaultView.innerWidth ||
+       r.bottom>body.defaultView.innerHeight || !node.contains(body.elementFromPoint(x,y))) return null;
+    const point={x:frame.left+(host.clientLeft+x)*frame.width/host.offsetWidth,
+      y:frame.top+(host.clientTop+y)*frame.height/host.offsetHeight};
+    return Number.isFinite(point.x) && Number.isFinite(point.y) &&
+      doc.elementFromPoint(point.x,point.y)===host?point:null;
+  };
+  const hit={warning:locate(warning),button:locate(button)};
+  if (!hit.warning || !hit.button) return null;
+  if (!press) return hit;
+  // Compare against the exact points just checked in the parent. Do not
+  // queue a stale click or attempt a fallback action on another surface.
+  const at=Date.now();
+  if (!(press.allow==='retry-once' && Number.isSafeInteger(press.checkedAt) &&
+    at>=press.checkedAt && at-press.checkedAt<350 && JSON.stringify(press.hit)===JSON.stringify(hit))) return null;
+  button.click();
+  return {at};
+}
+
+function initialPair(rows,readiness) {
+  if (!Array.isArray(rows)) return false;
+  const one=name=>{
+    const hits=rows.filter(e=>e?.event===name);
+    return hits.length===1?hits[0]:undefined;
+  };
+  const start=one('restore-watch-start'),tabs=one('retry-tabs-before'),geometry=one('retry-geometry');
+  const earlier=(first,last)=>Number.isSafeInteger(first?.at) && Number.isSafeInteger(last?.at) &&
+    first.at>0 && last.at>=first.at && rows.indexOf(first)<rows.indexOf(last);
+  if(!earlier(start,tabs) || !earlier(tabs,geometry) || tabs.at-start.at<readiness.restoreWatchMs ||
+    one('editor-usable')?.unobscured!==true || one('editor-usable')?.login!==true ||
+    !['editor-usable','/workspace-ready','/ready','restored-preview-rendered','qa-core-active'].every(k=>earlier(one(k),start)) ||
+    !['/workspace-ready','/ready'].every(k=>one(k).status===200) ||
+    !readiness.visiblePair(start,geometry.panes) || !readiness.visiblePair(tabs,geometry.panes) ||
+    !same(start.groups,tabs.groups) || geometry.warningVisible!==true || geometry.uncoveredButton!==true ||
+    !tabs.exactClean || !tabs.noSaves || tabs.groups.some(g=>g.tabs.includes('welcome')) ||
+    rows.some(e=>['error','sample-saved','restore-interrupted','retry-coverage-lost','explicit-open','source-open','preview-open',
+      'retry-pressed','retry-authorized'].includes(e.event) || e.event.startsWith('probe-error-'))) return false;
+  const last=rows.findLast(e=>e.event==='lab-surfaces'||e.event==='lab-surfaces-unavailable');
+  return last?.event==='lab-surfaces' && last.visible===true && last.snapshots.filter(s=>
+    s.home && s.uninitialized && s.unavailable==='sidebar' && s.retry==='sidebar' && !s.active && !s.terms).length===1 &&
+    !rows.some(e=>e.event==='lab-context' && e.groups?.some(g=>g.selected==='welcome'));
+}
+
+// Triggered only by the real workbench's test probe. The extension host has
+// already verified the saved bytes without asking the editor to open a file.
+async function retryExperiment(win,readiness,note,readRows,has,marker,closing) {
+  const {setTimeout:wait}=require('node:timers/promises');
+  const wc=win.webContents;
+  const exposed=()=>!closing() && !win.isDestroyed() && win.isVisible() &&
+    !win.isMinimized() && !wc.isDestroyed() && /\/workbench\.html(?:[?#]|$)/.test(wc.getURL());
+  const validFrame=frame=>!frame.detached && !frame.isDestroyed?.();
+  const evaluate=(frame,fn,...args)=>frame.executeJavaScript('('+fn.toString()+')(document,'+
+    args.map(x=>JSON.stringify(x)).join(',')+')');
+  const until=async(flag,ms)=>{
+    const end=Date.now()+ms;
+    while(!has(flag) && !closing() && Date.now()<end) await wait(100);
+    check(exposed() && has(flag),'retry-control-timeout');
+  };
+  const measure=async()=>{
+    check(exposed(),'hidden-retry-window');
+    const main=wc.mainFrame;
+    const frames=main.framesInSubtree.filter(validFrame);
+    const previews=[];
+    for(const frame of frames) {
+      if(!readiness.markdownFrame(frame.url)) continue;
+      const href=frame.url,point=await evaluate(frame,readiness.previewPoint);
+      if (point && validFrame(frame) && frame.url===href) previews.push({href,point});
+    }
+    check(previews.length===1,'no-visible-preview');
+    const panes=await evaluate(main,readiness.paneGeometry,previews[0].href,previews[0].point);
+    const targets=[];
+    for(const frame of frames) {
+      if(!readiness.usageFrame(frame.url)) continue;
+      const href=frame.url,hit=await evaluate(frame,retryControl,href,null);
+      if(!hit || !validFrame(frame) || frame.url!==href) continue;
+      for (const point of [hit.warning,hit.button]){
+        const visible=await evaluate(main,readiness.inspectLayer,href,point,'usage-review');
+        check(visible?.width>0 && visible.height>0,'blocked-retry-button');
+      }
+      targets.push({frame,href,hit,checkedAt:Date.now()});
+    }
+    check(exposed() && targets.length===1,'unavailable-retry-button');
+    return {...targets[0],panes};
+  };
+  await until('retry-requested',85000);
+  const first=await measure();
+  note('retry-geometry',{panes:first.panes,warningVisible:true,uncoveredButton:true});
+  check(initialPair(readRows(),readiness),'unverified-retry-pane');
+  marker('retry-observed');
+  await until('retry-allowed',20000);
+  const second=await measure();
+  const rows=readRows(),auth=rows.filter(r=>r.event==='retry-authorized');
+  const tabs=rows.find(r=>r.event==='retry-tabs-before');
+  check(auth.length===1 && !rows.some(e=>e.event==='retry-coverage-lost'||e.event==='retry-pressed') &&
+    initialPair(rows.slice(0,rows.indexOf(auth[0])),readiness) &&
+    readiness.visiblePair(tabs,second.panes) && exposed() && first.frame===second.frame &&
+    first.href===second.href && validFrame(second.frame) && second.frame.url===second.href && !has('quit'),
+    'retry-control-changed');
+  const pressed=await evaluate(second.frame,retryControl,second.href,
+    {allow:'retry-once',checkedAt:second.checkedAt,hit:second.hit});
+  check(Number.isSafeInteger(pressed?.at) && pressed.at>auth[0].at,'unproven-retry-press');
+  note('retry-pressed',{at:pressed.at});
+  marker('retry-finished');
+  const end=Date.now()+20000;
+  while(Date.now()<end && exposed()){
+    const main=wc.mainFrame;
+    for(const frame of main.framesInSubtree){
+      if(!validFrame(frame) || !readiness.usageFrame(frame.url)) continue;
+      const href=frame.url,point=await evaluate(frame,readiness.usagePoint,href);
+      if(!point || !validFrame(frame) || frame.url!==href) continue;
+      const proof=await evaluate(main,readiness.inspectLayer,href,point,'usage-review');
+      if(proof?.width>0 && proof.height>0 && exposed()){
+        note('retry-review-ready');
+        marker('retry-reviewed');
+        return;
+      }
+    }
+    await wait(200);
+  }
+  check(false,'retry-review-timeout');
+}
+
+function verifyCorePhase(spec,lab,readiness) {
+  try {
+    if(!same(spec,identity(spec.mode)) || !same(lab.labCore,spec) || lab.releaseEligible!==false ||
+       lab.liveBilling!==false || lab.mode!=='development-component-only' || lab.accountScenario!=='loopback-fixture' ||
+       lab.supplementalStartup!==undefined || lab.runs.length!==2) return false;
+    for(const descriptors of [lab.descriptorHashes,lab.descriptorLfHashes]) {
+      if(!same(Object.keys(descriptors).sort(),['desktop-ocr.json','desktop-service.json']) ||
+        !Object.values(descriptors).every(v=>typeof v==='string' && /^[0-9a-f]{64}$/.test(v))) return false;
+    }
+    const proof=lab.coreProof;
+    const expected={version:spec.version,count:spec.count,tree:spec.tree,extensionJs:spec.extensionJs};
+    if (proof?.base!=='2.8.0' || !same(proof.fixture,spec) || !same(proof.snapshot,expected) ||
+      proof.testKeyAccepted!==true || proof.installedTrustDenied!==true || proof.installedTrustUnchanged!==true ||
+      proof.networkRequests!==0 || proof.isolatedLoader!==true || proof.loaderPending!==true ||
+      proof.releaseEligible!==false || !/^[a-f0-9]{64}$/.test(proof.archiveSha256)) return false;
+    const [before,after]=lab.runs, rows=after.events, observed=after.componentObservation, previous=before.componentObservation;
+    const fixture=lab.provider.syntheticAccount;
+    if (before.version!=='2.7.65' || after.version!=='2.8.0' || !same(observed.copy,expected) ||
+      observed.unchanged!==true || observed.installed?.vsixSha256!=='96e21e429a58e79532a16fc5926ab8c5be2728ca8821e08e597f39958adb0acb' ||
+      previous.unchanged!==true || !same(previous.installed,previous.copy) ||
+      previous.installed?.vsixSha256!=='ccb04635356d652794b1a1133ad5c99814d5b281e68a54357804bf59373b996b' ||
+      before.events.filter(e=>e.event==='sample-saved').length!==1 ||
+      before.events.some(e=>e.event.startsWith('retry-') || e.event==='qa-core-active') ||
+      rows.some(e=>['sample-saved','source-open','preview-open','retry-coverage-lost'].includes(e.event)) ||
+      fixture.outage!==(spec.mode==='retry'?true:undefined)) return false;
+    const one=key=>{
+      const found=rows.filter(e=>e.event===key);
+      if(found.length!==1 || !Number.isSafeInteger(found[0].at)) throw Error('Expected exactly one observation');
+      return found[0];
+    };
+    const core=one('qa-core-active'),start=one('restore-watch-start'),final=one('tabs-before-explicit-open');
+    if(core.version!==spec.version || core.exactPath!==true || core.at>start.at || !readiness.stableReview(after) ||
+       final.groups.some(g=>g.tabs.includes('welcome')) || !same(final.groups,start.groups) ||
+       !rowsBeforeOpenClear(rows)) return false;
+    if(spec.mode==='active') return !rows.some(e=>e.event.startsWith('retry-'));
+    const at=rows.indexOf(one('retry-authorized'));
+    const initial=rows.slice(0,at);
+    if(!initialPair(initial,readiness)) return false;
+    const last=initial.findLast(e=>e.event==='lab-surfaces'||e.event==='lab-surfaces-unavailable');
+    return last?.event==='lab-surfaces' && last.visible===true && last.snapshots.filter(s=>
+      s.home && s.uninitialized && s.unavailable==='sidebar' && s.retry==='sidebar' && !s.terms && !s.active).length===1 &&
+      last.at>=fixture.after.unavailableAt && one('retry-geometry').at<=fixture.after.restoredAt &&
+      one('retry-review-ready').at>=fixture.after.firstReadAt &&
+      one('pane-geometry').at-one('retry-review-ready').at>=readiness.restoreWatchMs;
+  } catch { return false; }
+}
+function rowsBeforeOpenClear(rows) {
+  const at=rows.findIndex(e=>e.event==='explicit-open');
+  if(at<0) return false;
+  const events=rows.slice(0,at);
+  return ['restored-content','restored-source','restored-preview'].every(event=>events.some(e=>e.event===event)) &&
+    !events.some(e=>e.event==='lab-context' && e.groups?.some(g=>g.selected==='welcome'));
+}
+module.exports={identity,observedTree,testEnvelope,stageWithLoader,stageTestCore,archiveScript,retryControl,initialPair,
+  retryExperiment,verifyCorePhase};

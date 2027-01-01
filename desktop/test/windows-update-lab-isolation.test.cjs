@@ -338,6 +338,12 @@ test('the passive review sample proves both empty controls in the sidebar withou
   const sidebar=Object.assign(node('side'),{offsetHeight:620,offsetWidth:240});
   const workbench={querySelectorAll:s=>s==='iframe'?[outer]:s==='.part.sidebar'?[sidebar]:[],elementFromPoint:()=>outer};
   const verify=()=>usagePoint(wrapper,url);
+  assert.deepEqual(usagePoint(wrapper,url,true).controls,['unproven','unproven','scroll']);
+  const old=body.elementFromPoint;
+  body.elementFromPoint=(_,y)=>y>295?costs:y>170?local:heading;
+  const positions=usagePoint(wrapper,url,true).controls;
+  assert.deepEqual(positions.map(p=>p.y??p),[192,322,'scroll']);
+  body.elementFromPoint=old;
   assert.deepEqual(verify(),{x:115,y:12});
   for(const [obj,key,value] of [[local,'checked',true],[costs,'checked',true],[costs,'disabled',true],
       [accept,'disabled',false],[body,'visibilityState','hidden'],[body,'elementFromPoint',()=>null],
@@ -422,4 +428,234 @@ test('only an unobstructed signed-out Codex sidebar qualifies, never a text edit
   await observeCodex(win,(event,data)=>seen.push({event,...data}),marker=>seen.push({marker}));
   assert.deepEqual(seen,[{event:'editor-usable',extensionId:'openai.chatgpt',assistant:true,
     activeFrame:true,unobscured:true,login:true,editable:false,focused:false,width:320,height:200},{marker:'usable'}]);
+});
+
+const isolatedCore=require('./windows-update-lab-isolation.cjs');
+const labReadiness=require('./windows-update-lab-readiness.cjs');
+
+test('a separate pending fixture exercises the real component loader, never trusts lab keys or writes to a base',async()=>{
+  const tmp=fs.realpathSync.native(require('node:os').tmpdir());
+  assert.ok(process.env.EDITORLM_TEST_REPORT && /^elm-[a-zA-Z0-9]{6}$/.test(path.basename(tmp)) && !/dropbox/i.test(tmp));
+  const root=fs.mkdtempSync(path.join(tmp,'component-loader-'));
+  const builtin=path.join(root,'copy');
+  fs.mkdirSync(builtin);
+  const crypto=require('node:crypto');
+  const {publicKey}=crypto.generateKeyPairSync('ed25519');
+  const keys=[{id:'fixture-base',publicKey:publicKey.export({type:'spki',format:'pem'})}];
+  const tools=require('../access/updates.cjs');
+  const values={'package.json':JSON.stringify({publisher:'editorlm',name:'editorlm',version:'2.8.1',main:'./out/src/extension.js'}),
+    'out/src/extension.js':'module.exports={};'};
+  const encode=items=>require('node:zlib').gzipSync(Buffer.from(JSON.stringify({format:1,files:Object.entries(items).map(
+    ([file,content])=>({path:'editorlm.editorlm/'+file,data:Buffer.from(content).toString('base64')}))})));
+  const bytes=encode(values);
+  const saved=global.fetch;
+  const staged=await isolatedCore.stageWithLoader(tools,keys,bytes,root,builtin);
+  assert.equal(global.fetch,saved);
+  assert.equal(staged.manifest.version,'2.8.1');
+  assert.deepEqual(fs.readdirSync(builtin),[]);
+  const dir=path.join(staged.folder,'editorlm.editorlm');
+  const sha=x=>crypto.createHash('sha256').update(x).digest('hex');
+  const spec={count:2,version:'2.8.1',tree:sha(JSON.stringify(Object.keys(values).sort().map(k=>[k,sha(values[k])]))),
+    extensionJs:sha(values['out/src/extension.js'])};
+  assert.deepEqual(isolatedCore.observedTree(dir,spec),spec);
+  assert.throws(()=>isolatedCore.observedTree(dir,{...spec,extensionJs:'0'.repeat(64)}),/test-core-identity/);
+  assert.throws(()=>isolatedCore.observedTree(dir,{...spec,tree:'0'.repeat(64)}),/test-core-identity/);
+  assert.throws(()=>isolatedCore.observedTree(dir,{...spec,count:1}),/extra-file/);
+  assert.throws(()=>isolatedCore.testEnvelope({...tools,validateEnvelope:e=>JSON.parse(Buffer.from(e.payload,'base64url'))},
+    keys,bytes),/fixture-trusted-by-base/);
+  assert.throws(()=>isolatedCore.identity('not-selected'),/unknown-core-fixture/);
+  const alt=fs.mkdtempSync(path.join(tmp,'component-invalid-'));
+  await assert.rejects(()=>isolatedCore.stageWithLoader(tools,keys,encode({...values,'../out.js':'not installed'}),alt,builtin),/fixture-loader/);
+  assert.equal(global.fetch,saved);
+  // All files are private to scripts/test-report.cjs and deleted by its teardown.
+});
+
+function retryPage(){
+  let pressed=0;
+  const create=(top,height=20)=>({isConnected:true,checkVisibility:()=>true,closest:()=>null,
+    getBoundingClientRect:()=>({left:6,top,width:60,height,right:66,bottom:top+height}),
+    contains(n){return this===n;}});
+  const warning={...create(6),lastChild:{nodeType:3,nodeValue:'EditorLM could not verify your account status. Check your connection and retry.'}};
+  const button={...create(45),textContent:'Retry connection',hasAttribute:()=>false,disabled:false,form:null,
+    classList:{contains:x=>x==='primary'},click:()=>{pressed++;}};
+  const box={...create(5,70),contains:x=>x===warning||x===button,querySelectorAll:()=>[button]};
+  button.parentElement=box;
+  const nodes={'header.panel-head > #account-retry[role="alert"]':box,
+    '#account-retry > p.warning':warning,'button[data-command="refresh-account"]':button};
+  const body={visibilityState:'visible',defaultView:{innerWidth:80,innerHeight:100},
+    querySelectorAll:q=>nodes[q]?[nodes[q]]:[],querySelector:()=>null,elementFromPoint:(_,y)=>y<40?warning:button};
+  const holder={...create(0,100),offsetHeight:100,offsetWidth:60,clientTop:0,clientLeft:0,contentDocument:body};
+  const doc={location:{href:'test'},visibilityState:'visible',getElementById:()=>holder,elementFromPoint:()=>holder};
+  return {button,box,warning,body,holder,doc,read:()=>pressed};
+}
+test('the isolated retry requires a single enabled unobscured retry control and no terms form',()=>{
+  const run=(doc,press)=>require('node:vm').runInNewContext('('+isolatedCore.retryControl.toString()+')(doc,"test",press)',{doc,press});
+  const good=retryPage(),hit=run(good.doc);
+  assert.ok(hit?.warning && hit?.button);
+  assert.equal(good.read(),0);
+  assert.ok(run(good.doc,{allow:'retry-once',checkedAt:Date.now(),hit})?.at>0);
+  assert.equal(good.read(),1);
+  for(const mutate of [
+    s=>s.button.disabled=true,s=>s.button.classList.contains=()=>false,s=>s.button.textContent='Accept',
+    s=>s.button.parentElement=null,s=>s.button.hasAttribute=()=>true,s=>s.button.form={},
+    s=>s.warning.lastChild.nodeValue='Some other error',s=>s.box.querySelectorAll=()=>[s.button,s.button],
+    s=>s.body.querySelector=()=>({}),s=>s.body.defaultView.innerHeight=52,s=>s.doc.visibilityState='hidden',
+    s=>s.body.elementFromPoint=()=>null,s=>s.doc.elementFromPoint=()=>null,s=>s.button.isConnected=false,
+    s=>s.holder.checkVisibility=()=>false,s=>s.doc.location.href='other',s=>s.box.checkVisibility=()=>false
+  ]){
+    const isolated=retryPage();
+    mutate(isolated);
+    assert.equal(run(isolated.doc,{allow:'retry-once',hit,checkedAt:Date.now()}),null);
+    assert.equal(isolated.read(),0);
+  }
+  const cold=retryPage();
+  for (const opts of [{allow:'other',hit},{allow:'retry-once',hit:{...hit,button:null}},
+        {allow:'retry-once',hit,checkedAt:Date.now()-1000}]){
+    assert.equal(run(cold.doc,{checkedAt:Date.now(),...opts}),null);
+  }
+  assert.equal(cold.read(),0);
+});
+function isolatedPair(){
+  const tabs={source:1,preview:1,displayed:1,custom:0,
+    groups:[{column:1,focused:true,active:'source-text',tabs:['source-text']},
+      {column:2,focused:false,active:'preview',tabs:['preview']}]};
+  const panes=[{width:260,height:300,welcome:false,sourceText:true,sourceHit:true,sourceWidth:220,sourceHeight:240},
+    {width:260,height:300,welcome:false,previewText:true,previewHit:true,previewWidth:250,previewHeight:240}];
+  return [{event:'editor-usable',at:10,unobscured:true,login:true},
+    {event:'/workspace-ready',at:11,status:200},{event:'/ready',at:12,status:200},
+    {event:'restored-preview-rendered',at:13},{event:'qa-core-active',at:14,version:'2.8.1',exactPath:true},
+    {event:'restore-watch-start',at:15,...structuredClone(tabs)},
+    {event:'retry-tabs-before',at:5020,...tabs,noSaves:true,exactClean:true},
+    {event:'lab-surfaces',at:5021,visible:true,snapshots:[{home:'sidebar',uninitialized:'present-only',
+      unavailable:'sidebar',retry:'sidebar'}]},
+    {event:'retry-geometry',at:5022,panes,warningVisible:true,uncoveredButton:true}];
+}
+test('a second confirmation of automatic restore is required before authorizing even the test-only retry',()=>{
+  const valid=rows=>isolatedCore.initialPair(rows,labReadiness);
+  assert.equal(valid(isolatedPair()),true);
+  for(const mutate of [a=>a[0].unobscured=false,a=>a[1].status=403,a=>a[5].displayed=0,
+    a=>a[5].at+=1000,a=>a[6].groups[0].tabs.push('welcome'),a=>a[6].groups[0].active='welcome',
+    a=>a[6].noSaves=false,a=>a[6].exactClean=false,a=>a[7].snapshots[0].retry='present-only',
+    a=>a[7].snapshots[0].terms='sidebar',a=>a[7].snapshots[0].unavailable='editor',
+    a=>a[7].visible=false,a=>a[8].uncoveredButton=false,a=>a[8].panes[0].sourceHit=false,
+    a=>a[8].panes[1].previewText=false,a=>a.push(a[8]),a=>a.shift()]){
+    const rows=isolatedPair();mutate(rows);assert.equal(valid(rows),false);
+  }
+  for(const event of ['retry-authorized','retry-pressed','explicit-open','sample-saved','retry-coverage-lost',
+    'restore-interrupted','probe-error-trust'])assert.equal(valid([...isolatedPair(),{event,at:6000}]),false);
+});
+
+test('a supervised retry uses both iframe hit tests, confirms recovery and never clicks a covered or duplicate target',async()=>{
+  async function attempt(mode){
+    const page=retryPage(),draft=isolatedPair(),rows=draft.slice(0,-1),panes=draft.at(-1).panes;
+    const flags=new Set(['retry-requested']);
+    const evaluate=doc=>async code=>require('node:vm').runInNewContext(code,{document:doc});
+    const workbench={panes,covered:0};
+    const frame={url:'test',executeJavaScript:evaluate(page.doc)};
+    const md={url:'md',executeJavaScript:evaluate({})};
+    const framesInSubtree=[md,frame];
+    if(mode==='duplicate')framesInSubtree.push({...frame});
+    const mock={mainFrame:{framesInSubtree,executeJavaScript:evaluate(workbench)},isDestroyed:()=>false,
+      getURL:()=>'/workbench.html'};
+    const win={webContents:mock,isVisible:()=>true,isDestroyed:()=>false,isMinimized:()=>false};
+    const readiness={...labReadiness,markdownFrame:s=>s==='md',usageFrame:s=>s==='test',
+      previewPoint:()=>({x:10,y:10}),paneGeometry:doc=>doc.panes,
+      usagePoint:()=>({x:15,y:20}),inspectLayer:(doc,href,point)=>doc.covered && point.y>35?null:{width:50,height:50}};
+    const note=(event,details)=>rows.push({event,at:Date.now(),...details});
+    const marker=id=>{
+      flags.add(id);
+      if (id==='retry-observed') {
+        if (mode==='late-cover') workbench.covered=1;
+        if (mode==='late-form') page.body.querySelector=()=>({});
+        if (mode==='lost-tab') rows.push({event:'retry-coverage-lost',at:Date.now()});
+        note('retry-authorized');
+        flags.add('retry-allowed');
+      }
+    };
+    if(mode==='covered')workbench.covered=1;
+    if(mode==='early')note('retry-authorized');
+    const action=isolatedCore.retryExperiment(win,readiness,note,()=>rows, id=>flags.has(id),marker,()=>false);
+    if(mode==='ok'){
+      await action;
+      assert.ok(flags.has('retry-finished') && flags.has('retry-reviewed'));
+      assert.equal(page.read(),1);
+      assert.deepEqual(rows.slice(-4).map(e=>e.event),['retry-geometry','retry-authorized','retry-pressed','retry-review-ready']);
+    } else {
+      await assert.rejects(action);
+      assert.equal(page.read(),0);
+      assert.ok(!flags.has('retry-finished') && !flags.has('retry-reviewed'));
+    }
+  }
+  for(const mode of ['ok','early','late-cover','covered','late-form','lost-tab','duplicate']) await attempt(mode);
+});
+test('a retry outside the top-level workbench or behind another layer is never visible',()=>{
+  const page=retryPage(),href='test';
+  const point=isolatedCore.retryControl(page.doc,href).button;
+  const rect={top:5,left:10,right:100,bottom:125,width:90,height:120};
+  const wrapper={src:href,offsetWidth:90,offsetHeight:120,clientTop:0,clientLeft:0,isConnected:true,
+    getBoundingClientRect:()=>rect,checkVisibility:()=>true,closest:()=>null};
+  let side=true,covered=false;
+  const doc={visibilityState:'visible',querySelectorAll:s=>s==='iframe'||(s==='.part.sidebar' && side)?[wrapper]:[],
+    elementFromPoint:()=>covered?null:wrapper};
+  const visible=()=>labReadiness.inspectLayer(doc,href,point,'usage-review');
+  assert.deepEqual(visible(),{width:90,height:120});
+  side=false;assert.equal(visible(),null);
+  side=true;covered=true;assert.equal(visible(),null);
+});
+
+function componentEvidence(mode) {
+  const spec=isolatedCore.identity(mode);
+  const retry=mode==='retry';
+  const shape=isolatedPair(),events=retry?shape:shape.slice(0,6);
+  if(retry)events.push({event:'retry-authorized',at:5025},{event:'retry-pressed',at:5027},
+    {event:'retry-review-ready',at:5050});
+  const tabs=shape[5],panes=shape[8].panes;
+  events.push({event:'lab-surfaces',at:5051,visible:true,snapshots:[{home:'sidebar',active:'present-only',
+    terms:'sidebar',uninitialized:'sidebar'}]}, {...tabs,event:'tabs-at-measurement',at:10100},
+    {event:'pane-geometry',at:10200,review:true,panes},
+    {...tabs,event:'tabs-before-explicit-open',at:10201},
+    ...['restored-source','restored-preview','restored-content','explicit-open'].map((event,i)=>({event,at:10202+i})));
+  const snapshot={version:spec.version,count:spec.count,tree:spec.tree,extensionJs:spec.extensionJs};
+  const base={vsixSha256:'ccb04635356d652794b1a1133ad5c99814d5b281e68a54357804bf59373b996b'};
+  const main={vsixSha256:'96e21e429a58e79532a16fc5926ab8c5be2728ca8821e08e597f39958adb0acb'};
+  const status={invalidSessionRejected:1,accepted:1,rejected:0};
+  return {labCore:spec,releaseEligible:false,liveBilling:false,mode:'development-component-only',
+    descriptorHashes:{'desktop-ocr.json':'2'.repeat(64),'desktop-service.json':'3'.repeat(64)},
+    descriptorLfHashes:{'desktop-ocr.json':'4'.repeat(64),'desktop-service.json':'5'.repeat(64)},
+    accountScenario:'loopback-fixture',coreProof:{base:'2.8.0',fixture:spec,snapshot,testKeyAccepted:true,
+      installedTrustDenied:true,installedTrustUnchanged:true,networkRequests:0,isolatedLoader:true,
+      loaderPending:true,releaseEligible:false,archiveSha256:'1'.repeat(64)},
+    runs:[{phase:'before',startedAt:1,closedAt:6,version:'2.7.65',events:[{event:'sample-saved',at:5}],
+      componentObservation:{installed:base,copy:base,unchanged:true}},
+      {phase:'after',startedAt:7,closedAt:10300,version:'2.8.0',events,componentObservation:{installed:main,copy:snapshot,unchanged:true}}],
+    provider:{syntheticAccount:{source:'loopback-fixture',liveBilling:false,grantsServiceAccess:false,...(retry?{outage:true}:{}),
+      before:{...status,refusedAt:2,firstReadAt:3},after:{...status,refusedAt:8,firstReadAt:retry?5040:9,
+        ...(retry?{unavailableAt:12,lastUnavailableAt:14,unavailableCount:2,restoredAt:5024}:{})}}}};
+}
+test('active and recovered reports cannot be exchanged or qualify an installed release',()=>{
+  const provider=require('./windows-update-lab-provider.cjs');
+  for(const mode of ['active','retry']){
+    const lab=componentEvidence(mode);
+    const valid=record=>isolatedCore.verifyCorePhase(isolatedCore.identity(mode),record,labReadiness) &&
+      provider.verifiedAccount(record.provider,record.runs);
+    assert.equal(valid(lab),true);
+    assert.equal(provider.accountStatusMarker(lab.provider,lab.runs),'present-only');
+    assert.equal(valid(componentEvidence(mode==='retry'?'active':'retry')),false);
+    for (const change of [
+      x=>x.releaseEligible=true,x=>x.liveBilling=true,x=>x.coreProof.networkRequests=1,
+      x=>delete x.descriptorHashes['desktop-ocr.json'],x=>x.descriptorHashes.other='4'.repeat(64),
+      x=>delete x.descriptorLfHashes['desktop-service.json'],x=>x.descriptorLfHashes.other='6'.repeat(64),
+      x=>x.coreProof.installedTrustDenied=false,x=>x.coreProof.installedTrustUnchanged=false,
+      x=>x.coreProof.loaderPending=false,x=>x.coreProof.isolatedLoader=false,x=>x.labCore.tree='2'.repeat(64),
+      x=>x.runs[0].events.push({event:'sample-saved',at:5}),x=>x.runs[1].componentObservation.installed.vsixSha256='',
+      x=>x.runs[1].events.push({event:'sample-saved',at:9}),x=>x.runs[1].events[4].exactPath=false,
+      x=>x.runs[1].events.find(r=>r.event==='pane-geometry').review=false,
+      x=>x.runs[1].events.findLast(r=>r.event==='lab-surfaces').snapshots[0].terms='present-only',
+      x=>x.runs[1].events.splice(3,0,{event:'lab-context',groups:[{selected:'welcome'}],at:13}),
+      x=>x.runs[1].events.push({event:'explicit-open',at:15}),
+      ...(mode==='retry'?[x=>x.runs[1].events.find(r=>r.event==='retry-pressed').at=5041,
+        x=>x.runs[1].events.find(r=>r.event==='retry-review-ready').at=5290,
+        x=>x.provider.syntheticAccount.after.unavailableCount=0]:[])
+    ]){const bad=structuredClone(lab);change(bad);assert.equal(valid(bad),false,String(change));}
+  }
 });

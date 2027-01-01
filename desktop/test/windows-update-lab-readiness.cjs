@@ -123,7 +123,7 @@ function usageFrame(href) {
       url.searchParams.get('extensionId')?.toLowerCase()==='editorlm.editorlm' && !!url.searchParams.get('id');
   } catch {return false;}
 }
-function usagePoint(doc,expected) {
+function usagePoint(doc,expected,layout=false) {
   const frame=doc.getElementById('active-frame'), body=frame?.contentDocument;
   const visible=node=>node?.isConnected && node.checkVisibility({opacityProperty:true,visibilityProperty:true}) &&
     !node.closest('[hidden],[inert],[aria-hidden="true"]');
@@ -155,7 +155,17 @@ function usagePoint(doc,expected) {
   if (!heading.contains(body.elementFromPoint(x,y))) return null;
   const at={x:box.left+(frame.clientLeft+x)*box.width/frame.offsetWidth,
     y:box.top+(frame.clientTop+y)*box.height/frame.offsetHeight};
-  return doc.elementFromPoint(at.x,at.y)===frame?at:null;
+  if (doc.elementFromPoint(at.x,at.y)!==frame) return null;
+  if (layout) at.controls=[...boxes,button].map(control=>{
+    const b=control.getBoundingClientRect();
+    if (b.top<0 || b.bottom>body.defaultView.innerHeight) return 'scroll';
+    const cx=b.left+b.width/2,cy=b.top+b.height/2;
+    if (!control.contains(body.elementFromPoint(cx,cy))) return 'unproven';
+    const p={x:box.left+(frame.clientLeft+cx)*box.width/frame.offsetWidth,
+      y:box.top+(frame.clientTop+cy)*box.height/frame.offsetHeight};
+    return doc.elementFromPoint(p.x,p.y)===frame?p:'unproven';
+  });
+  return at;
 }
 
 const restoreWatchMs=5000;
@@ -302,7 +312,7 @@ function observeLifetime(app,win,note,expected) {
     return false;
   };
 }
-async function observeWorkbench(win,note,marker,stage,closing,panesRequested=()=>false,checkReview=false) {
+async function observeWorkbench(win,note,marker,stage,closing,panesRequested=()=>false,checkReview=false,layout=false) {
   const evaluate=async (frame,fn,...args)=>{
     const params=['document',...args.map(x=>JSON.stringify(x))].join(',');
     try {return await Promise.race([frame.executeJavaScript('('+fn.toString()+')('+params+')'),wait(600,null)]);}
@@ -339,24 +349,35 @@ async function observeWorkbench(win,note,marker,stage,closing,panesRequested=()=
           if (point && !frame.detached && frame.url===url) break;
           point=null;
         }
-        let review;
+        let review,reviewLayout;
         if (checkReview) {
           let hits=0;
           for(const frame of main.framesInSubtree) {
             if(frame.detached || frame.isDestroyed?.() || !usageFrame(frame.url)) continue;
-            const href=frame.url,at=await evaluate(frame,usagePoint,href);
+            const href=frame.url,at=await evaluate(frame,usagePoint,href,layout);
             if (closing()) return;
             if (!at || !Number.isFinite(at.x) || !Number.isFinite(at.y)) continue;
             const size=await evaluate(main,inspectLayer,href,at,'usage-review');
             if (closing()) return;
-            if (size?.width>0 && size.height>0 && !frame.detached && frame.url===href) hits++;
+            if (size?.width>0 && size.height>0 && !frame.detached && frame.url===href) {
+              if(layout && at.controls?.length===3) {
+                reviewLayout=[];
+                for(const control of at.controls) {
+                  if(control==='scroll'||control==='unproven'){reviewLayout.push(control);continue;}
+                  const outer=await evaluate(main,inspectLayer,href,control,'usage-review');
+                  if(closing()) return;
+                  reviewLayout.push(outer?.width>0 && outer.height>0?'visible':'unproven');
+                }
+              }
+              if(!frame.detached && frame.url===href) hits++;
+            }
           }
           review=hits===1 && win.isVisible() && !win.isMinimized();
         }
         const panes=await evaluate(main,paneGeometry,url,point);
         if (closing()) return;
         if (panes) {
-          note('pane-geometry',{panes,review});
+          note('pane-geometry',{panes,review,...(review && layout ? {reviewLayout}:{})});
           marker('panes');
           measured=true;
         }
@@ -476,7 +497,10 @@ function inspectStartupMarkers(doc, expected) {
   const frame=doc.getElementById('active-frame'), body=frame?.contentDocument;
   if (!body) return null;
   const nodes={}, one=selector=>{const hits=body.querySelectorAll(selector);return hits.length===1?hits[0]:null;};
-  const warning=one('header.panel-head > p.warning');
+  const plain=one('header.panel-head > p.warning');
+  const nested=one('header.panel-head > #account-retry[role="alert"] > p.warning');
+  if (plain && nested) return null;
+  const warning=plain || nested;
   const fixed=warning?.lastChild?.nodeType===3 ? warning.lastChild.nodeValue : '';
   const active=one('header.panel-head > p.status.account-active');
   const project=one('header.panel-head > p.status:first-child');

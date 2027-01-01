@@ -16,7 +16,7 @@ exports.activate = function (context) {
   const ordinal=process.env.EDITORLM_LAB_REPEAT;
   const name=require('../../out/lab-startup.cjs').repeatId(stage,ordinal);
   const flag = x => path.join(root,name+'-'+x);
-  const {base,offer,pin,measureStartup} = JSON.parse(fs.readFileSync(path.join(root,'lab.json'),'utf8'));
+  const {base,offer,pin,measureStartup,labCore,syntheticAccount} = JSON.parse(fs.readFileSync(path.join(root,'lab.json'),'utf8'));
   const file = path.join(root,'home','Documents','sample','work','sample.md');
   const text = '# QA draft\n\nSaved text.\n', addition = 'Preserved after update.\n';
   const events = path.join(root,name+'.events');
@@ -41,10 +41,18 @@ exports.activate = function (context) {
       require('../../out/lab-observer.cjs').observeStartupContext(vscode,context,core,file,note);
     }
     await until('native-ready', () => fs.existsSync(flag('ready')) && core?.isActive && agent?.isActive);
-    check(core.packageJSON.version === (stage === 'before' ? base : offer.version) &&
+    const fixture=stage==='after' && labCore;
+    if (fixture) check(!ordinal && !measureStartup && syntheticAccount===true && base==='2.7.65' && offer.version==='2.8.0' &&
+      require('node:util').isDeepStrictEqual(require('../../out/lab-isolation.cjs').identity(fixture.mode),fixture),'core-identity');
+    check(core.packageJSON.version === (stage === 'before' ? base : fixture ? fixture.version : offer.version) &&
       agent.packageJSON.version === pin,'active-version');
     check(!path.relative(path.join(root,'copy-'+stage,'resources/app/extensions/editorlm'),core.extensionPath),
       'core-path');
+    if (fixture) {
+      check(!path.relative(fs.realpathSync.native(core.extensionPath),core.extensionPath),'linked-core');
+      fs.appendFileSync(events,JSON.stringify({event:'qa-core-active',at:Date.now(),exactPath:true,
+        version:core.packageJSON.version})+'\n');
+    }
     log('active-core-agent');
     const config = vscode.workspace.getConfiguration();
     check(config.get('editor.fontSize')===17 && config.get('files.autoSave')==='off' &&
@@ -126,6 +134,31 @@ exports.activate = function (context) {
               !groups.some(g=>g.active==='source-text') || !groups.some(g=>g.active==='preview')) lost=true;
         } while(Date.now()<end);
         if (lost) log('restore-interrupted');
+        if (fixture?.mode==='retry') {
+          step='retry-preservation';
+          const clean=()=>{
+            const seen=counts(),doc=vscode.workspace.textDocuments.find(d=>same(d.uri));
+            return !saves && doc && !doc.isDirty && doc.getText()===text+addition &&
+              fs.readFileSync(file,'utf8')===text+addition && seen.displayed===1 && seen.source===1 &&
+              seen.preview===1 && seen.groups.length===2 && !seen.groups.some(g=>g.tabs.includes('welcome')) &&
+              seen.groups.some(g=>g.active==='source-text') && seen.groups.some(g=>g.active==='preview');
+          };
+          check(!lost && clean(),'retry-visible-pair');
+          fs.appendFileSync(events,JSON.stringify({event:'retry-tabs-before',at:Date.now(),...counts(),
+            exactClean:true,noSaves:true})+'\n');
+          fs.writeFileSync(flag('retry-requested'),'1',{flag:'wx'});
+          const cutoff=Date.now()+35000;
+          let finish;
+          while(Date.now()<cutoff) {
+            await wait(100);
+            if(!clean()){log('retry-coverage-lost');throw Error('lost-pair');}
+            if(fs.existsSync(flag('retry-reviewed'))) {
+              finish??=Date.now()+restoreWatchMs;
+              if(Date.now()>=finish) break;
+            }
+          }
+          check(finish && Date.now()>=finish && fs.existsSync(flag('retry-finished')) && clean(),'retry-insufficient');
+        }
       }
       await snapshot('tabs-before-explicit-open');
       const {source,preview,displayed}=counts();

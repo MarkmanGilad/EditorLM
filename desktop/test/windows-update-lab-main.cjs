@@ -180,7 +180,16 @@ function observe() {
             fs.existsSync(join(root,name+'-confirmed')) && fs.existsSync(join(root,name+'-quit')));
           const panesRequested=()=>fs.existsSync(join(root,name+'-request-panes'));
           const checkReview=!ordinal && stage==='after' && requiresReview(settings.offer.version);
-          observeWorkbench(win,note,marker,ordinal?'after':stage,closing,panesRequested,checkReview).catch(()=>invalid('workbench-observer'));
+          observeWorkbench(win,note,marker,ordinal?'after':stage,closing,panesRequested,checkReview,!!settings.labCore).catch(()=>invalid('workbench-observer'));
+          if (checkReview && settings.labCore?.mode==='retry' && settings.syntheticAccount===true &&
+              !settings.measureStartup && settings.base==='2.7.65' && settings.offer?.version==='2.8.0') {
+            const isolation=require('./lab-isolation.cjs');
+            if(!require('node:util').isDeepStrictEqual(isolation.identity('retry'),settings.labCore)) return invalid('core-retry-identity');
+            const readRows=()=>fs.readFileSync(events,'utf8').trim().split(/\r?\n/).map(s=>JSON.parse(s));
+            const has=key=>fs.existsSync(join(root,name+'-'+key));
+            isolation.retryExperiment(win,require('./lab-observer.cjs'),note,readRows,has,marker,closing)
+              .catch(error=>invalid(error.labError||'core-retry-failed'));
+          }
         }
       }
     });

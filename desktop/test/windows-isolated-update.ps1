@@ -14,7 +14,8 @@ param(
  [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$InstallerSha256,
  [Parameter(Mandatory)][string]$Agents,
  [string]$RegistrationContract, [string]$RegistrationSha256, [switch]$StageOnly,
- [object]$PreviousAccess, [switch]$NativeRelaunch, [string]$HostDigest, [switch]$MeasureStartup, [switch]$SyntheticAccount
+ [object]$PreviousAccess, [switch]$NativeRelaunch, [string]$HostDigest, [switch]$MeasureStartup, [switch]$SyntheticAccount,
+ [object]$LabCore, [string]$LabVsix
 )
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
@@ -126,6 +127,16 @@ try {
   $media['openai.chatgpt-'+$agent.version+'@win32-x64.vsix']=$agent.windows
   $media['openai.codex-audio-'+$audio.version+'.vsix']=$audio.sha256
  }
+ if ($LabCore -or $LabVsix) {
+  if(!$SyntheticAccount -or !$LabCore -or !$LabVsix -or $Base -cne '2.7.65' -or $Target -cne '2.8.0' -or
+     $LabCore.mode -cnotin @('active','retry') -or $LabCore.version -cne '2.8.1' -or
+     (Split-Path -Leaf $LabVsix) -cne 'editorlm-2.8.1.vsix' -or $LabVsix -match 'Dropbox' -or
+     (Get-Item -LiteralPath $LabVsix).LinkType -or (Get-Item -LiteralPath $LabVsix).Length -ne $LabCore.bytes -or
+     $LabCore.vsixSha256 -cnotmatch '^[a-f0-9]{64}$' -or
+     @(Get-Item -LiteralPath $LabVsix -Stream *|Where-Object Stream -eq 'Zone.Identifier').Count) {throw 'Invalid core experiment'}
+  $summary['labCore']=$LabCore
+  $media['editorlm-2.8.1.vsix']=$LabCore.vsixSha256
+ }
  $labSession=New-PSSession -VMId $VMId -Credential $Credential
  $lab=Invoke-Command -Session $labSession -ArgumentList $record.guest,$Base,([bool]$StageOnly),$runId,$VMId.Guid,$record.diskId -ScriptBlock {
   param($folder,$base,$preflight,$run,$identity,$disk)
@@ -152,7 +163,7 @@ try {
   [pscustomobject]@{assets=$assets;dir=$unique.FullName}
  }
  foreach($name in $media.Keys){
-  $inputFile=if($name -eq $candidate.Name){$candidate.FullName}else{Join-Path $Agents $name}
+  $inputFile=if($name -eq $candidate.Name){$candidate.FullName}elseif($LabCore -and $name -ceq 'editorlm-2.8.1.vsix'){$LabVsix}else{Join-Path $Agents $name}
   if((Get-LabSha $inputFile) -ne $media[$name]){throw 'Input does not match the independently pinned hash'}
   $dest=Join-Path $lab.assets $name
   $exists=Invoke-Command -Session $labSession -ArgumentList $dest -ScriptBlock {param($f);Test-Path -LiteralPath $f}
@@ -178,6 +189,7 @@ try {
  if($NativeRelaunch){$config.nativeRelaunch=$true}
  if($MeasureStartup){$config.measureStartup=$true}
  if($SyntheticAccount){$config.syntheticAccount=$true}
+ if($LabCore){$config.labCore=$LabCore}
  if($PreviousAccess){
   foreach($prop in $PreviousAccess.PSObject.Properties) {
    if($prop.Name -cnotmatch '^[a-z0-9.-]+[.](js|cjs|html|json|css)$' -or $prop.Value -cnotmatch '^[a-f0-9]{64}$'){throw 'Invalid previous source pin'}
@@ -199,6 +211,7 @@ try {
   $node
  }
  $support=@('windows-update-lab.cjs','windows-update-lab-main.cjs','windows-update-lab-readiness.cjs','windows-update-lab-startup.cjs','windows-update-lab-native.cjs','windows-update-lab-provider.cjs','windows-update-lab-probe.cjs','scripts\test-report.cjs')
+ if($LabCore){$support+='windows-update-lab-isolation.cjs'}
  foreach($name in $support){
   $src=if($name.StartsWith('scripts\')){Join-Path $repo $name}else{Join-Path $PSScriptRoot $name}
   $dest=Join-Path $lab.dir $name

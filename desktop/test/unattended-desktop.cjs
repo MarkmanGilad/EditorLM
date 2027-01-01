@@ -315,6 +315,12 @@ function labTimings(host, guest, lab) {
     isDeepStrictEqual(lab.baseSourceDigests,host.inputs.baseAccess || digests) &&
     isDeepStrictEqual(guest.details,lab), 'wrong-guest-probe');
   const stats = lab.provider;
+  if (host.labCore) {
+    must(host.accountScenario==='loopback-fixture' && isDeepStrictEqual(host.labCore,guest.labCore) &&
+      require('./windows-update-lab-isolation.cjs').verifyCorePhase(host.labCore,lab,require('./windows-update-lab-readiness.cjs')),
+      'development-core-unverified');
+  } else must(guest.labCore===undefined && lab.labCore===undefined && lab.coreProof===undefined &&
+      stats.syntheticAccount?.outage===undefined,'unexpected-core-experiment');
   if (host.accountScenario==='loopback-fixture') {
     must(guest.accountScenario===host.accountScenario && lab.accountScenario===host.accountScenario &&
       lab.supplementalStartup===undefined && requiresReview(host.inputs.after.version) &&
@@ -390,6 +396,13 @@ function summarize(host, guestStatus, record, revision, evidence = {}) {
     out.liveBilling=false;
     out.stages.syntheticAccount='not-run';
   }
+  if (host.labCore) {
+    must(offline && host.accountScenario==='loopback-fixture','invalid-core-experiment');
+    out.labCore=host.labCore;
+    out.releaseEligible=false;
+    out.experiment='development-component-only';
+    out.stages.developmentCore='not-run';
+  }
   if (host.reason) out.reason = host.reason;
   if (host.registration.missing) out.missing = host.registration.missing;
   out.cleanSource = host.cleanSource === true;
@@ -454,6 +467,7 @@ function summarize(host, guestStatus, record, revision, evidence = {}) {
       out.labTimingMs = labTimings(host, r, evidence.lab);
       if (host.accountScenario) {
         out.stages.syntheticAccount='verified-local-only';
+        if (host.labCore) out.stages.developmentCore='verified-local-only';
         out.accountStatusMarker=require('./windows-update-lab-provider.cjs').accountStatusMarker(evidence.lab.provider,evidence.lab.runs);
       }
       out.stages.visibleEditor = 'observed';
@@ -606,9 +620,15 @@ if (require.main === module) {
       must(args[0]==='offline','unexpected-account-fixture');
       args.pop();
     }
+    const coreFlag=/^--lab-core-(active|retry)$/.exec(args.at(-1));
+    if (coreFlag) {
+      must(synthetic && args[3]==='2.7.65' && args.length===5,'unexpected-core-experiment');
+      args.pop();
+    }
     must(args.length === 3 || (args.length===4 && /^\d+\.\d+\.\d{1,4}$/.test(args[3])),'unexpected-extra-input');
     const host = prepare(report,...args);
     if (synthetic) host.accountScenario='loopback-fixture';
+    if (coreFlag) host.labCore=require('./windows-update-lab-isolation.cjs').identity(coreFlag[1]);
     console.log('Host record SHA256: ' + save(report,'unattended-host.json',host));
     process.exitCode = hostCode(host);
   }

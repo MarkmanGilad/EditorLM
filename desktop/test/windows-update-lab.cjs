@@ -186,11 +186,15 @@ function verifyApp(version) {
     'out/editorlm-access/updates.cjs','out/vs/workbench/workbench.desktop.main.js'].map(n=>[n,sha(fs.readFileSync(join(original,n)))]));
 }
 
-function makeCopy(phase, deployment, pins, account) {
+async function makeCopy(phase, deployment, pins, account) {
+  const core=phase==='after' && cfg.labCore;
   const dir = copyPath(phase);
   check(!fs.existsSync(dir),'copy-exists');
   fs.cpSync(install,dir,{recursive:true,force:false,errorOnExist:true,filter:from => {
     const rel = path.relative(install,from).replaceAll('\\','/');
+    // The new copy has no copy of the source extension when selecting an
+    // independently verified lab core. Never overwrite an installed file.
+    if (core && rel==='resources/app/extensions/editorlm') return false;
     // The two operator descriptors are not part of the shared VSIX.
     if (account && /^resources\/app\/extensions\/editorlm\/desktop-(service|ocr)\.json$/i.test(rel)) return false;
     if (/^resources\/app\/editorlm-runtime\/(?:office|ffmpeg|pandoc)(?:\/|$)/i.test(rel) ||
@@ -213,6 +217,13 @@ function makeCopy(phase, deployment, pins, account) {
   fs.copyFileSync(join(__dirname,'windows-update-lab-startup.cjs'),join(out,'lab-startup.cjs'),fs.constants.COPYFILE_EXCL);
   fs.writeFileSync(join(out,'lab.mjs'),"import './lab.cjs';\nimport './main.js';\n",{flag:'wx'});
   write(join(out,'editorlm-access/deployment.json'),deployment);
+  if (core) {
+    check(account && !fs.existsSync(join(app,'extensions/editorlm')),'nonempty-fixture-core');
+    fs.copyFileSync(join(__dirname,'windows-update-lab-isolation.cjs'),join(out,'lab-isolation.cjs'),fs.constants.COPYFILE_EXCL);
+    result.coreProof=await require('./windows-update-lab-isolation.cjs').stageTestCore({
+      app,original,root,file:join(assets,'editorlm-2.8.1.vsix'),mode:core.mode,env});
+    save();
+  }
   if (account) stageAccount(app,deployment.origin,account.stage(phase));
 }
 
@@ -242,7 +253,12 @@ async function launch(phase, version, deployment, stats, repeat=0, account) {
   const initial=phase==='before' && !repeat;
   stage((repeat?'reuse-':'copy-')+name);
   const pins = verifyApp(version);
-  if (!repeat) makeCopy(phase,deployment,pins,account);
+  const core=phase==='after' && cfg.labCore;
+  const isolation=core && require('./windows-update-lab-isolation.cjs');
+  const observedCopy=()=>core ?
+    isolation.observedTree(join(copyPath(phase),'resources/app/extensions/editorlm'),core) :
+    observedComponent(join(copyPath(phase),'resources/app'),version);
+  if (!repeat) await makeCopy(phase,deployment,pins,account);
   else {
     check(cfg.measureStartup===true && cfg.nativeRelaunch!==true,'unexpected-timing-attempt');
     verifyScope();
@@ -254,8 +270,8 @@ async function launch(phase, version, deployment, stats, repeat=0, account) {
   const run = {phase,version};
   if (!repeat && !cfg.measureStartup) {
     const installed=observedComponent(original,version);
-    const copy=observedComponent(join(copyPath(phase),'resources/app'),version);
-    check(JSON.stringify(installed)===JSON.stringify(copy),'component-observation-mismatch');
+    const copy=observedCopy();
+    check(JSON.stringify(core?result.coreProof.snapshot:installed)===JSON.stringify(copy),'component-observation-mismatch');
     run.componentObservation={installed,copy};
   }
   if (repeat) {run.repeat=repeat;cycles.push(run);}
@@ -279,12 +295,27 @@ async function launch(phase, version, deployment, stats, repeat=0, account) {
   let stopped = false;
   child.once('error',()=>{stopped=true;});
   child.once('exit',()=>{stopped=true;});
-  let last = -1, transferred = false;
+  let last = -1, transferred = false, retryAuthorized=false;
   try {
     while (!stopped && Date.now()-start < (repeat?145000:330000)) {
       await wait(750);
       if (cfg.syntheticAccount) offline();
       const lines = history(name);
+      if (core?.mode==='retry' && !retryAuthorized && fs.existsSync(join(root,'after-retry-observed'))) {
+        verifyScope();
+        const proof=stats.syntheticAccount;
+        check(proof?.outage===true && proof.after.unavailableCount>0 && !proof.after.accepted &&
+          proof.before.invalidSessionRejected===1 && proof.after.invalidSessionRejected===1 &&
+          proof.before.rejected===0 && proof.after.rejected===0 && proof.before.accepted>0 &&
+          text(sample)==='# QA draft\n\nSaved text.\nPreserved after update.\n' &&
+          result.runs[0].events.filter(e=>e.event==='sample-saved').length===1 &&
+          isolation.initialPair(lines,require('./windows-update-lab-readiness.cjs')),'invalid-retry-observation');
+        const restoredAt=account.restore();
+        check(Number.isSafeInteger(restoredAt) && restoredAt>=proof.after.lastUnavailableAt,'invalid-restoration');
+        retryAuthorized=true;
+        fs.appendFileSync(join(root,'after.events'),JSON.stringify({event:'retry-authorized',at:Date.now()})+'\n');
+        fs.writeFileSync(join(root,'after-retry-allowed'),'1',{flag:'wx'});
+      }
       if (initial && !transferred && fs.existsSync(join(root,'before-handoff-request'))) {
         // Only this test supervisor can accept the lab request. There is no
         // path or executable argument in the request. It never opens a file.
@@ -335,7 +366,7 @@ async function launch(phase, version, deployment, stats, repeat=0, account) {
   check(JSON.stringify(verifyApp(version)) === JSON.stringify(pins),'installed-files-changed');
   if (run.componentObservation) {
     const installed=observedComponent(original,version);
-    const copy=observedComponent(join(copyPath(phase),'resources/app'),version);
+    const copy=observedCopy();
     check(JSON.stringify({installed,copy})===JSON.stringify(run.componentObservation),'observed-component-changed');
     run.componentObservation.unchanged=true;
     save();
@@ -543,6 +574,17 @@ async function exercise() {
     check(cfg.syntheticAccount===true && !cfg.nativeRelaunch && !cfg.measureStartup && requiresReview(target),'account-mode');
     result.accountScenario='loopback-fixture';
   }
+  if (cfg.labCore!==undefined) {
+    check(cfg.syntheticAccount===true && !cfg.nativeRelaunch && !cfg.measureStartup &&
+      base==='2.7.65' && target==='2.8.0' &&
+      cfg.sha256==='0c139ef6004d34c2df9affaac9cadc1b20991065f2b38ed2b99541c3eb673e82' &&
+      require('node:util').isDeepStrictEqual(cfg.labCore,require('./windows-update-lab-isolation.cjs').identity(cfg.labCore.mode)),
+      'invalid-development-core');
+    result.mode='development-component-only';
+    result.releaseEligible=false;
+    result.liveBilling=false;
+    result.labCore=cfg.labCore;
+  }
   result.installerSha256 = await digest(media);
   check(result.installerSha256===cfg.sha256,'lab-media-hash');
   verifyApp(base);
@@ -577,12 +619,12 @@ async function exercise() {
     fs.mkdirSync(folder,{recursive:true});fs.copyFileSync(vsix,join(folder,id+'.vsix'),fs.constants.COPYFILE_EXCL);
   }
   const lab=await startLab({media,offer,leaseExpiry:lease.leaseExpiry,installedKey:production.publicKey,
-    synthetic:cfg.syntheticAccount===true});
+    synthetic:cfg.syntheticAccount===true,accountOutage:cfg.labCore?.mode==='retry'});
   result.provider=lab.stats;
   try {
     const measure=cfg.measureStartup===true;
     write(join(root,'lab.json'),{base,offer,pin,runId:cfg.runId,origin:lab.deployment.origin,measureStartup:measure,
-      ...(lab.account?{syntheticAccount:true}:{})});
+      ...(lab.account?{syntheticAccount:true}:{}),...(cfg.labCore?{labCore:cfg.labCore}:{})});
     async function restarts(phase,version) {
       if (!measure) return;
       result.supplementalStartup=true;
@@ -613,6 +655,21 @@ async function exercise() {
     verifyApp(target);
     check(json(join(access,'deployment.json')).publicKey===production.publicKey,'changed-issuer');
     passed('targetVerified');
+    if (cfg.labCore) {
+      // Hash the original 2.8.0 descriptors in place. Neither file is copied
+      // into the test core, interpreted, logged or returned to the controller.
+      result.descriptorHashes={};
+      result.descriptorLfHashes={};
+      for (const name of ['desktop-service.json','desktop-ocr.json']) {
+        const file=join(original,'extensions/editorlm',name);
+        check(fs.lstatSync(file).isFile() && !path.relative(real(file),file),'invalid-base-descriptor');
+        check(fs.statSync(file).size<=65536,'oversize-base-descriptor');
+        const bytes=fs.readFileSync(file);
+        result.descriptorHashes[name]=sha(bytes);
+        result.descriptorLfHashes[name]=sha(bytes.toString('utf8').replace(/\r\n/g,'\n'));
+      }
+      save();
+    }
     await launch('after',target,lab.deployment,lab.stats,0,lab.account);
     await restarts('after',target);
     windows('after-reopen');
@@ -629,6 +686,11 @@ async function exercise() {
       !after.some(e=>e.event==='sample-saved'),'automatic-restore');
     if (requiresReview(target)) check(stableReview(result.runs[1]),'sidebar-restore-unverified');
     if (cfg.syntheticAccount) check(verifiedAccount(lab.stats,result.runs),'account-fixture-unverified');
+    if (cfg.labCore) {
+      check(require('./windows-update-lab-isolation.cjs').verifyCorePhase(cfg.labCore,result,
+        require('./windows-update-lab-readiness.cjs')),'development-core-unverified');
+      passed('developmentCore');
+    } else check(lab.stats.syntheticAccount?.outage===undefined,'unexpected-lab-outage');
     passed('automaticRestore');
   } finally {await lab.close();}
   result.passed=true;

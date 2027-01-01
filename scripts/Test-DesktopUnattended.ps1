@@ -16,6 +16,7 @@ param(
     # Relaunch is a separate installer-only trial. It cannot replace Offline.
     [ValidateSet('Check','Offline','Relaunch')][string]$Mode = 'Check',
     [object]$Credential, [switch]$NewGuest, [switch]$MeasureStartup, [switch]$SyntheticAccount,
+    [ValidateSet('active','retry')][string]$LabCore, [string]$LabVsix,
     [ValidatePattern('^\d+\.\d+\.\d{1,4}$')][string]$PreviousBase
 )
 $ErrorActionPreference = 'Stop'
@@ -124,11 +125,26 @@ try {
     if ($SyntheticAccount -and ($Mode -cne 'offline' -or !$NewGuest -or $MeasureStartup)) {
         throw 'Synthetic account observations require a separate Offline -NewGuest run'
     }
+    if ($LabCore -or $LabVsix) {
+        if (!$SyntheticAccount -or $PreviousBase -cne '2.7.65' -or $LabCore -cnotin @('active','retry') -or !$LabVsix) {
+            throw 'Only the separate isolated development-core experiment is supported'
+        }
+        Confirm-LocalInput $LabVsix
+        $review = (node -p "JSON.stringify(require('./desktop/test/windows-update-lab-isolation.cjs').identity('$LabCore'))") | ConvertFrom-Json
+        if ($LASTEXITCODE -or !$review -or $review.mode -cne $LabCore -or $review.version -cne '2.8.1' -or
+            (Split-Path -Leaf $LabVsix) -cne 'editorlm-2.8.1.vsix' -or $LabVsix -match 'Dropbox' -or
+            (Get-Item -LiteralPath $LabVsix).Length -ne $review.bytes -or
+            (Get-FileHash -LiteralPath $LabVsix).Hash -ne $review.vsixSha256 -or
+            @(Get-Item -LiteralPath $LabVsix -Stream *|Where-Object Stream -eq 'Zone.Identifier').Count) {
+            throw 'Unverified local QA VSIX'
+        }
+    }
     $operator = 'desktop/test/unattended-desktop.cjs'
     $development = Join-Path $env:LOCALAPPDATA 'EditorLM\Development'
     Confirm-LocalInput $env:LOCALAPPDATA $true
     $local = @($operator,'prepare',$Mode,$revision,$development)
     if ($PreviousBase) { $local += $PreviousBase }
+    if ($LabCore) { $local += ('--lab-core-' + $LabCore) }
     if ($SyntheticAccount) { $local += '--synthetic-account' }
     $hostRun = Invoke-ReportedNode 'desktop-qa-local' $local
     $hostFile = Join-Path $hostRun.Folder 'unattended-host.json'
@@ -147,6 +163,12 @@ try {
         if ($SyntheticAccount) {
             if ($record.accountScenario -cne 'loopback-fixture') { throw 'Wrong host account scenario' }
         } elseif ($null -ne $record.accountScenario) { throw 'Unexpected host account scenario' }
+        if ($LabCore) {
+            if ($record.labCore.mode -cne $LabCore -or $record.labCore.vsixSha256 -cne $review.vsixSha256 -or
+                $record.inputs.after.version -cne '2.8.0' -or $record.inputs.after.source -cne 'c2b5ea4349ee500e2dbf6854bb1717072eb7b328') {
+                throw 'Wrong development test identity'
+            }
+        } elseif ($null -ne $record.labCore) { throw 'Unexpected development override' }
         $inputs = Get-GuestInputs
         $missing = @($inputs.Missing)
         if (!$missing.Count) {
@@ -175,6 +197,10 @@ try {
                 if ($Mode -ceq 'offline') {
                     if ($MeasureStartup) { $guestParams.MeasureStartup = $true }
                     if ($SyntheticAccount) { $guestParams.SyntheticAccount = $true }
+                    if ($LabCore) {
+                        $guestParams.LabCore = $record.labCore
+                        $guestParams.LabVsix = $LabVsix
+                    }
                     $guestParams.RegistrationContract = Join-Path $hostRun.Folder 'registration-contract.json'
                     $guestParams.RegistrationSha256 = $record.registration.sha256
                     if ((Get-FileHash -LiteralPath $guestParams.RegistrationContract -Algorithm SHA256).Hash -ne $guestParams.RegistrationSha256 -or
