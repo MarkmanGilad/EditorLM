@@ -13,11 +13,13 @@ exports.activate = function (context) {
   const stage = process.env.EDITORLM_LAB_STAGE;
   if (path.relative(path.join(root,'copy-'+stage,'resources/app/extensions/lab-only.update-observer'),__dirname) ||
       context.extensionMode!==vscode.ExtensionMode.Production) throw Error('Unexpected probe location');
-  const flag = x => path.join(root,stage+'-'+x);
+  const ordinal=process.env.EDITORLM_LAB_REPEAT;
+  const name=require('../../out/lab-startup.cjs').repeatId(stage,ordinal);
+  const flag = x => path.join(root,name+'-'+x);
   const {base,offer,pin} = JSON.parse(fs.readFileSync(path.join(root,'lab.json'),'utf8'));
   const file = path.join(root,'home','Documents','sample','work','sample.md');
   const text = '# QA draft\n\nSaved text.\n', addition = 'Preserved after update.\n';
-  const events = path.join(root,stage+'.events');
+  const events = path.join(root,name+'.events');
   const log = event => fs.appendFileSync(events, JSON.stringify({event,at:Date.now()})+'\n');
   const done = () => fs.writeFileSync(flag('quit'),'1',{flag:'wx'});
   let step = 'activation';
@@ -45,7 +47,7 @@ exports.activate = function (context) {
     log('profile-settings');
     const api = require(path.join(core.extensionPath,'out/src/gateway/desktopSession.js'));
     step = 'update-check';
-    const status = await api.desktopCheckForUpdates();
+    const status = ordinal ? undefined : await api.desktopCheckForUpdates();
     const uri = vscode.Uri.file(file);
     const same = candidate => candidate?.scheme==='file' && candidate.fsPath.toLowerCase()===uri.fsPath.toLowerCase();
     const kind = input => {
@@ -78,6 +80,20 @@ exports.activate = function (context) {
     context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(doc=>{
       if (same(doc.uri)) { saves++; log('sample-saved'); }
     }));
+    if (ordinal) {
+      // Keep the naturally restored selection. No update, file or focus
+      // commands on a repeated start, even if the setup tab is in front.
+      noteCounts('repeat-at-start');
+      await until('usable-window',()=>fs.existsSync(flag('usable')));
+      await wait(1700);
+      const untilPreview=Date.now()+5500;
+      while (!fs.existsSync(flag('preview-rendered')) && Date.now()<untilPreview) await wait(200);
+      await snapshot('repeat-tabs');
+      check(!saves && fs.readFileSync(file,'utf8')===text+addition,'altered-repeat');
+      log('repeat-sample-preserved');
+      fs.writeFileSync(flag('confirmed'),'1',{flag:'wx'});
+      return;
+    }
     if (stage === 'after') {
       // No document commands until the restored model, both panes and
       // rendered content have been observed in the real workbench.
@@ -149,5 +165,5 @@ exports.activate = function (context) {
   }
   // The original gate must initiate normal app shutdown after the lab
   // supervisor acknowledges the request. Do not close it from the probe.
-  run().then(()=>{if(stage==='after')done();},() => {log('probe-error-'+step);done();});
+  run().then(()=>{if(stage==='after' || ordinal)done();},() => {log('probe-error-'+step);done();});
 };

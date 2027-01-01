@@ -64,7 +64,7 @@ function git(args) {
 function allowedChange(file) {
   return file === 'Docs/Implementation_Plans/Desktop_Package_Upgrade_Checks_HE.md' ||
     /^scripts\/(?:Test-DesktopUnattended\.ps1|test-desktop-registration(?:-qa(?:\.test)?)?\.cjs)$/.test(file) ||
-    /^desktop\/test\/(?:unattended-desktop|offline-update-contract|windows-update-lab(?:-(?:provider|main|probe|isolation|readiness|native))?)(?:\.test)?\.cjs$/.test(file) ||
+    /^desktop\/test\/(?:unattended-desktop|offline-update-contract|windows-update-lab(?:-(?:provider|main|probe|isolation|readiness|native|startup))?)(?:\.test)?\.cjs$/.test(file) ||
     file === 'scripts/test-desktop-registration-form.cjs' || file === 'scripts/test-desktop-registration-form.py' ||
     file === 'desktop/test/windows-isolated-update.ps1' || file === 'desktop/test/Windows-UpdateLabGuest.ps1' || file === 'scripts/test-desktop-registration-qa-wsl.py';
 }
@@ -556,6 +556,8 @@ function finish(report, previous, revision, guestStatus, lifecycle, pin, omissio
     out.hostRecordSha256 = pin;
     if (host.registration.sha256) out.registrationSha256 = host.registration.sha256;
     out.evidence = path.basename(path.dirname(previous)) + '/' + path.basename(previous);
+    if (optional('lab-result.json')?.supplementalStartup===true)
+      out.supplementalStartup='extra-restarts-before-and-after-install';
     if (guestStatus === 'blocked' && omissions) {
       out.missing = [...(out.missing || []), ...omissions.split(',').filter(s => /^[A-Za-z0-9. -]{2,42}$/.test(s))];
     }

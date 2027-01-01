@@ -12,6 +12,7 @@ const {setTimeout:wait} = require('node:timers/promises');
 const {startLab,integrityRejected} = require('./windows-update-lab-provider.cjs');
 const {windowWitness,verifiedWindow} = require('./windows-update-lab-native.cjs');
 const {visiblePair} = require('./windows-update-lab-readiness.cjs');
+const {repeatId,repetitions,aggregate}=require('./windows-update-lab-startup.cjs');
 const join = path.join, real = fs.realpathSync.native;
 const text = f => fs.readFileSync(f,'utf8').replace(/^\ufeff/,'');
 const json = f => JSON.parse(text(f));
@@ -44,7 +45,28 @@ const checks = {};
 const result = {revision,runId:cfg.runId,checks,passed:false,registration:'loopback-test-double',urlDelivery:'second-instance',
   confirmation:'application-test-double',handoff:'isolated-supervisor',installSource:'independent-local-media',
   protocolChecks:[],protocolRegistration:'validated-inert-copy',relaunch:'explicit-copy',windowRestore:'not-run',previewRestore:'not-run',runs:[]};
-const save = () => write(join(report,'lab-result.json'),result);
+const cycles=[], configurationSha256={};
+const save = () => {
+  write(join(report,'lab-result.json'),result);
+  if (cfg.measureStartup!==true) return;
+  const runs=[...result.runs,...cycles];
+  write(join(report,'startup-observations.json'),{
+    schema:'editorlm.qa.startup.v1',runId:cfg.runId,revision,base,target,releaseEligible:false,
+    windowKind:'no-workspace',provider:'loopback',codex:'signed-out',systemReboot:false,
+    before:aggregate(runs,'before'),after:aggregate(runs,'after'),configurationSha256,
+    evidence:cycles
+  });
+};
+function registrationStamp() {
+  // This is the isolated synthetic profile. Do not read registration data.
+  return ['config.toml','config.toml.editorlm-receipt.json'].map(name=>{
+    const file=join(profile,'agents','codex',name);
+    if (!fs.existsSync(file)) return '';
+    const st=fs.lstatSync(file,{bigint:true});
+    check(st.isFile(),'unexpected-registration-file');
+    return [st.ino,st.mtimeNs,st.size].join('/');
+  });
+}
 function stage(name) {result.stage=name;save();console.log(name);}
 function passed(name) {checks[name]=true;save();}
 const copyPath = phase => join(root,'copy-'+phase);
@@ -186,6 +208,7 @@ function makeCopy(phase, deployment, pins) {
   write(join(app,'package.json'),manifest);
   fs.copyFileSync(join(__dirname,'windows-update-lab-main.cjs'),join(out,'lab.cjs'),fs.constants.COPYFILE_EXCL);
   fs.copyFileSync(join(__dirname,'windows-update-lab-readiness.cjs'),join(out,'lab-observer.cjs'),fs.constants.COPYFILE_EXCL);
+  fs.copyFileSync(join(__dirname,'windows-update-lab-startup.cjs'),join(out,'lab-startup.cjs'),fs.constants.COPYFILE_EXCL);
   fs.writeFileSync(join(out,'lab.mjs'),"import './lab.cjs';\nimport './main.js';\n",{flag:'wx'});
   write(join(out,'editorlm-access/deployment.json'),deployment);
 }
@@ -211,22 +234,35 @@ const history = phase => {
   const file = join(root,phase+'.events');
   return !fs.existsSync(file) ? [] : text(file).trim().split(/\r?\n/).filter(Boolean).map(x=>JSON.parse(x));
 };
-async function launch(phase, version, deployment, stats) {
-  stage('copy-'+phase);
+async function launch(phase, version, deployment, stats, repeat=0) {
+  const name=repeatId(phase,repeat?String(repeat):undefined);
+  const initial=phase==='before' && !repeat;
+  stage((repeat?'reuse-':'copy-')+name);
   const pins = verifyApp(version);
-  makeCopy(phase,deployment,pins);
+  if (!repeat) makeCopy(phase,deployment,pins);
+  else {
+    check(cfg.measureStartup===true && cfg.nativeRelaunch!==true,'unexpected-timing-attempt');
+    verifyScope();
+    const dir=copyPath(phase);
+    check(!path.relative(real(dir),dir) && !path.relative(real(join(dir,'EditorLM.exe')),join(dir,'EditorLM.exe')),
+      'unsafe-lab-copy');
+  }
   offline();
   const run = {phase,version};
-  result.runs.push(run);
-  stage('launch-'+phase);
-  const start = Date.now();
+  if (repeat) {run.repeat=repeat;cycles.push(run);}
+  else result.runs.push(run);
+  stage('launch-'+name);
+  const registration=cfg.measureStartup?registrationStamp():null;
   const clock = join(profile,'startup-timing.json');
   const previous = fs.existsSync(clock) ? fs.statSync(clock).mtimeMs : 0;
+  const start = Date.now();
+  if (cfg.measureStartup) run.startedAt=start;
   const child = spawn(join(copyPath(phase),'EditorLM.exe'),[
     '--user-data-dir='+profile,'--extensions-dir='+extensions,
-    '--locale=en',...(phase==='before'?['--new-window']:[]),'--skip-welcome','--skip-release-notes','--disable-telemetry','--disable-updates','--disable-gpu'
+    '--locale=en',...(initial?['--new-window']:[]),'--skip-welcome','--skip-release-notes','--disable-telemetry','--disable-updates','--disable-gpu'
   ],{cwd:home,windowsHide:true,stdio:['ignore','pipe','pipe'],env:{...env,EDITORLM_LAB_STAGE:phase,
-    ...(phase==='before'?{EDITORLM_SETUP_SIGN_IN:'1',EDITORLM_SETUP_AGENTS:codex}:{})}});
+    ...(repeat?{EDITORLM_LAB_REPEAT:String(repeat)}:{}),
+    ...(initial?{EDITORLM_SETUP_SIGN_IN:'1',EDITORLM_SETUP_AGENTS:codex}:{})}});
   const tags = new Set();
   for (const stream of [child.stdout,child.stderr]) stream.on('data',b=>{
     for (const hit of b.toString().matchAll(/MODULE_NOT_FOUND|ERR_[A-Z_]{2,48}|EACCES|ENOENT|EPERM|SyntaxError|TypeError|ReferenceError/g)) tags.add(hit[0]);
@@ -236,10 +272,10 @@ async function launch(phase, version, deployment, stats) {
   child.once('exit',()=>{stopped=true;});
   let last = -1, transferred = false;
   try {
-    while (!stopped && Date.now()-start < 330000) {
+    while (!stopped && Date.now()-start < (repeat?145000:330000)) {
       await wait(750);
-      const lines = history(phase);
-      if (phase==='before' && !transferred && fs.existsSync(join(root,'before-handoff-request'))) {
+      const lines = history(name);
+      if (initial && !transferred && fs.existsSync(join(root,'before-handoff-request'))) {
         // Only this test supervisor can accept the lab request. There is no
         // path or executable argument in the request. It never opens a file.
         verifyScope();
@@ -261,7 +297,7 @@ async function launch(phase, version, deployment, stats) {
     }
   } finally {
     if (!stopped) {
-      const quit = join(root,phase+'-quit');
+      const quit = join(root,name+'-quit');
       if (!fs.existsSync(quit)) fs.writeFileSync(quit,'1',{flag:'wx'});
       for(let n=0; !stopped && n<50; n++) await wait(230);
       if (!stopped && child.pid) {
@@ -271,18 +307,31 @@ async function launch(phase, version, deployment, stats) {
       }
     }
     run.elapsedMs=Date.now()-start;
-    run.events=history(phase);
+    run.events=history(name);
+    if (registration) {
+      const now=registrationStamp();
+      run.registrationChanged={config:now[0]!==registration[0],receipt:now[1]!==registration[1],receiptPresent:!!now[1]};
+    }
     run.exitCode=child.exitCode;
     run.closedAt=Date.now();
     run.startup=fs.existsSync(clock) && fs.statSync(clock).mtimeMs>previous ? json(clock) : {};
     run.errors=[...tags].sort();
     save();
   }
-  stage('assert-'+phase);
+  stage('assert-'+name);
   const has = name => run.events.some(e=>e.event===name);
   const ok = name => run.events.some(e=>e.event===name && e.status === 200);
   const progress = (number, value) => run.events.some(e=>e.event==='progress' && e.number===number && e.phase===value);
   check(JSON.stringify(verifyApp(version)) === JSON.stringify(pins),'installed-files-changed');
+  if (repeat) {
+    // The separate diagnostic preserves all attempts. A missed frame or
+    // lost tab is not converted into a successful readiness observation.
+    check(!has('explicit-open') && !has('sample-saved') && !has('inert-handoff'),'unexpected-repeated-action');
+    run.panesVisible=visiblePair(run.events.find(e=>e.event==='repeat-tabs'),
+      run.events.find(e=>e.event==='pane-geometry')?.panes);
+    save();
+    return;
+  }
   check(run.exitCode === 0 && !has('error') && !run.events.some(e=>e.event.startsWith('probe-error-')),'editor-test-incomplete');
   check(has('observed-quit-request') && has('observed-window-closed'),'missing-quit-events');
   check(has('active-core-agent') && ok('/ready') && ok('/workspace-ready') &&
@@ -495,9 +544,26 @@ async function exercise() {
   const lab=await startLab({media,offer,leaseExpiry:lease.leaseExpiry,installedKey:production.publicKey});
   result.provider=lab.stats;
   try {
-    write(join(root,'lab.json'),{base,offer,pin,runId:cfg.runId,origin:lab.deployment.origin});
+    const measure=cfg.measureStartup===true;
+    write(join(root,'lab.json'),{base,offer,pin,runId:cfg.runId,origin:lab.deployment.origin,measureStartup:measure});
+    async function restarts(phase,version) {
+      if (!measure) return;
+      result.supplementalStartup=true;
+      const expected=registryEvidence(pin,audio.version);
+      for (let n=1;n<=repetitions;n++) {
+        await launch(phase,version,lab.deployment,lab.stats,n);
+        check(JSON.stringify(registryEvidence(pin,audio.version))===JSON.stringify(expected),'agent-reinstalled');
+      }
+      // Only after the last timed launch, from the original installation.
+      configurationSha256[phase]={
+        deployment:await digest(join(access,'deployment.json')),
+        desktopService:await digest(join(original,'extensions/editorlm/desktop-service.json'))
+      };
+      save();
+    }
     await launch('before',base,lab.deployment,lab.stats);
     result.agentBefore=registryEvidence(pin,audio.version);
+    await restarts('before',base);
     stage('independent-local-install');
     const t = Date.now();
     result.installStartedAt=t;
@@ -511,6 +577,7 @@ async function exercise() {
     check(json(join(access,'deployment.json')).publicKey===production.publicKey,'changed-issuer');
     passed('targetVerified');
     await launch('after',target,lab.deployment,lab.stats);
+    await restarts('after',target);
     windows('after-reopen');
     result.agentAfter=registryEvidence(pin,audio.version);
     check(JSON.stringify(result.agentBefore)===JSON.stringify(result.agentAfter),'agent-reinstalled');

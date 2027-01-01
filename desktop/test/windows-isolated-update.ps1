@@ -14,7 +14,7 @@ param(
  [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$InstallerSha256,
  [Parameter(Mandatory)][string]$Agents,
  [string]$RegistrationContract, [string]$RegistrationSha256, [switch]$StageOnly,
- [object]$PreviousAccess, [switch]$NativeRelaunch, [string]$HostDigest
+ [object]$PreviousAccess, [switch]$NativeRelaunch, [string]$HostDigest, [switch]$MeasureStartup
 )
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
@@ -58,6 +58,9 @@ try {
    $verified=node (Join-Path $PSScriptRoot 'offline-update-contract.cjs') $RegistrationContract $RegistrationSha256 $revision
    if($LASTEXITCODE -ne 0 -or $verified -cne 'verified-independent'){throw 'Invalid or unrelated independent evidence'}
    $summary.registrationEvidence='verified-independent'
+ }
+ if($MeasureStartup -and ($NativeRelaunch -or $StageOnly -or $summary.registrationEvidence -cne 'verified-independent')){
+   throw 'Startup diagnostics require independent registration and a new full offline run'
  }
  $versionRx='^(0|[1-9][0-9]{0,7})(\.(0|[1-9][0-9]{0,7})){2}$'
  if($Base -notmatch $versionRx -or $Target -notmatch $versionRx -or [version]$Base -ge [version]$Target){throw 'Expected a forward version pair'}
@@ -167,6 +170,7 @@ try {
  }
  $config=[ordered]@{runId=$runId;vmId=$VMId.Guid;diskId=$record.diskId;base=$Base;target=$Target;sha256=$InstallerSha256.ToLowerInvariant();source=$pins;revision=$revision}
  if($NativeRelaunch){$config.nativeRelaunch=$true}
+ if($MeasureStartup){$config.measureStartup=$true}
  if($PreviousAccess){
   foreach($prop in $PreviousAccess.PSObject.Properties) {
    if($prop.Name -cnotmatch '^[a-z0-9.-]+[.](js|cjs|html|json|css)$' -or $prop.Value -cnotmatch '^[a-f0-9]{64}$'){throw 'Invalid previous source pin'}
@@ -187,7 +191,7 @@ try {
   [IO.File]::WriteAllText((Join-Path $where 'input.json'),$text,[Text.UTF8Encoding]::new($false))
   $node
  }
- $support=@('windows-update-lab.cjs','windows-update-lab-main.cjs','windows-update-lab-readiness.cjs','windows-update-lab-native.cjs','windows-update-lab-provider.cjs','windows-update-lab-probe.cjs','scripts\test-report.cjs')
+ $support=@('windows-update-lab.cjs','windows-update-lab-main.cjs','windows-update-lab-readiness.cjs','windows-update-lab-startup.cjs','windows-update-lab-native.cjs','windows-update-lab-provider.cjs','windows-update-lab-probe.cjs','scripts\test-report.cjs')
  foreach($name in $support){
   $src=if($name.StartsWith('scripts\')){Join-Path $repo $name}else{Join-Path $PSScriptRoot $name}
   $dest=Join-Path $lab.dir $name
@@ -217,6 +221,30 @@ try {
  Copy-Item -FromSession $labSession -LiteralPath $result.path -Destination $evidence
  if((Get-LabSha $evidence) -ne $result.digest){throw 'Evidence copy mismatch'}
  $summary.details=Get-Content -Raw -LiteralPath $evidence|ConvertFrom-Json
+ if($MeasureStartup){
+  Assert-LabUpdateVM
+  $trace=Invoke-Command -Session $labSession -ArgumentList $result.path,$lab.dir -ScriptBlock {
+   param($receipt,$where)
+   $ErrorActionPreference='Stop'
+   $root=Join-Path $where 'test-reports'
+   $folder=Get-Item -LiteralPath (Split-Path -Parent $receipt)
+   if($folder.LinkType -or $folder.Parent.LinkType -or $folder.Parent.Parent.FullName -cne $root -or
+      $folder.Name -cnotmatch '^\d{6}-offline-update-[\w-]{6}$'){throw 'Unexpected startup proof location'}
+   $f=Get-Item -LiteralPath (Join-Path $folder.FullName 'startup-observations.json')
+   if($f.LinkType -or $f.Length -gt 2MB -or $f.PSIsContainer){throw 'Unsafe startup proof'}
+   [pscustomobject]@{path=$f.FullName;sha256=(Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash}
+  }
+  $copy=Join-Path $report.FullName 'startup-observations.json'
+  if(Test-Path -LiteralPath $copy){throw 'Existing startup observations'}
+  Copy-Item -FromSession $labSession -LiteralPath $trace.path -Destination $copy
+  $stamp=Get-LabSha $copy
+  if($stamp -ne $trace.sha256){throw 'Startup proof changed in transit'}
+  $data=Get-Content -Raw -LiteralPath $copy -Encoding UTF8|ConvertFrom-Json
+  if($data.schema -cne 'editorlm.qa.startup.v1' -or $data.revision -cne $revision -or
+     $data.runId -cne $runId -or $data.base -cne $Base -or $data.target -cne $Target -or
+     $data.releaseEligible -isnot [bool] -or $data.releaseEligible){throw 'Unrelated startup observations'}
+  $summary['startupObservationsSha256']=$stamp
+ }
  if(!(Test-LabExitSuccess $result.status) -or $summary.details.passed -ne $true -or $summary.details.revision -ne $revision -or $summary.details.runId -cne $runId -or $summary.details.installerSha256 -ne $InstallerSha256){throw 'Guest test failed. Inspect lab-result.json'}
  $steps=@('baseVerified','browserCallback','editorReady','cancel','corruptionRejected','verifiedDownload','deferred','saved','handoffStopped','gateQuit','fullInstall','targetVerified','reopened','savedContentAfterExplicitOpen','agentReused','automaticRestore')
  if($NativeRelaunch){$steps=@('baseVerified','nativeLauncher','targetVerified','installerTitleSignal','installerRelaunch')}

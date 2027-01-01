@@ -8,12 +8,14 @@
 # account window, and makes no claim about login, marked downloads or consent.
 # All modes default to current -> forward QA. For the preceding production
 # patch -> current, specify -PreviousBase x.y.z in that same target checkout.
+# Add -MeasureStartup to Offline only for a separate diagnostic run. Its
+# seven extra starts per version interrupt the normal straight-through pair.
 # Keep each pair and each mode in its own reports. None authorizes release.
 [CmdletBinding()]
 param(
     # Relaunch is a separate installer-only trial. It cannot replace Offline.
     [ValidateSet('Check','Offline','Relaunch')][string]$Mode = 'Check',
-    [object]$Credential, [switch]$NewGuest,
+    [object]$Credential, [switch]$NewGuest, [switch]$MeasureStartup,
     [ValidatePattern('^\d+\.\d+\.\d{1,4}$')][string]$PreviousBase
 )
 $ErrorActionPreference = 'Stop'
@@ -117,6 +119,7 @@ try {
     $revision = (& git rev-parse HEAD).Trim()
     if ($LASTEXITCODE -or $revision -cnotmatch '^[0-9a-f]{40}$') { throw 'Missing source revision' }
     $Mode = $Mode.ToLowerInvariant()
+    if ($MeasureStartup -and ($Mode -cne 'offline' -or !$NewGuest)) { throw 'Startup observations require Offline -NewGuest' }
     $operator = 'desktop/test/unattended-desktop.cjs'
     $development = Join-Path $env:LOCALAPPDATA 'EditorLM\Development'
     Confirm-LocalInput $env:LOCALAPPDATA $true
@@ -162,6 +165,7 @@ try {
                     $guestParams.PreviousAccess = $record.inputs.baseAccess
                 }
                 if ($Mode -ceq 'offline') {
+                    if ($MeasureStartup) { $guestParams.MeasureStartup = $true }
                     $guestParams.RegistrationContract = Join-Path $hostRun.Folder 'registration-contract.json'
                     $guestParams.RegistrationSha256 = $record.registration.sha256
                     if ((Get-FileHash -LiteralPath $guestParams.RegistrationContract -Algorithm SHA256).Hash -ne $guestParams.RegistrationSha256 -or
