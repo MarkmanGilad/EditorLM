@@ -15,7 +15,7 @@ param(
  [Parameter(Mandatory)][string]$Agents,
  [string]$RegistrationContract, [string]$RegistrationSha256, [switch]$StageOnly,
  [object]$PreviousAccess, [switch]$NativeRelaunch, [string]$HostDigest, [switch]$MeasureStartup, [switch]$SyntheticAccount,
- [object]$LabCore, [string]$LabVsix
+ [object]$LabCore, [string]$LabVsix, [switch]$InspectInventory
 )
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
@@ -48,6 +48,43 @@ function Get-LabSha([string]$file) {
   $s=[IO.File]::OpenRead($file)
   try{[BitConverter]::ToString($h.ComputeHash($s)).Replace('-','').ToLowerInvariant()}finally{$s.Dispose();$h.Dispose()}
 }
+# Local, read-only diagnostic references. Only member paths and their hashes
+# reach the disconnected guest. No VSIX is installed or staged by this step.
+function Get-LabInventoryReference([string]$Version) {
+ $entry=switch -CaseSensitive ($Version){
+  '2.7.65' {@('e96385aa',22262499,818,'ccb04635356d652794b1a1133ad5c99814d5b281e68a54357804bf59373b996b')}
+  '2.8.0'  {@('c2b5ea43',23097779,856,'96e21e429a58e79532a16fc5926ab8c5be2728ca8821e08e597f39958adb0acb')}
+  default {throw 'Unknown inventory reference'}
+ }
+ $file=$env:LOCALAPPDATA
+ foreach($part in @('EditorLM','Development','Candidates',($Version+'-'+$entry[0]),'shared',('editorlm-'+$Version+'.vsix'))){
+  $file=Join-Path $file $part
+  if((Get-Item -LiteralPath $file).LinkType){throw 'Linked inventory reference'}
+ }
+ if((Get-Item -LiteralPath $file).Length -ne $entry[1] -or (Get-LabSha $file) -cne $entry[3]){throw 'Invalid inventory reference'}
+ Add-Type -AssemblyName System.IO.Compression.FileSystem
+ $zip=[IO.Compression.ZipFile]::OpenRead($file)
+ $hash=[Security.Cryptography.SHA256]::Create()
+ $rows=[Collections.Generic.List[string]]::new()
+ try{
+  if($zip.Entries.Count -ne $entry[2]+2){throw 'Unexpected VSIX length'}
+  foreach($item in $zip.Entries){
+   if($item.FullName -cin @('[Content_Types].xml','extension.vsixmanifest')){continue}
+   if(!$item.FullName.StartsWith('extension/',[StringComparison]::Ordinal) -or $item.Length -gt 64MB){throw 'Unexpected VSIX entry'}
+   $stream=$item.Open()
+   try{$sum=[BitConverter]::ToString($hash.ComputeHash($stream)).Replace('-','').ToLowerInvariant()}finally{$stream.Dispose()}
+   $rows.Add($sum+' '+$item.FullName.Substring(10))
+  }
+ }finally{$hash.Dispose();$zip.Dispose()}
+ if($rows.Count -ne $entry[2] -or (Get-LabSha $file) -cne $entry[3]){throw 'Inventory reference changed'}
+ $bytes=[Text.Encoding]::UTF8.GetBytes(($rows -join [char]10))
+ $buffer=[IO.MemoryStream]::new()
+ try{
+  $gzip=[IO.Compression.GZipStream]::new($buffer,[IO.Compression.CompressionMode]::Compress,$true)
+  try{$gzip.Write($bytes,0,$bytes.Length)}finally{$gzip.Dispose()}
+  [Convert]::ToBase64String($buffer.ToArray())
+ }finally{$buffer.Dispose()}
+}
 $labSession=$null
 try {
  if($NativeRelaunch -and ($StageOnly -or $RegistrationContract -or $RegistrationSha256)){
@@ -68,6 +105,13 @@ try {
  }
  if($MeasureStartup -and ($NativeRelaunch -or $StageOnly -or $summary.registrationEvidence -cne 'verified-independent')){
    throw 'Startup diagnostics require independent registration and a new full offline run'
+ }
+ if($InspectInventory){
+  if($Base -cne '2.7.65' -or $Target -cne '2.8.0' -or $StageOnly -or $NativeRelaunch -or $MeasureStartup -or
+     $summary.registrationEvidence -cne 'verified-independent' -or $InstallerSha256 -ine '0c139ef6004d34c2df9affaac9cadc1b20991065f2b38ed2b99541c3eb673e82'){
+   throw 'Unexpected inventory scenario'
+  }
+  $summary['inspectInventory']=$true
  }
  $versionRx='^(0|[1-9][0-9]{0,7})(\.(0|[1-9][0-9]{0,7})){2}$'
  if($Base -notmatch $versionRx -or $Target -notmatch $versionRx -or [version]$Base -ge [version]$Target){throw 'Expected a forward version pair'}
@@ -190,6 +234,9 @@ try {
  if($MeasureStartup){$config.measureStartup=$true}
  if($SyntheticAccount){$config.syntheticAccount=$true}
  if($LabCore){$config.labCore=$LabCore}
+ if($InspectInventory){
+  $config.inventoryReferences=[ordered]@{before=(Get-LabInventoryReference $Base);after=(Get-LabInventoryReference $Target)}
+ }
  if($PreviousAccess){
   foreach($prop in $PreviousAccess.PSObject.Properties) {
    if($prop.Name -cnotmatch '^[a-z0-9.-]+[.](js|cjs|html|json|css)$' -or $prop.Value -cnotmatch '^[a-f0-9]{64}$'){throw 'Invalid previous source pin'}

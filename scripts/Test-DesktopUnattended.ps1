@@ -15,7 +15,7 @@
 param(
     # Relaunch is a separate installer-only trial. It cannot replace Offline.
     [ValidateSet('Check','Offline','Relaunch')][string]$Mode = 'Check',
-    [object]$Credential, [switch]$NewGuest, [switch]$MeasureStartup, [switch]$SyntheticAccount,
+    [object]$Credential, [switch]$NewGuest, [switch]$MeasureStartup, [switch]$SyntheticAccount, [switch]$InspectInventory,
     [ValidateSet('active','retry')][string]$LabCore, [string]$LabVsix,
     [ValidatePattern('^\d+\.\d+\.\d{1,4}$')][string]$PreviousBase
 )
@@ -121,6 +121,9 @@ try {
     if ($LASTEXITCODE -or $revision -cnotmatch '^[0-9a-f]{40}$') { throw 'Missing source revision' }
     $Mode = $Mode.ToLowerInvariant()
     if ($MeasureStartup -and ($Mode -cne 'offline' -or !$NewGuest)) { throw 'Startup observations require Offline -NewGuest' }
+    if ($InspectInventory -and ($Mode -cne 'offline' -or !$NewGuest -or $MeasureStartup -or $PreviousBase -cne '2.7.65')) {
+        throw 'Inventory diagnostics require a separate 2.7.65 offline guest'
+    }
     # Separate test of an active status with no spending or service rights. Never an online result.
     if ($SyntheticAccount -and ($Mode -cne 'offline' -or !$NewGuest -or $MeasureStartup)) {
         throw 'Synthetic account observations require a separate Offline -NewGuest run'
@@ -196,6 +199,7 @@ try {
                 }
                 if ($Mode -ceq 'offline') {
                     if ($MeasureStartup) { $guestParams.MeasureStartup = $true }
+                    if ($InspectInventory) { $guestParams.InspectInventory = $true }
                     if ($SyntheticAccount) { $guestParams.SyntheticAccount = $true }
                     if ($LabCore) {
                         $guestParams.LabCore = $record.labCore

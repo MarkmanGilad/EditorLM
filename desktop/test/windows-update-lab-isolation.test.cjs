@@ -632,6 +632,72 @@ function componentEvidence(mode) {
       before:{...status,refusedAt:2,firstReadAt:3},after:{...status,refusedAt:8,firstReadAt:retry?5040:9,
         ...(retry?{unavailableAt:12,lastUnavailableAt:14,unavailableCount:2,restoredAt:5024}:{})}}}};
 }
+test('inventory evidence separates the single prior icon from a modified, missing, or unrecognized member',()=>{
+  const crypto=require('node:crypto'),vm=require('node:vm'),zlib=require('node:zlib');
+  const digest=x=>crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
+  const icon='resources/pdf-viewer/assets/pdf.js/web/images/toolbarButton-sidebarToggle.svg';
+  const sha='88098d3e47fd921122c5263dce50ee67c662c9cb65908be0481891dfe521a6c5';
+  const clean=Array.from({length:856},(_,i)=>['files/'+String(i).padStart(4,'0'),'a'.repeat(64)]);
+  const excess=[...clean,[icon,sha]];
+  // Replace both pinned tree roots only inside this VM. No product files,
+  // network, test VSIX, or host-installed folder are needed for this unit test.
+  const source=fs.readFileSync(path.join(__dirname,'windows-update-lab-readiness.cjs'),'utf8');
+  const part=source.slice(source.indexOf('const inventoryHash='),source.indexOf('function observedComponent('));
+  const harness=vm.runInNewContext(part.replace(/const overlayTree='[a-f0-9]{64}';/,'const overlayTree=simulated;')+
+    '\n({inventoryReference,compareInventory})',{require,Buffer,simulated:digest(excess),
+      comparisonComponents:{'2.8.0':{count:856,tree:digest(clean)}}});
+  const encoded=rows=>zlib.gzipSync(Buffer.from(rows.map(([k,v])=>v+' '+k).join('\n'))).toString('base64');
+  const reference=harness.inventoryReference('2.8.0',encoded(clean));
+  const inspect=(rows,n=1560)=>harness.compareInventory('2.8.0',reference,rows,n);
+  assert.equal(inspect(clean).exact,true);
+  const extra=inspect(excess);
+  assert.equal(extra.exact,false);assert.equal(extra.eligibleForObservation,true);
+  assert.equal(extra.extra,1);assert.equal(extra.matched,856);assert.equal(extra.onlyPriorIcon,true);
+  assert.doesNotMatch(JSON.stringify(extra),/sidebarToggle|files\//);
+  assert.equal(inspect(excess,1559).eligibleForObservation,false);
+  assert.equal(inspect([...clean,['other',sha]]).eligibleForObservation,false);
+  assert.equal(inspect([...clean,[icon,'0'.repeat(64)]]).eligibleForObservation,false);
+  assert.equal(inspect([...excess,['x.txt',sha]]).eligibleForObservation,false);
+  assert.equal(inspect(excess.slice(1)).missing,1);
+  assert.equal(inspect(excess.slice(1)).eligibleForObservation,false);
+  const changed=structuredClone(excess); changed[4][1]='7'.repeat(64);
+  assert.equal(inspect(changed).changed,1);assert.equal(inspect(changed).eligibleForObservation,false);
+  assert.throws(()=>inspect([...excess,excess[0]]),/inventory-duplicate/);
+  assert.throws(()=>harness.inventoryReference('2.8.0',encoded(changed)),/inventory-reference/);
+  assert.throws(()=>harness.inventoryReference('2.8.0','bad'),/inventory-reference/);
+  assert.throws(()=>harness.inventoryReference('2.8.1',encoded(clean)),/inventory-reference/);
+  assert.throws(()=>labReadiness.inventoryReference('2.8.0',encoded(clean)),/inventory-reference/);
+});
+test('an otherwise successful observation never turns a leftover icon into an exact installation',()=>{
+  const source=fs.readFileSync(path.join(__dirname,'windows-update-lab.cjs'),'utf8');
+  const end=source.slice(source.lastIndexOf('  if (inventoryReferences) {'),source.indexOf('exercise().catch'));
+  const finish=require('node:vm').runInNewContext('(result,inventoryReferences,cfg,check,stage)=>{'+end);
+  const phase=()=>({installed:{},installedRecheck:{},copy:{},copyRecheck:{}});
+  const verify=(strict,mode)=>{
+    const row={inventory:{strict,before:phase(),after:phase(),observation:'pending'},
+      runs:[1,2].map(()=>({componentObservation:{unchanged:true}})),checks:{automaticRestore:true},
+      passed:false,releaseEligible:false};
+    if(mode==='missing')delete row.inventory.after.installedRecheck;
+    if(mode==='changed')row.runs[1].componentObservation.unchanged=false;
+    try{finish(row,true,{labCore:false},(value,why)=>{if(!value)throw Error(why);},x=>{row.stage=x;});}
+    catch(e){row.failure=e.message;}
+    return row;
+  };
+  const diagnostic=verify('failed');
+  assert.equal(diagnostic.passed,false);
+  assert.equal(diagnostic.failure,'installed-component-extra');
+  assert.equal(diagnostic.stage,'assert-inventory');
+  assert.equal(diagnostic.inventory.observation,'passed-local-only');
+  assert.equal(diagnostic.inventory.strict,'failed');
+  assert.equal(diagnostic.releaseEligible,false);
+  for(const mode of ['missing','changed']){
+    const row=verify('pending',mode);
+    assert.equal(row.passed,false);
+    assert.equal(row.failure,'inventory-incomplete');
+  }
+  const exact=verify('pending');
+  assert.equal(exact.passed,true);assert.equal(exact.inventory.strict,'passed');
+});
 test('active and recovered reports cannot be exchanged or qualify an installed release',()=>{
   const provider=require('./windows-update-lab-provider.cjs');
   for(const mode of ['active','retry']){

@@ -11,7 +11,7 @@ const {spawn, spawnSync} = require('node:child_process');
 const {setTimeout:wait} = require('node:timers/promises');
 const {startLab,integrityRejected,stageAccount,verifiedAccount} = require('./windows-update-lab-provider.cjs');
 const {windowWitness,verifiedWindow} = require('./windows-update-lab-native.cjs');
-const {visiblePair,requiresReview,stableReview,observedComponent} = require('./windows-update-lab-readiness.cjs');
+const {visiblePair,requiresReview,stableReview,observedComponent,inspectInstalled,inventoryReference} = require('./windows-update-lab-readiness.cjs');
 const {repeatId,repetitions,aggregate,timings}=require('./windows-update-lab-startup.cjs');
 const join = path.join, real = fs.realpathSync.native;
 const text = f => fs.readFileSync(f,'utf8').replace(/^\ufeff/,'');
@@ -30,6 +30,7 @@ const root = real(os.tmpdir()), report = process.env.EDITORLM_TEST_REPORT;
 const guestRoot = path.dirname(__dirname);
 const cfg = json(join(__dirname,'input.json'));
 const {base,target,revision} = cfg;
+let inventoryReferences;
 const profile = join(root,'profile'), home = join(root,'home'), probe = join(root,'probe');
 const extensions = join(home,'.editorlm-desktop/extensions');
 const install = join(process.env.LOCALAPPDATA,'Programs/EditorLM Desktop');
@@ -255,9 +256,22 @@ async function launch(phase, version, deployment, stats, repeat=0, account) {
   const pins = verifyApp(version);
   const core=phase==='after' && cfg.labCore;
   const isolation=core && require('./windows-update-lab-isolation.cjs');
-  const observedCopy=()=>core ?
+  const audit=Boolean(inventoryReferences);
+  const inspect=(dir,key)=>{
+    if (!audit) return observedComponent(dir,version);
+    return inspectInstalled(dir,version,inventoryReferences[phase],record=>{
+      const block=result.inventory[phase];
+      check(!Object.hasOwn(block,key),'duplicate-inventory-measurement');
+      block[key]=record;
+      if (!record.exact) result.inventory.strict='failed';
+      save();
+    });
+  };
+  // Check the untouched installation before even making the disposable copy.
+  const first=audit?inspect(original,'installed'):null;
+  const observedCopy=key=>core ?
     isolation.observedTree(join(copyPath(phase),'resources/app/extensions/editorlm'),core) :
-    observedComponent(join(copyPath(phase),'resources/app'),version);
+    inspect(join(copyPath(phase),'resources/app'),key);
   if (!repeat) await makeCopy(phase,deployment,pins,account);
   else {
     check(cfg.measureStartup===true && cfg.nativeRelaunch!==true,'unexpected-timing-attempt');
@@ -269,8 +283,8 @@ async function launch(phase, version, deployment, stats, repeat=0, account) {
   offline();
   const run = {phase,version};
   if (!repeat && !cfg.measureStartup) {
-    const installed=observedComponent(original,version);
-    const copy=observedCopy();
+    const installed=first||observedComponent(original,version);
+    const copy=observedCopy('copy');
     check(JSON.stringify(core?result.coreProof.snapshot:installed)===JSON.stringify(copy),'component-observation-mismatch');
     run.componentObservation={installed,copy};
   }
@@ -365,8 +379,8 @@ async function launch(phase, version, deployment, stats, repeat=0, account) {
   const progress = (number, value) => run.events.some(e=>e.event==='progress' && e.number===number && e.phase===value);
   check(JSON.stringify(verifyApp(version)) === JSON.stringify(pins),'installed-files-changed');
   if (run.componentObservation) {
-    const installed=observedComponent(original,version);
-    const copy=observedCopy();
+    const installed=inspect(original,'installedRecheck');
+    const copy=observedCopy('copyRecheck');
     check(JSON.stringify({installed,copy})===JSON.stringify(run.componentObservation),'observed-component-changed');
     run.componentObservation.unchanged=true;
     save();
@@ -570,6 +584,16 @@ $observed.finishedAt=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 async function exercise() {
   stage('scope');
   verifyScope();windows('before-base');
+  if (cfg.inventoryReferences!==undefined) {
+    check(!cfg.nativeRelaunch && !cfg.measureStartup && base==='2.7.65' && target==='2.8.0' &&
+      cfg.sha256==='0c139ef6004d34c2df9affaac9cadc1b20991065f2b38ed2b99541c3eb673e82' &&
+      cfg.inventoryReferences && Object.keys(cfg.inventoryReferences).sort().join(',')==='after,before','inventory-mode');
+    inventoryReferences={before:inventoryReference(base,cfg.inventoryReferences.before),
+      after:inventoryReference(target,cfg.inventoryReferences.after)};
+    result.releaseEligible=false;
+    result.inventory={strict:'pending',observation:'pending',before:{},after:{}};
+    save();
+  }
   if (cfg.syntheticAccount!==undefined) {
     check(cfg.syntheticAccount===true && !cfg.nativeRelaunch && !cfg.measureStartup && requiresReview(target),'account-mode');
     result.accountScenario='loopback-fixture';
@@ -693,11 +717,31 @@ async function exercise() {
     } else check(lab.stats.syntheticAccount?.outage===undefined,'unexpected-lab-outage');
     passed('automaticRestore');
   } finally {await lab.close();}
+  if (inventoryReferences) {
+    const {before,after}=result.inventory;
+    for (const [phase,rows] of [['before',before],['after',after]]) {
+      check(rows.installed && rows.installedRecheck &&
+        (phase==='after' && cfg.labCore || rows.copy && rows.copyRecheck),'inventory-incomplete');
+    }
+    // A known prior icon can yield isolated UI evidence only. Never pass an
+    // installation containing a single unexpected file even if UI checks pass.
+    check(result.checks.automaticRestore && result.runs.every(r=>r.componentObservation?.unchanged),'inventory-incomplete');
+    result.inventory.observation='passed-local-only';
+    if (result.inventory.strict==='failed') {
+      stage('assert-inventory');
+      check(false,'installed-component-extra');
+    }
+    result.inventory.strict='passed';
+  }
   result.passed=true;
   stage('complete');
 }
 exercise().catch(error=>{
-  result.failure=error.labError || (/^[A-Z_]{2,30}$/.test(error.code) ? error.code : 'unexpected');
+  const knownCodes=['ENOENT','EACCES','EPERM','EBUSY','ENOSPC','ETIMEDOUT','ECONNREFUSED','ECONNRESET','EEXIST','ENOTDIR'];
+  const types=['SyntaxError','RangeError','TypeError','ReferenceError','AssertionError'];
+  const category=knownCodes.includes(error?.code)?error.code:types.includes(error?.name)?error.name:'lab-exception';
+  result.failure=error?.labError || category;
+  if (result.inventory?.observation==='pending') result.inventory.observation='failed';
   save();
   console.error('Isolated update failed at '+result.stage+' ('+result.failure+')');
   process.exitCode=1;

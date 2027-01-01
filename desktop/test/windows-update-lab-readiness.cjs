@@ -634,33 +634,85 @@ const comparisonComponents=Object.freeze({
     vsixSha256:'eb4ad7e5718bd061020700741587f76bd20e0556f1a50030939af62b6d1a7c27',
     tree:'32db2bcc0d742f1a59d4d7b43e7715d38171da1f854572a3c71fc3a84aade2a0'}
 });
+// Inventory observations are a separate, non-release experiment on a
+// disposable upgrade. The default observer still requires the exact tree.
+const inventoryHash=bytes=>require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+function inventoryCheck(ok,code) {
+  if (!ok) throw Object.assign(Error(code),{labError:code});
+}
+const previousIcon='resources/pdf-viewer/assets/pdf.js/web/images/toolbarButton-sidebarToggle.svg';
+const previousIconHash='88098d3e47fd921122c5263dce50ee67c662c9cb65908be0481891dfe521a6c5';
+const overlayTree='389247c7d9af9b0f5f12ed46464ae00c6cb41fa20f6101422cc713c63d45ee18';
+const byName=([a],[b])=>a<b?-1:a>b?1:0;
+function inventoryReference(version,encoded) {
+  const spec=comparisonComponents[version];
+  inventoryCheck(['2.7.65','2.8.0'].includes(version) && typeof encoded==='string' &&
+    encoded.length<110000 && /^[A-Za-z0-9+/]+=*$/.test(encoded),'inventory-reference');
+  let raw;
+  try {raw=require('node:zlib').gunzipSync(Buffer.from(encoded,'base64'),{maxOutputLength:200000}).toString('utf8');}
+  catch {inventoryCheck(false,'inventory-reference');}
+  const rows=raw.split('\n').map(line=>[line.slice(65),line.slice(0,64)]).sort(byName);
+  inventoryCheck(rows.length===spec.count && inventoryHash(JSON.stringify(rows))===spec.tree,'inventory-reference');
+  return rows;
+}
+function compareInventory(version,reference,entries,oldBytes) {
+  const spec=comparisonComponents[version];
+  inventoryCheck(['2.7.65','2.8.0'].includes(version) && Array.isArray(reference) &&
+    reference.length===spec.count && inventoryHash(JSON.stringify(reference))===spec.tree,'inventory-reference');
+  const expected=new Map(reference), actual=new Map(entries);
+  inventoryCheck(actual.size===entries.length && expected.size===spec.count,'inventory-duplicate');
+  const matched=reference.filter(([name,hash])=>actual.get(name)===hash).length;
+  const missing=reference.filter(([name])=>!actual.has(name)).length;
+  const changed=spec.count-matched-missing,extra=entries.length-matched-changed;
+  const tree=inventoryHash(JSON.stringify(entries));
+  const exact=matched===spec.count && extra===0 && tree===spec.tree;
+  const legacyAssetPresent=version==='2.8.0' && oldBytes===1560 && actual.get(previousIcon)===previousIconHash;
+  const onlyPriorIcon=legacyAssetPresent && extra===1 && matched===856 && !missing && !changed && tree===overlayTree;
+  return {version,expected:spec.count,physical:entries.length,matched,missing,changed,extra,tree,
+    exact,legacyAssetPresent,onlyPriorIcon,eligibleForObservation:exact || onlyPriorIcon};
+}
 function observedComponent(dir,version) {
+  return readComponent(dir,version);
+}
+function inspectInstalled(dir,version,reference,record) {
+  inventoryCheck(typeof record==='function' && Array.isArray(reference),'inventory-input');
+  return readComponent(dir,version,{reference,record});
+}
+function readComponent(dir,version,audit) {
   const fs=require('node:fs'),crypto=require('node:crypto');
   const sha=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
   const spec=Object.hasOwn(comparisonComponents,version) && comparisonComponents[version];
   const receiptPath=path.join(dir,'out/editorlm-access/shared-extension-receipt.json');
-  if (!spec || !fs.lstatSync(receiptPath).isFile()) throw Error('Unverified receipt');
+  if (!spec || !fs.lstatSync(receiptPath).isFile()) inventoryCheck(false,'inventory-receipt-absent');
   const receipt=JSON.parse(fs.readFileSync(receiptPath,'utf8').replace(/^\uFEFF/,''));
   if (receipt.version!==version || receipt.files!==spec.count || receipt.vsixSha256!==spec.vsixSha256 ||
-      receipt.vsixBytes!==spec.bytes) throw Error('Unexpected component receipt');
+      receipt.vsixBytes!==spec.bytes) inventoryCheck(false,'inventory-receipt');
   const root=path.join(dir,'extensions/editorlm');
   const entries=[];
+  let oldBytes;
   const collect=(folder,prefix='')=>{
     if (!fs.lstatSync(folder).isDirectory() || path.relative(fs.realpathSync.native(folder),folder))
-      throw Error('Unexpected component path');
+      inventoryCheck(false,'inventory-path');
     for (const leaf of fs.readdirSync(folder)) {
       const file=path.join(folder,leaf), info=fs.lstatSync(file);
       if (info.isDirectory()) {collect(file,prefix+leaf+'/');continue;}
-      if (!info.isFile()) throw Error('Unexpected component entry');
+      inventoryCheck(info.isFile() && !path.relative(fs.realpathSync.native(file),file),'inventory-entry');
       if (!prefix && ['desktop-service.json','desktop-ocr.json'].includes(leaf)) continue;
-      if (entries.length>=spec.count || info.size>64*1024*1024) throw Error('Oversized component');
+      inventoryCheck(entries.length<spec.count+(audit?64:0) && info.size<=64*1024*1024,'inventory-size');
+      if (prefix+leaf===previousIcon) oldBytes=info.size;
       entries.push([prefix+leaf,sha(fs.readFileSync(file))]);
     }
   };
   collect(root);
   entries.sort(([a],[b])=>a<b?-1:a>b?1:0);
   const tree=sha(JSON.stringify(entries)), extensionJs=entries.find(([name])=>name==='out/src/extension.js')?.[1];
-  if (!extensionJs || entries.length!==spec.count || tree!==spec.tree) throw Error('Unexpected component tree');
+  if (audit) {
+    const inventory=compareInventory(version,audit.reference,entries,oldBytes);
+    audit.record(inventory);
+    inventoryCheck(inventory.eligibleForObservation && extensionJs,'inventory-unexpected-files');
+    return {...spec,extensionJs,inventory};
+  }
+  inventoryCheck(extensionJs && entries.length===spec.count && tree===spec.tree,'inventory-tree');
   return {...spec,extensionJs};
 }
-Object.assign(module.exports,{observedComponent});
+Object.assign(module.exports,{observedComponent,inspectInstalled,inventoryReference,compareInventory});
