@@ -8,6 +8,59 @@ const path = require('node:path');
 const {randomUUID} = require('node:crypto');
 const {spawnSync} = require('node:child_process');
 
+test('native timing separates the lab digest from the installed launcher without starting a process',async()=>{
+  // Exercise the observer block alone with test doubles for the media, clock,
+  // environment and installed launcher's two public progress callbacks.
+  const source=fs.readFileSync(path.join(__dirname,'windows-update-lab.cjs'),'utf8');
+  const body=source.match(/start=\(async\(\)=>\{([\s\S]*?)\}\)\(\)\.catch\(\(\)=>\{n\.launcherError=true;/);
+  assert.ok(body);
+  const run=require('node:vm').runInNewContext(
+    '(async({n,process,verifyScope,check,digest,media,cfg,tmp,stage,openWindowsUpdate,save,Date})=>{'+body[1]+'})');
+  async function observe({corrupt=false,waiting=false,decline=false}={}){
+    let tick=0, launches=0;
+    const n={}, env={}, media='local-qa.exe', cfg={sha256:'4'.repeat(64)};
+    const exercise=run({
+      n,process:{env,hrtime:{bigint:()=>BigInt(tick)*1000000n}},Date:{now:()=>50000+tick},
+      verifyScope:()=>{tick+=3;},check:(ok,code)=>assert.ok(ok,code),
+      digest:async file=>{assert.equal(file,media);tick+=1024;return corrupt?'wrong':cfg.sha256;},
+      media,cfg,tmp:'guest',stage:phase=>{assert.equal(phase,'native-handoff');tick+=2;},
+      openWindowsUpdate:async(file,hash,callbacks)=>{
+        launches++;
+        assert.equal(file,media);
+        assert.equal(hash,cfg.sha256);
+        assert.deepEqual(Object.keys(callbacks).sort(),['onOpening','onWaiting']);
+        tick+=2048;
+        callbacks.onOpening();
+        if(waiting){tick+=10000;callbacks.onWaiting();}
+        tick+=300;
+        return !decline;
+      },save:()=>{}
+    });
+    if(corrupt){
+      await assert.rejects(exercise,/media-changed/);
+      assert.equal(launches,0);
+      assert.equal(n.launchTiming.launcherCalled,undefined);
+      return;
+    }
+    await exercise;
+    assert.equal(launches,1);
+    assert.equal(n.launcherVerified,true);
+    assert.equal(n.launcherStarted,!decline);
+    const t=n.launchTiming;
+    const expected={armedReceived:0,digestStart:3,digestEnd:1027,launcherCalled:1029,verifiedReceived:3077,
+      ...(waiting?{waitingHint:13077}:{}),launcherReturned:waiting?13377:3377};
+    assert.deepEqual(Object.keys(t),Object.keys(expected));
+    for(const [step,ms] of Object.entries(expected)){
+      assert.equal(t[step].at,50000+ms);
+      assert.equal(t[step].elapsedMs,ms);
+    }
+  }
+  await observe();
+  await observe({waiting:true});
+  await observe({decline:true});
+  await observe({corrupt:true});
+});
+
 test('only the anticipated application shutdown after transfer ends an in-flight observation',async()=>{
   const {observeLifetime,observeWorkbench}=require('./windows-update-lab-readiness.cjs');
   const {EventEmitter}=require('node:events');
