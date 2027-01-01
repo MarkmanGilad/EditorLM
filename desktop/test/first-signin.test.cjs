@@ -115,7 +115,7 @@ test('closing the last Windows editor releases the process after account handoff
   const restored = gate.indexOf('restoreWindows();', ready);
   assert.ok(ready > 0 && restored > ready);
   runInNewContext(gate.slice(ready, restored), Object.assign(early.state,
-    {record() {}, clearTimeout() {}, preparationTimer:undefined, slowTimer:undefined}));
+    {record() {}, clearTimeout() {}, preparationTimer:undefined, slowTimer:undefined, macStartup:false}));
   early.app.emit('window-all-closed');
   await tick();
   assert.equal(early.quits(), 1, 'a visible editor can close before component confirmation completes');

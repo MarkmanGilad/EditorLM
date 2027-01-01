@@ -151,19 +151,22 @@ async function unlock() {
   // The signed Desktop builds share the account form. A profile without
   // agentSelection predates the checkboxes, so its firstAgent is only a preference.
   const selective = Boolean(base);
-  // The native frame readiness hook is installed on Windows only.
+  // Development probes have no product version or starter workspace.
   const windowsStartup = platform === 'windows' && selective;
+  const macStartup = process.platform === 'darwin' && process.arch === 'arm64' && selective;
   const startup = windowsStartup ? require('./startup-timing.cjs').startupTiming(
     ms => updates.atomicJson(path.join(app.getPath('userData'), 'startup-timing.json'), ms), undefined, setupLaunch) : undefined;
   let chosen = selective ? (setupSelection || [choices[0]]) : undefined;
   let leaseTimer, saving = false, quitting = false, admittedUser;
   const hidden = new Set();
   let preparingWorkspace = false, reviewingTrust = false, workspacePresented = false, preparationTimer;
-  // Windows can paint a white native frame before the first "show"
+  // Electron can paint the native frame before the first "show"
   // callback. Only the editor constructor consults this main-process hook.
   // Sign-in, progress and trust windows keep their normal visibility.
-  if (windowsStartup) app.editorlmHoldStartupEditor = win => {
+  if (windowsStartup || macStartup) app.editorlmHoldStartupEditor = win => {
     if (!preparingWorkspace || reviewingTrust || closing) return false;
+    if (macStartup && (process.env.EDITORLM_DESKTOP_WAIT_CHAT !== '1' ||
+        process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE || workspacePresented)) return false;
     if (win) hidden.add(win);
     return true;
   };
@@ -761,7 +764,7 @@ async function unlock() {
             else await fs.promises.rm(path.join(privateRoot, 'agent-preparation-failure.json'), {force:true}).catch(()=>{});
           }
           startup?.mark('agents');
-          if (windowsStartup && !peer && !process.argv.some(evidenceUrl) && !waitingEvidence.length)
+          if ((windowsStartup || macStartup) && !peer && !process.argv.some(evidenceUrl) && !waitingEvidence.length)
             process.env.EDITORLM_DESKTOP_WAIT_CHAT = '1';
           process.env.EDITORLM_DESKTOP_FIRST_AGENT = plan.first;
           process.env.EDITORLM_DESKTOP_BACKGROUND_AGENTS = plan.deferred.join(',');
@@ -799,6 +802,8 @@ async function unlock() {
             record('workspace_ready');
             // The editor can become visible before /ready finishes confirming a component.
             workspacePresented = true;
+            // Later macOS windows and Dock reopens use normal workbench presentation.
+            if (macStartup) delete process.env.EDITORLM_DESKTOP_WAIT_CHAT;
             preparingWorkspace = false; reviewingTrust = false;
             clearTimeout(preparationTimer); clearTimeout(slowTimer); restoreWindows();
             startup?.mark('ready');
@@ -986,7 +991,10 @@ async function unlock() {
       const earlyUrls = global.getOpenUrls;
       if (earlyUrls || waitingEvidence.length) global.getOpenUrls = () => {
         const urls = [...(earlyUrls?.() || []), ...waitingEvidence.splice(0)];
-        if (urls.some(evidenceUrl)) process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE = '1';
+        if (urls.some(evidenceUrl)) {
+          process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE = '1';
+          if (macStartup) delete process.env.EDITORLM_DESKTOP_WAIT_CHAT;
+        }
         return urls;
       };
       app.releaseSingleInstanceLock();

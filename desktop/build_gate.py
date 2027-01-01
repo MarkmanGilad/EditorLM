@@ -196,16 +196,41 @@ def frame_script_digest(source):
     return "'sha256-" + base64.b64encode(hashlib.sha256(scripts[0].encode()).digest()).decode() + "'"
 
 
-def configure_assistant_frame(original):
-    if hashlib.sha256(original).hexdigest() != "e8f4fba4a170dc8c9a459b474fd422a12a525de904593e84c1f86f31302bb021":
-        raise ValueError("Review the pinned Windows webview before updating")
+# Pin the original bytes before normalizing upstream CRLF/LF.
+ASSISTANT_FRAMES = {
+    "win32-x64": ("e8f4fba4a170dc8c9a459b474fd422a12a525de904593e84c1f86f31302bb021", "assistant-controls.js"),
+    "darwin-arm64": ("0aa945c4f62d0099d1c38ffb30a201422eae53ca9f1e922d09c2b05ca73b437c", "assistant-controls-mac.js"),
+}
+
+
+def configure_assistant_frame(original, target="win32-x64"):
+    if target not in ASSISTANT_FRAMES or hashlib.sha256(original).hexdigest() != ASSISTANT_FRAMES[target][0]:
+        raise ValueError("Review the pinned native webview before updating")
     source = original.decode("utf-8").replace("\r\n", "\n")
     digest = frame_script_digest(source)
-    source = replace_once(source, "const postSize = () => {", "let editorlmInteractive = false;\nconst postSize = () => {")
-    source = replace_once(source, "height: docEl.offsetHeight", "height: docEl.offsetHeight, editorlmInteractive")
+    post = "const postSize = () => {"
     anchor = "resizeObserver.observe(docEl);"
-    code = (HERE / "assistant-controls.js").read_text(encoding="utf-8")
-    source = replace_once(source, anchor, anchor + "\n" + code)
+    code = (HERE / ASSISTANT_FRAMES[target][1]).read_text(encoding="utf-8")
+    if target == "darwin-arm64":
+        # Keep the check on the existing private MessagePort. The embedded
+        # extension only has the original onmessage / do-update-state bridge.
+        marker = "const unloadMonitor = new class {"
+        source = replace_once(source, marker, code + "\n" + marker)
+        pending = "newFrame.setAttribute('id', 'pending-frame');"
+        source = replace_once(source, pending, pending +
+            "\nif (editorlmFrame) { editorlmFrame.dispose(); editorlmFrame = undefined;"
+            " const prior = getActiveFrame()?.contentDocument?.documentElement;"
+            " if (prior) hostMessaging.postMessage('updated-intrinsic-content-size', "
+            "{ width: prior.offsetWidth, height: prior.offsetHeight, editorlmInteractive: false }); }")
+        source = replace_once(source, post, post +
+            "\nif (editorlmProvider && (getActiveFrame() !== newFrame || getPendingFrame())) return;")
+        source = replace_once(source, "height: docEl.offsetHeight", "height: docEl.offsetHeight, ...editorlmFrame?.state")
+        source = replace_once(source, anchor, anchor +
+            "\nif (editorlmProvider) editorlmFrame = editorlmControls(newFrame, contentDocument, contentWindow, postSize);")
+    else:
+        source = replace_once(source, post, "let editorlmInteractive = false;\n" + post)
+        source = replace_once(source, "height: docEl.offsetHeight", "height: docEl.offsetHeight, editorlmInteractive")
+        source = replace_once(source, anchor, anchor + "\n" + code)
     return replace_once(source, digest, frame_script_digest(source)).encode("utf-8")
 
 
@@ -219,7 +244,7 @@ def hold_startup_editor(source):
                         'Wn.app.editorlmHoldStartupEditor?.(this._win)||this._win?.show())}setRepresentedFilename')
 
 
-def watch_assistant_view(source):
+def watch_assistant_view(source, target="win32-x64"):
     helper = (HERE / "assistant-view.cjs").read_text(encoding="utf-8").strip()
     if helper.count("module.exports = function assistantViews(") != 1 or not helper.endswith("};"):
         raise ValueError("Review the native assistant readiness probe")
@@ -234,17 +259,43 @@ def watch_assistant_view(source):
         raise ValueError("Review the webview layout observable")
     source = replace_once(source, anchor, observer + anchor + ';editorlmResolved?.()')
     anchor = 'i.purpose&&(r.purpose=i.purpose),oCe.addSearchParam(r,!0,!0);'
+    instance = '(' + helper.split("module.exports = ", 1)[1][:-1] + ')()'
+    provider = probe = ""
+    if target == "darwin-arm64":
+        mac = (HERE / "assistant-view-mac.cjs").read_text(encoding="utf-8").strip()
+        if mac.count("module.exports = function macAssistantViews(") != 1 or not mac.endswith("};"):
+            raise ValueError("Review native Mac assistant probe")
+        instance = '(' + mac.split("module.exports = ", 1)[1][:-1] + ')(' + instance + ')'
+        probe = ',editorlmProbe:f.editorlmProbe'
+
+        for marker in ('providedViewType:this.id,title:this.title,options:{purpose:"webviewView"}',
+                       'extension:this.extensionId?{id:this.extensionId}:void 0',
+                       'this._webview.value=t,this.layoutWebview()', 'extensionId:t?.id.value??"",platform:this.platform',
+                       'this.providedViewType=e.providedViewType,this.origin=e.origin??$e(),this._title=e.title,this._extension=e.extension',
+                       'get extension(){return this._extension}set extension(e){this._extension=e,this._withWebview(t=>t.extension=e)}',
+                       'providedViewType:this.providedViewType,origin:this.origin,title:this._title,options:this._options,'
+                       'contentOptions:this._contentOptions,extension:this.extension',
+                       'this._webview.value=t,t.state=this._state', 'async _send(e,t,i=[])',
+                       'this._send("message",{message:e,transfer:t})'):
+            if source.count(marker) != 1:
+                raise ValueError("Review native assistant view ownership")
+        provider = ',r.editorlmProvider=editorlmAssistantViews.host(this.providedViewType)'
     source = replace_once(source, anchor, anchor +
         'if(globalThis.vscode?.process?.env?.EDITORLM_DESKTOP_WAIT_CHAT==="1"&&'
-        'editorlmAssistantViews.host(this.providedViewType))r.editorlmAssistant="1";')
+        'editorlmAssistantViews.host(this.providedViewType))r.editorlmAssistant="1"' + provider + ';')
     source = replace_once(source, 'this.intrinsicContentSize.set({width:f.width,height:f.height},',
-                          'this.intrinsicContentSize.set({width:f.width,height:f.height,editorlmInteractive:f.editorlmInteractive===true},')
-    return 'const editorlmAssistantViews=(' + helper.split("module.exports = ", 1)[1][:-1] + ')();\n' + source
+                          'this.intrinsicContentSize.set({width:f.width,height:f.height,editorlmInteractive:f.editorlmInteractive===true'
+                          + probe + '},')
+    return 'const editorlmAssistantViews=' + instance + ';\n' + source
 
 
-def verify_workbench_hooks(renderer):
+def verify_workbench_hooks(renderer, target="win32-x64"):
     """Require each IPC listener and the early trust participant once in the packaged workbench."""
     script = renderer.read_bytes()
+    for marker in (b'r.editorlmProvider=editorlmAssistantViews.host(this.providedViewType)',
+                   b'editorlmProbe:f.editorlmProbe', b"wrapper._send('editorlm-check-assistant'"):
+        if script.count(marker) != int(target == "darwin-arm64"):
+            raise ValueError("Review native assistant view binding")
     if script.count(b'EDITORLM_DESKTOP_BACKGROUND_AGENTS') != 2:
         raise ValueError("Review deferred assistant activation")
     if script.count(b'EDITORLM_DESKTOP_SELECTED_AGENTS') != 2 or script.count(b'editorlmAssistantViews.restore(') != 3:
@@ -357,6 +408,15 @@ def patch_windows_scanners(app, product):
             product["checksums"][name] = base64.b64encode(hashlib.sha256(data).digest()).decode("ascii").rstrip("=")
 
 
+def verify_assistant_assets(main, frame, target):
+    if main.read_bytes().count(b"Wn.app.editorlmHoldStartupEditor?.(") != 3:
+        raise ValueError("Review the native editor presentation hook")
+    content = frame.read_text(encoding="utf-8")
+    if (content.count(frame_script_digest(content)) != 1 or
+            content.count((HERE / ASSISTANT_FRAMES[target][1]).read_text(encoding="utf-8")) != 1):
+        raise ValueError("Review packaged assistant readiness and webview script policy")
+
+
 def verify_editor_adaptations(payload, target):
     """Read back the staged editor. Do not infer the installed state from patch inputs."""
     if target == "darwin-arm64":
@@ -402,23 +462,17 @@ def verify_editor_adaptations(payload, target):
             (app / "out/media/editorlm.png").read_bytes() != BRAND_MARK.read_bytes()):
         raise ValueError("Review workbench title bar assets")
     renderer = app / "out/vs/workbench/workbench.desktop.main.js"
-    verify_workbench_hooks(renderer)
+    verify_workbench_hooks(renderer, target)
     host = app / "out" / EXTENSION_HOST
     startup_host = host.read_bytes()
     if (startup_host.count(provider_delay().encode("utf-8")) != 1 or
             startup_host.count(b'!editorlmDeferred&&(process.platform==="win32"||process.platform==="darwin")') != 1 or
             startup_host.count(b'process.env.EDITORLM_DESKTOP_SELECTED_AGENTS,process.platform);if(ms<0)return;') != 1):
         raise ValueError("Review packaged provider activation")
-    verified = [renderer, app / "out" / CLI_MAIN, host]
+    frame = app / "out" / ASSISTANT_FRAME
+    verify_assistant_assets(app / "out/mainImpl.js", frame, target)
+    verified = [renderer, app / "out" / CLI_MAIN, host, frame]
     if target == "win32-x64":
-        frame = app / "out" / ASSISTANT_FRAME
-        if (app / "out/mainImpl.js").read_bytes().count(b"Wn.app.editorlmHoldStartupEditor?.(") != 3:
-            raise ValueError("Review the native editor presentation hook")
-        content = frame.read_text(encoding="utf-8")
-        if (content.count(frame_script_digest(content)) != 1 or
-                content.count((HERE / "assistant-controls.js").read_text(encoding="utf-8")) != 1):
-            raise ValueError("Review packaged assistant readiness and webview script policy")
-        verified.append(frame)
         for name in WINDOWS_SCANNERS:
             file = app / "out" / name
             if file.read_bytes().count((HERE / "builtin-catalog.js").read_bytes().strip().replace(b"\r\n", b"\n")) != 1:
@@ -520,8 +574,7 @@ def build(destination, archive, config, native_test=False):
     code, matches = re.subn(anchor, r'\1await (await import("./editorlm-access/gate.cjs")).default.unlock();', code)
     if matches != 1:
         raise ValueError("Review upstream startup before updating this build")
-    if target == "win32-x64":
-        code = hold_startup_editor(code)
+    code = hold_startup_editor(code)
     main.write_text(code, encoding="utf-8")
     renderer = app / "out/vs/workbench/workbench.desktop.main.js"
     source = renderer.read_text(encoding="utf-8")
@@ -530,10 +583,10 @@ def build(destination, archive, config, native_test=False):
     source, matches = run_action.subn(lambda m: hook.replace("EDITORLM_NATIVE_IPC", m[1]) + m[0], source)
     if matches != 1:
         raise ValueError("Review native workbench saving before updating this build")
-    source = watch_assistant_view(register_extension_trust_before_restore(source))
+    source = watch_assistant_view(register_extension_trust_before_restore(source), target)
     source = configure_codex_draft_paste(source)
     renderer.write_bytes(defer_new_agents(configure_copilot_workbench(brand_workbench_titlebar(source))).encode("utf-8"))
-    verify_workbench_hooks(renderer)
+    verify_workbench_hooks(renderer, target)
     css = renderer.with_suffix(".css")
     with css.open("ab") as stream:
         stream.write(b"\n" + (HERE / "access/workbench-branding.css").read_bytes())
@@ -542,11 +595,9 @@ def build(destination, archive, config, native_test=False):
     cli.write_bytes(configure_cli_progress(cli.read_text(encoding="utf-8")).encode("utf-8"))
     host = app / "out" / EXTENSION_HOST
     host.write_bytes(prioritize_returning_agent(host.read_text(encoding="utf-8")).encode("utf-8"))
-    assets = [renderer, css, cli, host]
-    if target == "win32-x64":
-        frame = app / "out" / ASSISTANT_FRAME
-        frame.write_bytes(configure_assistant_frame(frame.read_bytes()))
-        assets.append(frame)
+    frame = app / "out" / ASSISTANT_FRAME
+    frame.write_bytes(configure_assistant_frame(frame.read_bytes(), target))
+    assets = [renderer, css, cli, host, frame]
     for asset in assets:
         key = asset.relative_to(app / "out").as_posix()
         if key not in product["checksums"] and key not in {CLI_MAIN, ASSISTANT_FRAME}:
