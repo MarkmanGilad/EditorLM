@@ -1,10 +1,13 @@
 'use strict';
 // Owner-approved Desktop release sequence. This is client QA bookkeeping only.
 const assert = require('node:assert/strict');
-const exceptions = new Map([['2.7.66','2.7.70']]);
+// 2.7 ended at the private 2.7.66 build. Do not infer a predecessor
+// for patch zero or accept later planning numbers from that closed series.
+const exceptions = new Map([['2.7.66','2.8.0']]);
 function shift(version, delta) {
-  const parts = /^(\d+\.\d+)\.(0|[1-9]\d{0,3})$/.exec(version);
+  const parts = typeof version==='string' && /^((?:0|[1-9]\d{0,7})\.(?:0|[1-9]\d{0,7}))\.(0|[1-9]\d{0,3})$/.exec(version);
   assert.ok(parts && Number(parts[2]) <= 5535 && Number(parts[2])+delta >= 0);
+  assert.ok(parts[1]!=='2.7' || Number(parts[2])<=66,'unsupported QA release');
   return parts[1]+'.'+(Number(parts[2])+delta);
 }
 function previousRelease(version) {
@@ -15,7 +18,7 @@ const nextRelease = version => exceptions.get(version) ?? shift(version,1);
 const privateTarget = version => shift(version,60000);
 // Explicit coverage of an installed public client is independent of the
 // default predecessor graph. Never infer this selection from the target.
-const directUpgrade = (base,target) => base==='2.7.65' && target==='2.7.70';
+const directUpgrade = (base,target) => base==='2.7.65' && target==='2.8.0';
 function pairVersions(current, forward, previousBase) {
   assert.equal(typeof forward,'boolean');
   if (previousBase!==undefined) {

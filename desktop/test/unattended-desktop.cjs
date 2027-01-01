@@ -10,7 +10,7 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const { forwardVersion } = require('./forward-version.cjs');
 const { verifyRegistration } = require('./offline-update-contract.cjs');
 const { verifiedWindow } = require('./windows-update-lab-native.cjs');
-const { visiblePair } = require('./windows-update-lab-readiness.cjs');
+const { visiblePair,requiresReview,stableReview } = require('./windows-update-lab-readiness.cjs');
 const root = path.resolve(__dirname, '../..');
 const hex = /^[a-f0-9]{64}$/;
 const revisionPattern = /^[a-f0-9]{40}$/;
@@ -105,7 +105,7 @@ function release(dir, version, includeReceipt = false) {
 }
 // Owner-approved release order (2027-01-01). QA only. This neither reserves
 // a build in storage nor changes the same-source, private +60000 check below.
-const {nextRelease,directUpgrade} = require('./registration-versions.cjs');
+const {nextRelease,directUpgrade,privateTarget} = require('./registration-versions.cjs');
 function validatePair(before,after,previous,run=git) {
   must([before,after].every(x=>revisionPattern.test(x.source) && hex.test(x.vsixSha256) &&
     hex.test(x.sha256)) && before.sha256!==after.sha256 && before.vsixSha256!==after.vsixSha256,'mixed-builds');
@@ -113,7 +113,7 @@ function validatePair(before,after,previous,run=git) {
   const match=ordinary.exec(before.version);
   must(match && Number(match[2])<=5535,'invalid-base');
   if (!previous) {
-    must(before.source===after.source && after.version===match[1]+'.'+(60000+Number(match[2])),'wrong-forward-pair');
+    must(before.source===after.source && after.version===privateTarget(before.version),'wrong-forward-pair');
     return;
   }
   const successor = nextRelease(before.version);
@@ -269,6 +269,7 @@ function verifyJourney(runs, lab, target) {
     !last.events.some(e=>['source-open','preview-open'].includes(e.event)),'unexpected-window-loss-or-open');
   must(!last.events.some(e=>e.event==='sample-saved') && lab.windowRestore==='observed' &&
     lab.previewRestore==='observed','unexpected-second-save-or-restore');
+  if (requiresReview(target.version)) must(stableReview(last),'sidebar-restore-unverified');
   for(const [run,name] of [[first,'dirty-tab-counts'],[last,'tabs-before-explicit-open']]) {
     const tabs=event(run,name);
     const seen=event(run,'tabs-at-measurement'),panes=event(run,'pane-geometry').panes;

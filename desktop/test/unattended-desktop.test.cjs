@@ -231,6 +231,36 @@ function pair() {
   return {host,guest,evidence,lab,result:() => summarize(host,'returned',guest,revision,evidence)};
 }
 
+test('new-series restore needs late, unobstructed review and both panes before any explicit open',()=>{
+  const sample=()=>{
+    const p=pair(),last=p.lab.runs[1];
+    p.host.inputs.before.version=p.guest.base=p.evidence.setup.base=p.lab.runs[0].version='2.8.0';
+    p.host.inputs.after.version=p.guest.target=last.version='2.8.60000';
+    const idx=last.events.findIndex(e=>e.event==='tabs-at-measurement');
+    last.events.splice(idx,0,{...structuredClone(last.events[idx]),event:'restore-watch-start'});
+    last.events.forEach((e,i)=>{e.at=1200+i+(i>idx?5000:0);});
+    last.closedAt=6800;
+    const event=name=>last.events.find(e=>e.event===name);
+    event('pane-geometry').review=true;
+    return {...p,last,event};
+  };
+  assert.equal(sample().result().result,'passed-local');
+  for(const mutate of [
+    ({event})=>{event('pane-geometry').review=false;},
+    ({event})=>{delete event('pane-geometry').review;},
+    ({event})=>{event('tabs-at-measurement').at-=2;},
+    ({event})=>{event('restore-watch-start').displayed=0;},
+    ({event})=>{event('restore-watch-start').groups[0].active='welcome';},
+    ({event})=>{event('editor-usable').at=5000;},
+    ({event})=>{event('/workspace-ready').at=5000;},
+    ({last})=>{last.events.push({event:'restore-interrupted'});},
+    ({last})=>{last.events=last.events.filter(e=>e.event!=='restore-watch-start');},
+    ({last,event})=>{last.events.push(event('restore-watch-start'));}
+  ]) {
+    const p=sample();mutate(p);assert.equal(p.result().result,'failed',String(mutate));
+  }
+});
+
 test('automatic restore is verified separately from explicit open and OS permission', () => {
   const {lab,result} = pair(), report = result();
   assert.equal(report.result,'passed-local');
@@ -275,6 +305,7 @@ test('only an ordered build pair, with both VSIX and installers distinct, may pr
 
 test('the approved Windows QA jump preserves release identity checks and the separate forward build', () => {
   const {before,after} = pair().host.inputs;
+  assert.throws(()=>validatePair({...before,version:'2.7.70'},{...after,version:'2.7.60070'}));
   const check = (base, target, change = {}) => {
     const from = {...before, version:base};
     const to = {...after, source:revision, version:target, ...change.target};
@@ -288,21 +319,23 @@ test('the approved Windows QA jump preserves release identity checks and the sep
     validatePair(from,to,base,read);
   };
   check('2.7.65','2.7.66');
-  check('2.7.66','2.7.70');
-  check('2.7.65','2.7.70');
-  check('2.7.70','2.7.71');
-  for (const [from,to] of [['2.7.64','2.7.70'],['2.7.65','2.7.69'],['2.7.65','2.7.71'],['2.7.66','2.7.67'],['2.7.66','2.7.69'],
-    ['2.7.66','2.7.71'],['2.8.66','2.8.70'],['2.7.70','2.7.66'],['2.7.70','2.7.73']])
+  check('2.7.66','2.8.0');
+  check('2.7.65','2.8.0');
+  check('2.8.0','2.8.1');
+  for (const [from,to] of [['2.7.64','2.8.0'],['2.7.65','2.7.70'],['2.7.66','2.7.70'],['2.7.65','2.7.69'],['2.7.65','2.8.1'],['2.7.66','2.7.67'],['2.7.66','2.7.69'],
+    ['2.7.66','2.8.1'],['2.8.66','2.8.70'],['2.8.0','2.7.66'],['2.8.0','2.8.2'],['2.8.0','2.9.0']])
     assert.throws(() => check(from,to), /wrong-release-pair/);
   for (const changes of [{ancestor:revision},{lock:'2.7.69'},{catalog:'desktop/access/agents.json'},
     {target:{source:before.source}},{target:{sha256:before.sha256}},{target:{vsixSha256:before.vsixSha256}}])
-    for (const base of ['2.7.65','2.7.66']) assert.throws(() => check(base,'2.7.70',changes));
-  const current = {...before,version:'2.7.66'};
-  const forward = {...after,version:'2.7.60066'};
-  validatePair(current,forward);
-  assert.throws(() => validatePair(current,{...forward,version:'2.7.60070'}), /wrong-forward-pair/);
-  assert.throws(() => validatePair(current,{...forward,source:revision}), /wrong-forward-pair/);
-  assert.throws(() => validatePair(current,forward,current.version), /wrong-release-pair/);
+    for (const base of ['2.7.65','2.7.66']) assert.throws(() => check(base,'2.8.0',changes));
+  for(const [base,target] of [['2.7.66','2.7.60066'],['2.8.0','2.8.60000'],['2.8.1','2.8.60001']]) {
+    const current={...before,version:base}, forward={...after,version:target};
+    validatePair(current,forward);
+    for(const version of ['2.7.60070','2.8.60002','2.7.60066','2.8.60000'].filter(v=>v!==target))
+      assert.throws(() => validatePair(current,{...forward,version}), /wrong-forward-pair/);
+    assert.throws(() => validatePair(current,{...forward,source:revision}), /wrong-forward-pair/);
+    assert.throws(() => validatePair(current,forward,current.version), /wrong-release-pair/);
+  }
 });
 
 test('rejects substituted media, repeated saves, synthetic reopen, duplicate tabs and missing observations', () => {

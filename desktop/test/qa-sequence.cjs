@@ -213,7 +213,14 @@ function guestRun(mode,local,report,id,revision,pair,failed) {
       evidenceSha256:local.digests['registration-evidence.json']});
     expect(s,{registrationSha256:h.registration.sha256});
     if (failed) restoreOnly({...s,installerBytes},lab);
-    else expect(s.stages,{isolatedGate:'passed',separateInstaller:'passed',windowRestore:'observed',previewRestore:'observed'});
+    else {
+      expect(s.stages,{isolatedGate:'passed',separateInstaller:'passed',windowRestore:'observed',previewRestore:'observed'});
+      const {requiresReview,stableReview}=require('./windows-update-lab-readiness.cjs');
+      if (requiresReview(target)) {
+        const after=lab.runs?.[1];
+        ensure(after?.version===target && after.phase==='after' && stableReview(after),'sidebar-restore-unverified');
+      }
+    }
   } else {
     expect(record,{orderlyShutdown:true});
     expect(s.stages,{installerRelaunch:'observed',accountWindow:'detected-by-installer',separateInstaller:'passed'});

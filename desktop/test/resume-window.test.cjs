@@ -221,7 +221,7 @@ test('disposed, inactive and unrelated panels cannot satisfy or indefinitely blo
   assert.equal(await views.wait('claude-code'),false);
 });
 
-function macLaunch({os='darwin', arch='arm64', base='2.7.70', peer=false, url=false, pending=false}={}) {
+function macLaunch({os='darwin', arch='arm64', base='2.8.0', peer=false, url=false, pending=false}={}) {
   function section(start,end) {
     const a=gate.indexOf(start), b=gate.indexOf(end,a);
     assert.ok(a>0 && b>a);return gate.slice(a,b);

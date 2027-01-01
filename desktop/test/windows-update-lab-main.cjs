@@ -34,7 +34,7 @@ const file = join(home,'Downloads','EditorLM Updates',settings.offer.file);
 const marker = markerName => fs.writeFileSync(join(root,name+'-'+markerName),'1',{flag:'wx'});
 // Intercept the application boundary, not any OS prompt. Neither this adapter
 // nor the simulated confirmation calls a shell, installer or Windows launcher.
-const {observeCodex,isolateProtocol,observeWorkbench,observeLifetime} = require('./lab-observer.cjs');
+const {requiresReview,observeCodex,isolateProtocol,observeWorkbench,observeLifetime} = require('./lab-observer.cjs');
 isolateProtocol(app,process.execPath,copy,note);
 const updates = require('./editorlm-access/updates.cjs');
 const originalPrepare = updates.prepareInstaller;
@@ -159,17 +159,18 @@ function observe() {
     }
   });
   app.on('browser-window-created', (_,win) => {
-    if (settings.measureStartup) watchPreparation(win,note);
+    watchPreparation(win,note);
     win.on('show',() => {
       if (/\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL()) && win.isVisible()) {
-        note('editor-visible');
+        note('editor-visible',{focused:win.isFocused()});
         if (!inspection) {
           inspection=observeCodex(win,note,marker).catch(()=>invalid('unusable-editor'));
           const closing=observeLifetime(app,win,note,()=>!ordinal && stage==='before'?
             accepted && !fs.existsSync(join(root,'before-quit')):
             fs.existsSync(join(root,name+'-confirmed')) && fs.existsSync(join(root,name+'-quit')));
           const panesRequested=()=>fs.existsSync(join(root,name+'-request-panes'));
-          observeWorkbench(win,note,marker,ordinal?'after':stage,closing,panesRequested).catch(()=>invalid('workbench-observer'));
+          const checkReview=!ordinal && stage==='after' && requiresReview(settings.offer.version);
+          observeWorkbench(win,note,marker,ordinal?'after':stage,closing,panesRequested,checkReview).catch(()=>invalid('workbench-observer'));
         }
       }
     });

@@ -77,6 +77,8 @@ function timings(run) {
   const waitFromLabel=valid && ms(label,stamp('preparation-visible'))!==null && ms(closed,label)!==null ? ms(usable,label) : null;
   return {phase:run.phase,version:run.version,repeat:run.repeat||0,observed:valid,
     openingWaitMs:waitFromLabel,processToUsableMs:valid?ms(usable):null,
+    focusedAtShow:event('editor-visible')?.focused??null,focusedAtUsable:event('editor-usable')?.focused??null,
+    restoreWatchMs:ms(stamp('tabs-at-measurement'),stamp('restore-watch-start')),
     editorToReadyMs:ms(clock.ready,clock.editor),delayed:clock.delayed!==null,
     highWaterMs:Object.values(clock).some(Number.isSafeInteger)?Math.max(...Object.values(clock).filter(Number.isSafeInteger)):null,
     relativeMs:{preparation:relative('preparation-visible'),label:ms(label),coreResponse:relative('/ready',successful),

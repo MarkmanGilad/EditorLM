@@ -106,6 +106,22 @@ exports.activate = function (context) {
             fs.existsSync(flag('preview-rendered')) && fs.existsSync(flag('usable'))) break;
         await wait(200);
       }
+      const {requiresReview,restoreWatchMs}=require('../../out/lab-observer.cjs');
+      if (requiresReview(offer.version)) {
+        // The home review can fall back to a setup tab after four seconds.
+        // Start only after real presentation and Codex usability, keeping
+        // this extra observation out of the independently recorded wait.
+        noteCounts('restore-watch-start');
+        const end=Date.now()+restoreWatchMs;
+        let lost=false;
+        do {
+          await wait(200);
+          const {source,preview,displayed,groups}=counts();
+          if (displayed!==1 || source!==1 || preview!==1 || groups.length!==2 ||
+              !groups.some(g=>g.active==='source-text') || !groups.some(g=>g.active==='preview')) lost=true;
+        } while(Date.now()<end);
+        if (lost) log('restore-interrupted');
+      }
       await snapshot('tabs-before-explicit-open');
       const {source,preview,displayed}=counts();
       const restored=vscode.workspace.textDocuments.find(d=>same(d.uri));

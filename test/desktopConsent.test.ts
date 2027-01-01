@@ -76,10 +76,10 @@ async function launch(options: {
     },
     clearTimeout: (id: object) => timers.delete(id), setInterval: () => ({}), clearInterval() {},
     desktopSession_js_1: {desktopSessionFile: () => data.session, desktopUpdateStatus: async () => ({
-      currentVersion: "2.7.70", availableVersion: data.available || undefined,
+      currentVersion: "2.8.0", availableVersion: data.available || undefined,
       busy: data.busy, phase: data.busy ? "downloading" : undefined, percent: data.percent,
     })},
-    checkForDesktopUpdates: async () => {await data.check(); return {state:"current", currentVersion:"2.7.70"};},
+    checkForDesktopUpdates: async () => {await data.check(); return {state:"current", currentVersion:"2.8.0"};},
     schoolMcp_js_1: {schoolStatus: async () => undefined},
     projectWorkflow_js_1: {getPrimaryInitializationAction: () => undefined},
     getWorkspaceRoot: () => data.project ? {} : undefined, getInitializationSnapshot: async () => ({initialized: false}),
@@ -365,10 +365,10 @@ test("checking, an offer, progress and completion update only the updater while 
   complete(); await checking; await tick(); apply();
   assert.equal(button.disabled, false);
   assert.match(fields[4].textContent, /up to date/);
-  f.data.available = "2.7.71";
+  f.data.available = "2.8.1";
   await f.provider.render(); apply();
   assert.equal(button.dataset.command, "download-desktop-update");
-  assert.match(fields[1].textContent, /2\.7\.71/);
+  assert.match(fields[1].textContent, /2\.8\.1/);
   f.data.busy = true; f.data.percent = 37;
   await f.provider.render(); apply();
   assert.equal(button.dataset.command, "show-desktop-update");
