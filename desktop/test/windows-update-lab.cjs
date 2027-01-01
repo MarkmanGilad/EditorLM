@@ -282,6 +282,7 @@ async function launch(phase, version, deployment, stats) {
   const progress = (number, value) => run.events.some(e=>e.event==='progress' && e.number===number && e.phase===value);
   check(JSON.stringify(verifyApp(version)) === JSON.stringify(pins),'installed-files-changed');
   check(run.exitCode === 0 && !has('error') && !run.events.some(e=>e.event.startsWith('probe-error-')),'editor-test-incomplete');
+  check(has('observed-quit-request') && has('observed-window-closed'),'missing-quit-events');
   check(has('active-core-agent') && ok('/ready') && ok('/workspace-ready') &&
         run.startup.ready && run.startup.core && !run.startup.failed,'readiness');
   const registrations=run.events.filter(e=>e.event==='protocol-registration-isolated');

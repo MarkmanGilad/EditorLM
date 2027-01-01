@@ -8,6 +8,45 @@ const path = require('node:path');
 const {randomUUID} = require('node:crypto');
 const {spawnSync} = require('node:child_process');
 
+test('only the anticipated application shutdown after transfer ends an in-flight observation',async()=>{
+  const {observeLifetime,observeWorkbench}=require('./windows-update-lab-readiness.cjs');
+  const {EventEmitter}=require('node:events');
+  const trial=expected=>{
+    const app=new EventEmitter(), win=new EventEmitter(), log=[];
+    const note=(event,data)=>log.push({event,...data});
+    let lost=false;
+    Object.assign(win,{isDestroyed:()=>lost,isVisible:()=>true,isMinimized:()=>false});
+    const closing=observeLifetime(app,win,note,()=>expected);
+    const close=()=>{lost=true;win.emit('closed');};
+    const observe=()=>observeWorkbench(win,note,()=>{},'before',closing);
+    return {app,win,log,closing,close,observe};
+  };
+  for(const expected of [false,true]) {
+    const t=trial(expected);
+    const main={
+      executeJavaScript:async()=>{t.app.emit('before-quit');t.close();return false;},
+      get framesInSubtree(){throw Error('Access to destroyed renderer');}
+    };
+    t.win.webContents={mainFrame:main};
+    if(expected){
+      await t.observe();
+      assert.deepEqual(t.log.map(e=>e.event),['observed-quit-request','observed-window-closed']);
+    } else {
+      await assert.rejects(t.observe(),/Unplanned window loss/);
+      assert.deepEqual(t.log.map(e=>e.reason),['early-quit','early-window-loss']);
+    }
+  }
+  // Even after the transfer, disappearing without before-quit is a failure.
+  const lost=trial(true);
+  lost.close();
+  assert.throws(lost.closing,/Unplanned window loss/);
+  assert.deepEqual(lost.log,[{event:'error',reason:'early-window-loss'}]);
+  const active=trial(true);
+  active.win.webContents={mainFrame:{executeJavaScript:async()=>false,
+    get framesInSubtree(){throw Error('Observation failed');}}};
+  await assert.rejects(active.observe(),/Observation failed/);
+});
+
 test('observations require the visible synthetic Markdown text, with independent notice detection',()=>{
   const {markdownFrame,previewPoint,reloadVisible}=require('./windows-update-lab-readiness.cjs');
   const url='vscode-webview://qa/index.html?id=qa&extensionId=vscode.markdown-language-features';

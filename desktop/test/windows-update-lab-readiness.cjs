@@ -134,7 +134,26 @@ function reloadVisible(doc,assistant=false) {
   });
 }
 
-async function observeWorkbench(win,note,marker,stage) {
+// Do not even dereference a renderer after a verified app-initiated quit.
+// A lost window, missing request or early quit is independently fatal.
+function observeLifetime(app,win,note,expected) {
+  let closing=false;
+  app.once('before-quit',()=>{
+    if (!expected()) {note('error',{reason:'early-quit'});return;}
+    note('observed-quit-request');
+    closing=true;
+  });
+  win.once('closed',()=>{
+    if (closing) note('observed-window-closed');
+    else note('error',{reason:'early-window-loss'});
+  });
+  return ()=>{
+    if (closing) return true;
+    if (win.isDestroyed()) throw Error('Unplanned window loss');
+    return false;
+  };
+}
+async function observeWorkbench(win,note,marker,stage,closing) {
   const evaluate=async (frame,fn,...args)=>{
     const params=['document',...args.map(x=>JSON.stringify(x))].join(',');
     try {return await Promise.race([frame.executeJavaScript('('+fn.toString()+')('+params+')'),wait(600,null)]);}
@@ -142,31 +161,34 @@ async function observeWorkbench(win,note,marker,stage) {
   };
   let rendered=false, samples=0, reload=false, agentSamples=0, agentReload=false;
   const deadline=Date.now()+300000;
-  while (!win.isDestroyed() && Date.now()<deadline) {
+  while (!closing() && Date.now()<deadline) {
     const main=win.webContents.mainFrame;
     if (win.isVisible() && !win.isMinimized()) {
       const observed=await evaluate(main,reloadVisible);
+      if (closing()) return;
       if (typeof observed==='boolean') {
         samples++;
         if (observed && !reload) {note('reload-visible');reload=true;}
         if (samples===1 || samples%5===0) note('reload-sample',{samples,seen:reload});
       }
-      if (win.isDestroyed()) break;
       for (const frame of main.framesInSubtree) {
         if (frame.detached || frame.isDestroyed?.() || !codexFrame(frame.url)) continue;
         const observed=await evaluate(frame,reloadVisible,true);
+        if (closing()) return;
         if (typeof observed!=='boolean') continue;
         agentSamples++;
         if (observed && !agentReload) {note('codex-reload-visible');agentReload=true;}
         if (agentSamples===1 || agentSamples%5===0) note('codex-reload-sample',{samples:agentSamples,seen:agentReload});
       }
-      if (!rendered && !win.isDestroyed()) {
+      if (!rendered) {
         for (const frame of main.framesInSubtree) {
           if (frame.detached || frame.isDestroyed?.() || !markdownFrame(frame.url)) continue;
           const url=frame.url, p=await evaluate(frame,previewPoint);
+          if (closing()) return;
           if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
           const size=await evaluate(main,inspectLayer,url,p);
-          if (!size || size.width<=0 || size.height<=0 || win.isDestroyed() || frame.detached || frame.url!==url) continue;
+          if (closing()) return;
+          if (!size || size.width<=0 || size.height<=0 || frame.detached || frame.url!==url) continue;
           note(stage==='after'?'restored-preview-rendered':'dirty-preview-rendered',size);
           marker('preview-rendered');
           rendered=true;
@@ -177,4 +199,4 @@ async function observeWorkbench(win,note,marker,stage) {
     await wait(320);
   }
 }
-module.exports={codexFrame,inspectLayer,observeCodex,isolateProtocol,observeWorkbench,markdownFrame,previewPoint,reloadVisible};
+module.exports={codexFrame,inspectLayer,observeCodex,isolateProtocol,observeWorkbench,observeLifetime,markdownFrame,previewPoint,reloadVisible};

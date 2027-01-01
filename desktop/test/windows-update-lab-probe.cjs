@@ -85,6 +85,7 @@ exports.activate = function (context) {
       check(doc.getText() === text+addition && !doc.isDirty,'saved-text-missing');
       await until('usable-window',()=>fs.existsSync(flag('usable')));
       log('verified-saved-document');
+      fs.writeFileSync(flag('confirmed'),'1',{flag:'wx'});
       return;
     }
     check(status?.state === 'available' && status.availableVersion === offer.version &&

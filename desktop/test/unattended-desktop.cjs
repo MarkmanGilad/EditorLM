@@ -250,10 +250,12 @@ function verifyJourney(runs, lab, target) {
       Number.isSafeInteger(v) && v>0 && (i===0 || v>=all[i-1])),'unproven-supervisor-handoff');
   ordered(first,'dirty-markdown-with-preview','dirty-tab-counts','verified-cancel','verified-bad','fixture-later',
     'verified-later','fixture-save','sample-saved','inert-handoff','verified-stopped','request-retry',
-    'fixture-retry','lab-transfer-accepted','gate-quit');
+    'fixture-retry','lab-transfer-accepted','observed-quit-request','observed-window-closed','gate-quit');
   event(first,'dirty-preview-rendered');
   ordered(last,'restored-preview-rendered','tabs-before-explicit-open','restored-source','restored-preview',
-    'restored-content','explicit-open','verified-saved-document');
+    'restored-content','explicit-open','verified-saved-document','observed-quit-request','observed-window-closed');
+  must(!runs.some(run=>run.events.some(e=>e.event==='error' || e.event.startsWith('probe-error-'))) &&
+    !last.events.some(e=>['source-open','preview-open'].includes(e.event)),'unexpected-window-loss-or-open');
   must(!last.events.some(e=>e.event==='sample-saved') && lab.windowRestore==='observed' &&
     lab.previewRestore==='observed','unexpected-second-save-or-restore');
   for(const [run,name] of [[first,'dirty-tab-counts'],[last,'tabs-before-explicit-open']]) {
