@@ -78,9 +78,9 @@ for (const truncated of [false,true]) test(truncated ?
 
 const {accountTransport,stageAccount,accountEntry,verifiedAccount} = require('./windows-update-lab-provider.cjs');
 
-async function billingFixture(t,synthetic=true) {
+async function billingFixture(t,synthetic=true,accountOutage=false) {
   const installedKey=generateKeyPairSync('ed25519').publicKey.export({format:'pem',type:'spki'});
-  const lab=await startLab({offer:{version:'2.8.0',file:'inert'},leaseExpiry,installedKey,synthetic});
+  const lab=await startLab({offer:{version:'2.8.0',file:'inert'},leaseExpiry,installedKey,synthetic,accountOutage});
   t.after(()=>lab.close());
   const {origin}=lab.deployment;
   assert.match(origin,/^http:\/\/127\.0\.0\.1:\d+$/);
@@ -211,4 +211,83 @@ test('account fixture evidence binds both reads to launch and visible terms befo
   assert.equal(update({...event,snapshots:[snap,snap]}),false);
   assert.equal(update({...event,snapshots:[{...snap,unavailable:'present-only'}]}),false);
   assert.equal(update({event:'lab-surfaces-unavailable'}),false);
+});
+
+test('account outage never recovers from scheduled reads and exposes no service recovery route',async t=>{
+  for (const accountOutage of [true,1,'true']) {
+    await assert.rejects(startLab({offer:{file:'inert',version:'2.8.1'},synthetic:false,accountOutage}).then(async lab=>{
+      await lab.close();throw Error('Unexpected account provider');
+    }),/Outage requires/);
+  }
+  const {lab,origin,grant,accessToken}=await billingFixture(t,true,true);
+  await grant();
+  assert.throws(()=>lab.account.restore(),/Unexpected account recovery/);
+  const statuses=[];
+  const query=phase=>{
+    const stage=lab.account.stage(phase);
+    const {target,init}=callFor(stage,accessToken);
+    const adapter=accountTransport(stage,origin,async(url,options)=>{
+      if (url!==origin+'/fixture/account/'+phase) throw Error('blocked non-fixture request');
+      const res=await fetch(url,options);
+      statuses.push(res.status);
+      return res;
+    },()=>{});
+    return ()=>adapter(target,init);
+  };
+  const before=query('before');
+  assert.equal((await before()).status,200);
+  assert.throws(()=>lab.account.restore(),/Unexpected account recovery/);
+  const after=query('after'),proof=lab.stats.syntheticAccount;
+  assert.equal(proof.outage,true);
+  assert.throws(()=>lab.account.restore(),/Unexpected account recovery/);
+  for(const response of await Promise.all([after(),after(),after()])) {
+    assert.equal(response.status,503);
+    assert.deepEqual(await response.json(),{});
+  }
+  assert.equal((await fetch(origin+'/fixture/restore',{method:'POST',body:'{}',redirect:'error'})).status,403);
+  assert.equal((await after()).status,503);
+  assert.deepEqual(statuses,[403,200,403,503,503,503,503]);
+  assert.equal(proof.after.accepted,0);
+  assert.equal(proof.after.unavailableCount,4);
+  assert.equal(proof.after.firstReadAt,undefined);
+  assert.equal(proof.after.restoredAt,undefined);
+  const restoredAt=lab.account.restore();
+  assert.equal(proof.after.restoredAt,restoredAt);
+  assert.equal(proof.after.accepted,0);
+  assert.equal(proof.after.firstReadAt,undefined);
+  assert.throws(()=>lab.account.restore(),/Unexpected account recovery/);
+  assert.equal((await after()).status,200);
+  assert.equal(proof.before.unavailableCount,undefined);
+  const {refusedAt,unavailableAt,lastUnavailableAt,firstReadAt}=proof.after;
+  assert.ok(refusedAt<=unavailableAt && unavailableAt<=lastUnavailableAt &&
+    lastUnavailableAt<=restoredAt && restoredAt<=firstReadAt);
+  assert.equal(proof.after.rejected,0);
+  assert.equal(proof.after.accepted,1);
+});
+
+test('account outage evidence rejects an automatic success before the single observed retry',()=>{
+  const accepted={invalidSessionRejected:1,accepted:1,rejected:0};
+  const proof={source:'loopback-fixture',liveBilling:false,grantsServiceAccess:false,outage:true,
+    before:{...accepted,refusedAt:2,firstReadAt:3},after:{...accepted,refusedAt:7,
+      unavailableAt:8,lastUnavailableAt:10,unavailableCount:3,restoredAt:11,firstReadAt:15}};
+  const snap={terms:'sidebar',home:'present-only',active:'present-only',uninitialized:'sidebar'};
+  const runs=[{phase:'before',startedAt:1,closedAt:5,events:[]},{phase:'after',startedAt:6,closedAt:20,
+    events:[{event:'retry-authorized',at:12},{event:'retry-pressed',at:13},
+      {event:'lab-surfaces',visible:true,snapshots:[snap],at:16},{event:'explicit-open',at:18}]}];
+  const pass=(p=proof,r=runs)=>verifiedAccount({syntheticAccount:p},r);
+  assert.equal(pass(),true);
+  for (const bad of [{unavailableCount:0},{unavailableCount:'3'},{unavailableAt:6},{lastUnavailableAt:13},
+      {restoredAt:undefined},{restoredAt:8},{restoredAt:13},{firstReadAt:12},{firstReadAt:13}])
+    assert.equal(pass({...proof,after:{...proof.after,...bad}}),false);
+  assert.equal(pass({...proof,outage:undefined}),false);
+  assert.equal(pass({...proof,outage:'true'}),false);
+  assert.equal(pass({...proof,before:{...proof.before,unavailableCount:1}}),false);
+  const [authorized,pressed,surface,open]=runs[1].events;
+  for (const events of [[surface,open],[pressed,surface,open],[authorized,surface,open],
+      [pressed,authorized,surface,open],[authorized,pressed,pressed,surface,open],
+      [authorized,authorized,pressed,surface,open],[authorized,surface,open,pressed],
+      [authorized,{...pressed,at:11},surface,open],[authorized,{...pressed,at:15},surface,open]]) {
+    assert.equal(pass(proof,[runs[0],{...runs[1],events}]),false);
+  }
+  assert.equal(pass(proof,[{...runs[0],events:[pressed]},runs[1]]),false);
 });
