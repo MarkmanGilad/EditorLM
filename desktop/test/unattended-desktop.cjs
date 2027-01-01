@@ -206,10 +206,10 @@ function verifiedBundle(revision, mode, requested, previous) {
   const local = path.resolve(process.env.LOCALAPPDATA);
   const development = child(child(local,'EditorLM',true), 'Development', true);
   must(!requested || requested === development, 'invalid-lab-root');
-  return bundle(development,revision,mode === 'offline',previous);
+  return bundle(development,revision,mode !== 'check',previous);
 }
 function prepare(report, mode, revision, development, previous) {
-  must(['check','offline'].includes(mode) && revisionPattern.test(revision), 'invalid-mode');
+  must(['check','offline','relaunch'].includes(mode) && revisionPattern.test(revision), 'invalid-mode');
   const out = {schema, mode, revision, runId:path.basename(path.dirname(report)) + '/' + path.basename(report), artifacts:'not-run', registration:{state:'not-run'}};
   try {
     out.cleanSource = git(['--no-optional-locks','status','--porcelain=v1','--untracked-files=all','-z']) === '';
@@ -221,7 +221,7 @@ function prepare(report, mode, revision, development, previous) {
     out.artifacts = reason.startsWith('missing-') ? 'blocked' : 'failed';
     out.reason = reason;
   }
-  if (out.artifacts !== 'failed') {
+  if (out.artifacts !== 'failed' && mode!=='relaunch') {
     try { out.registration = registration(report,revision,mode); }
     catch { out.registration = {state:'failed'}; }
   }
@@ -279,13 +279,17 @@ function verifyTransfer(target, stats, before) {
     before.events.some(e => e.event === 'checksum-rejected' && e.bytes === target.bytes &&
       e.expectedSha256 === target.sha256), 'checksum-not-demonstrated');
 }
-function labTimings(host, guest, lab) {
+function currentPins() {
   const access = path.join(root,'desktop/access');
   const digests = {};
   for (const name of fs.readdirSync(access).filter(n => /\.(?:js|cjs|html|json|css)$/.test(n))) {
     const text = fs.readFileSync(child(access,name),'utf8').replace(/^\uFEFF/,'').replace(/\r\n/g,'\n');
     digests[name] = createHash('sha256').update(text).digest('hex');
   }
+  return digests;
+}
+function labTimings(host, guest, lab) {
+  const access=path.join(root,'desktop/access'),digests=currentPins();
   must(lab.runId === host.runId && guest.runId === host.runId && lab.installerSha256 === host.inputs.after.sha256 &&
     lab.passed === true && lab.stage === 'complete' && lab.revision === host.revision &&
     lab.handoff === 'isolated-supervisor' && lab.installSource === 'independent-local-media' &&
@@ -344,7 +348,7 @@ function labTimings(host, guest, lab) {
 function summarize(host, guestStatus, record, revision, evidence = {}) {
   must(host.schema === schema && revisionPattern.test(revision) && host.revision === revision &&
     /^\d{4}-\d\d-\d\d\/\d{6}-desktop-qa-local-[A-Za-z0-9_-]{6}$/.test(host.runId) &&
-    ['check','offline'].includes(host.mode), 'wrong-run');
+    ['check','offline','relaunch'].includes(host.mode), 'wrong-run');
   const offline = host.mode === 'offline';
   const registration = host.registration.state;
   must(['passed','blocked','not-run','failed'].includes(host.artifacts) &&
@@ -367,7 +371,43 @@ function summarize(host, guestStatus, record, revision, evidence = {}) {
   out.stages.guestTools = guestStatus === 'blocked' ? 'blocked' : guestStatus === 'invalid-input' ? 'failed' : 'ready';
   out.stages.guestPrerequisites = offline && guestStatus === 'returned' ? 'verified' : 'not-run';
   try {
-    if (offline && !out.cleanSource) { out.reason = 'uncommitted-tests'; return out; }
+    if (host.mode!=='check' && !out.cleanSource) { out.reason = 'uncommitted-tests'; return out; }
+    if (host.mode==='relaunch') {
+      out.stages.installerRelaunch=out.stages.accountWindow='not-run';
+      if (guestStatus==='blocked' || host.artifacts==='blocked') {out.result='blocked';return out;}
+      const r=record, lab=evidence.lab;
+      if (guestStatus!=='returned') {
+        out.reason='native-run-incomplete';
+        if (lab?.runId===host.runId && lab.revision===revision && lab.native?.processObserved===true)
+          out.stages.installerRelaunch='process-only';
+        return out;
+      }
+      must(registration==='not-run' && host.artifacts==='passed' && r?.schema==='editorlm.qa.windows.update.v1' &&
+        r.result==='passed' && r.runId===host.runId && r.revision===revision &&
+        r.base===out.base && r.target===out.target && r.installerSha256===out.installerSha256 &&
+        r.localOnly===true && r.liveRegistration===false && r.liveUpdate===false && r.windowsPromptTested===false &&
+        r.registrationEvidence==='missing' && lab?.runId===host.runId && lab.revision===revision &&
+        lab.installerSha256===out.installerSha256 && lab.passed===true && lab.stage==='complete' &&
+        lab.handoff==='installed-openWindowsUpdate' && lab.installSource==='independent-local-media' &&
+        lab.registration==='not-run' && lab.relaunch==='installer' && isDeepStrictEqual(r.details,lab) &&
+        isDeepStrictEqual(lab.sourceDigests,currentPins()) &&
+        isDeepStrictEqual(lab.baseSourceDigests,host.inputs.baseAccess||lab.sourceDigests) &&
+        ['baseVerified','nativeLauncher','targetVerified','installerRelaunch'].every(k=>lab.checks[k]===true),
+        'invalid-native-evidence');
+      const n=lab.native;
+      must(n.processObserved===true && n.exactSetupCommand===true && n.accountWindow===true &&
+        n.exitCode===0 && n.timedOut===false && n.launcherVerified===true && n.launcherStarted===true &&
+        n.profileClean===true && n.protocolVerified===true &&
+        Number.isSafeInteger(n.exitMs) && n.exitMs>=n.setupMs && n.exitMs<=n.totalMs &&
+        [n.setupMs,n.processMs,n.windowMs,n.totalMs].every((ms,i,all)=>Number.isSafeInteger(ms) &&
+          ms>0 && ms<=600000 && (!i || ms>=all[i-1])),'native-window-not-confirmed');
+      out.stages.installerRelaunch=out.stages.accountWindow='observed';
+      out.stages.guestIdentity=out.stages.guestPrerequisites=out.stages.installedProtocol='verified';
+      out.stages.separateInstaller='passed';
+      out.labTimingMs={setupStarted:n.setupMs,setupExited:n.exitMs,editorProcess:n.processMs,accountWindow:n.windowMs,total:n.totalMs};
+      out.result='passed-local';
+      return out;
+    }
     if (guestStatus === 'returned') {
       const r = record;
       if (!(offline && registration === 'passed' && host.artifacts === 'passed' && r?.schema === 'editorlm.qa.windows.update.v1' &&
@@ -474,7 +514,7 @@ function checkedHost(file, digest, revision, readInputs = verifiedBundle) {
   const data = fs.readFileSync(file);
   must(hex.test(digest) && createHash('sha256').update(data).digest('hex') === digest, 'host-record-changed');
   const host = JSON.parse(data.toString('utf8'));
-  must(host.revision === revision && ['check','offline'].includes(host.mode), 'wrong-origin');
+  must(host.revision === revision && ['check','offline','relaunch'].includes(host.mode), 'wrong-origin');
   if (host.artifacts === 'passed' || host.inputs) {
     const observed = readInputs(revision,host.mode,undefined,host.inputs?.previous);
     must(host.artifacts === 'passed' && isDeepStrictEqual(host.inputs,observed), 'inputs-changed');

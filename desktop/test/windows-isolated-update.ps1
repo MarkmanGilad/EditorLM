@@ -14,7 +14,7 @@ param(
  [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$InstallerSha256,
  [Parameter(Mandatory)][string]$Agents,
  [string]$RegistrationContract, [string]$RegistrationSha256, [switch]$StageOnly,
- [object]$PreviousAccess
+ [object]$PreviousAccess, [switch]$NativeRelaunch, [string]$HostDigest
 )
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
@@ -49,6 +49,9 @@ function Get-LabSha([string]$file) {
 }
 $labSession=$null
 try {
+ if($NativeRelaunch -and ($StageOnly -or $RegistrationContract -or $RegistrationSha256)){
+   throw 'Installer-only checks never use a registration receipt or a staged guest'
+ }
  if($RegistrationContract -or $RegistrationSha256){
    $summary.registrationEvidence='invalid'
    if(!$RegistrationContract -or !$RegistrationSha256){throw 'Incomplete independent evidence'}
@@ -86,6 +89,19 @@ try {
     (Get-Item -LiteralPath $record.disk).LinkType -or (Get-Item -LiteralPath $expectedRoot).LinkType){throw 'Not a dedicated isolated update guest'}
  Assert-LabUpdateVM
  $candidate=Get-Item -LiteralPath $Installer
+ if($NativeRelaunch){
+  $entry=Get-Item -LiteralPath (Join-Path $report.FullName 'unattended-host.json')
+  if($entry.LinkType -or $entry.Length -gt 256KB -or $HostDigest -cnotmatch '^[a-f0-9]{64}$' -or
+     (Get-LabSha $entry.FullName) -cne $HostDigest){throw 'Unverified installer-only operator'}
+  $review=Get-Content -Raw -LiteralPath $entry.FullName -Encoding UTF8|ConvertFrom-Json
+  $after=$review.inputs.after
+  $relative="EditorLM\Development\Candidates\$Target-$($after.source.Substring(0,8))\windows\EditorLM-Setup-$Target.exe"
+  if($review.mode -cne 'relaunch' -or $review.runId -cne $runId -or $review.revision -cne $revision -or
+     $review.cleanSource -ne $true -or $review.artifacts -cne 'passed' -or $review.registration.state -cne 'not-run' -or
+     $review.inputs.before.version -cne $Base -or $review.inputs.before.sha256 -cne $record.setupSha256 -or
+     $after.version -cne $Target -or $after.sha256 -cne $InstallerSha256 -or
+     $candidate.FullName -cne (Join-Path $env:LOCALAPPDATA $relative)){throw 'Unmatched installer-only inputs'}
+ }
  if($candidate.Name -cne ('EditorLM-Setup-'+$Target+'.exe') -or $candidate.LinkType -or
     $candidate.PSIsContainer -or $candidate.Length -lt 1MB -or $candidate.Length -gt 4GB -or
     $candidate.FullName -match '\\(Downloads|EditorLM Updates)\\' -or
@@ -97,8 +113,10 @@ try {
  if($agent.version -notmatch $versionRx -or $audio.version -notmatch $versionRx){throw 'Invalid agent pins'}
  $media=[ordered]@{}
  $media[$candidate.Name]=$InstallerSha256.ToLowerInvariant()
- $media['openai.chatgpt-'+$agent.version+'@win32-x64.vsix']=$agent.windows
- $media['openai.codex-audio-'+$audio.version+'.vsix']=$audio.sha256
+ if(!$NativeRelaunch){
+  $media['openai.chatgpt-'+$agent.version+'@win32-x64.vsix']=$agent.windows
+  $media['openai.codex-audio-'+$audio.version+'.vsix']=$audio.sha256
+ }
  $labSession=New-PSSession -VMId $VMId -Credential $Credential
  $lab=Invoke-Command -Session $labSession -ArgumentList $record.guest,$Base,([bool]$StageOnly),$runId,$VMId.Guid,$record.diskId -ScriptBlock {
   param($folder,$base,$preflight,$run,$identity,$disk)
@@ -148,6 +166,7 @@ try {
   finally{$hash.Dispose()}
  }
  $config=[ordered]@{runId=$runId;vmId=$VMId.Guid;diskId=$record.diskId;base=$Base;target=$Target;sha256=$InstallerSha256.ToLowerInvariant();source=$pins;revision=$revision}
+ if($NativeRelaunch){$config.nativeRelaunch=$true}
  if($PreviousAccess){
   foreach($prop in $PreviousAccess.PSObject.Properties) {
    if($prop.Name -cnotmatch '^[a-z0-9.-]+[.](js|cjs|html|json|css)$' -or $prop.Value -cnotmatch '^[a-f0-9]{64}$'){throw 'Invalid previous source pin'}
@@ -199,12 +218,19 @@ try {
  if((Get-LabSha $evidence) -ne $result.digest){throw 'Evidence copy mismatch'}
  $summary.details=Get-Content -Raw -LiteralPath $evidence|ConvertFrom-Json
  if(!(Test-LabExitSuccess $result.status) -or $summary.details.passed -ne $true -or $summary.details.revision -ne $revision -or $summary.details.runId -cne $runId -or $summary.details.installerSha256 -ne $InstallerSha256){throw 'Guest test failed. Inspect lab-result.json'}
- foreach($step in @('baseVerified','browserCallback','editorReady','cancel','corruptionRejected','verifiedDownload','deferred','saved','handoffStopped','gateQuit','fullInstall','targetVerified','reopened','savedContentAfterExplicitOpen','agentReused','automaticRestore')){
+ $steps=@('baseVerified','browserCallback','editorReady','cancel','corruptionRejected','verifiedDownload','deferred','saved','handoffStopped','gateQuit','fullInstall','targetVerified','reopened','savedContentAfterExplicitOpen','agentReused','automaticRestore')
+ if($NativeRelaunch){$steps=@('baseVerified','nativeLauncher','targetVerified','installerRelaunch')}
+ foreach($step in $steps){
    if($summary.details.checks.$step -isnot [bool] -or !$summary.details.checks.$step){throw 'Incomplete guest results'}
  }
  Assert-LabUpdateVM
  $summary.result='passed'
 } finally {
- if($labSession){Remove-PSSession -Session $labSession}
+ if($labSession){
+  Remove-PSSession -Session $labSession
+  # Allow the transient PowerShell Direct session to finish. Cleanup still
+  # refuses to stop the VM if any editor or installer remains active.
+  if($NativeRelaunch){Start-Sleep -Seconds 4}
+ }
  [IO.File]::WriteAllText($outFile,($summary|ConvertTo-Json -Depth 15),[Text.UTF8Encoding]::new($false))
 }

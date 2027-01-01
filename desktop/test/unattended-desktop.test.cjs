@@ -306,6 +306,51 @@ test('no success with aggregate booleans alone or missing setup / teardown proof
   }
 });
 
+test('the original launcher trial requires both process and window, never registration, app update or OS consent',()=>{
+  function trial(){
+    const fixture=pair(), {host,guest,lab}=fixture;
+    host.mode='relaunch';
+    host.registration={state:'not-run'};
+    guest.registrationEvidence='missing';
+    Object.assign(lab,{handoff:'installed-openWindowsUpdate',registration:'not-run',relaunch:'installer',
+      checks:{baseVerified:true,nativeLauncher:true,targetVerified:true,installerRelaunch:true},
+      native:{profileClean:true,protocolVerified:true,processObserved:true,accountWindow:true,
+        launcherStarted:true,launcherVerified:true,exactSetupCommand:true,exitCode:0,timedOut:false,
+        setupMs:101,processMs:1098,exitMs:1100,windowMs:1120,totalMs:1156}});
+    return fixture;
+  }
+  const {result}=trial(), row=result();
+  assert.equal(row.result,'passed-local');
+  assert.equal(row.releaseEligible,false);
+  for (const name of ['liveUpdate','localRegistration','isolatedGate','codexSignInView','windowsPrompt','windowRestore'])
+    assert.equal(row.stages[name],'not-run');
+  for (const name of ['accountWindow','installerRelaunch']) assert.equal(row.stages[name],'observed');
+  for (const item of [{accountWindow:false},{processObserved:false},{windowMs:0},{windowMs:100},
+      {exitCode:1},{exactSetupCommand:false},{launcherVerified:false},{launcherStarted:false},
+      {timedOut:true},{totalMs:600001},{exitMs:0},{exitMs:1234},{profileClean:false},{protocolVerified:false}]) {
+    const {lab,result}=trial();
+    Object.assign(lab.native,item);
+    assert.equal(result().result,'failed');
+  }
+  for (const change of [
+    t=>t.host.registration.state='passed', t=>t.lab.handoff='isolated-supervisor',
+    t=>t.lab.relaunch='explicit-copy',t=>t.guest.registrationEvidence='verified-independent',
+    t=>t.evidence.cleanup.removedTemporaryFiles=false,t=>t.lab.runId='other',t=>t.guest.liveUpdate=true,
+    t=>t.lab.sourceDigests={},t=>t.lab.baseSourceDigests={}
+  ]) {
+    const t=trial();
+    change(t);
+    assert.equal(t.result().result,'failed');
+  }
+  const {lab,host,guest,evidence}=trial();
+  lab.passed=false;
+  lab.native.accountWindow=false;
+  const partial=summarize(host,'failed',guest,revision,evidence);
+  assert.equal(partial.result,'failed');
+  assert.equal(partial.stages.installerRelaunch,'process-only');
+  assert.notEqual(partial.stages.accountWindow,'observed');
+});
+
 test('both installer processes must exit successfully within ten minutes', () => {
   for (const stage of ['setup','installation']) {
     for (const item of [{exitCode:2},{timedOut:true},{timedOut:undefined},{elapsedMs:0},{elapsedMs:600001},{elapsedMs:1.2}]) {

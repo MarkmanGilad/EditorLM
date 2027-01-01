@@ -1,8 +1,18 @@
 # Run in the PowerShell process which already owns the temporary Tester credential.
 # Only the isolated guest helpers receive the in-memory credential.
+# Check validates the receipts, agent inputs and registration prerequisites.
+# Offline -NewGuest exercises registration and the copied application's update
+# through its own shutdown, plus restore in a new copy of the upgraded app.
+# Relaunch -NewGuest uses a different clean guest. It calls the installed
+# Windows launcher with the approved local lab media, observes setup and the
+# account window, and makes no claim about login, marked downloads or consent.
+# All modes default to current -> forward QA. For the preceding production
+# patch -> current, specify -PreviousBase x.y.z in that same target checkout.
+# Keep each pair and each mode in its own reports. None authorizes release.
 [CmdletBinding()]
 param(
-    [ValidateSet('Check','Offline')][string]$Mode = 'Check',
+    # Relaunch is a separate installer-only trial. It cannot replace Offline.
+    [ValidateSet('Check','Offline','Relaunch')][string]$Mode = 'Check',
     [object]$Credential, [switch]$NewGuest,
     [ValidatePattern('^\d+\.\d+\.\d{1,4}$')][string]$PreviousBase
 )
@@ -96,8 +106,8 @@ function Get-GuestInputs {
         [void][Management.Automation.Language.Parser]::ParseFile($manager,[ref]$tokens,[ref]$errors)
         if ($errors.Count) { throw 'Invalid lab script' }
     }
-    if ($Mode -eq 'offline' -and !$NewGuest) { $missing += 'NewGuest' }
-    if ($null -eq $Credential) { if ($Mode -eq 'offline') { $missing += 'Guest credential' } }
+    if ($Mode -ne 'check' -and !$NewGuest) { $missing += 'NewGuest' }
+    if ($null -eq $Credential) { if ($Mode -ne 'check') { $missing += 'Guest credential' } }
     elseif ($Credential -isnot [pscredential] -or $Credential.UserName -cne 'Tester') { throw 'Expected temporary Tester credential' }
     return [pscustomobject]@{Missing=$missing}
 }
@@ -130,8 +140,10 @@ try {
         $missing = @($inputs.Missing)
         if (!$missing.Count) {
             $status = 'not-run'
-            if ($Mode -eq 'offline' -and $NewGuest -and $hostRun.Code -eq 0 -and $record.cleanSource -eq $true -and
-                $record.artifacts -ceq 'passed' -and $record.registration.state -ceq 'passed') {
+            $gate = ($Mode -ceq 'offline' -and $record.registration.state -ceq 'passed') -or
+                ($Mode -ceq 'relaunch' -and $record.registration.state -ceq 'not-run')
+            if ($gate -and $record.mode -ceq $Mode -and $NewGuest -and $hostRun.Code -eq 0 -and
+                $record.cleanSource -eq $true -and $record.artifacts -ceq 'passed') {
                 $before = $record.inputs.before
                 $after = $record.inputs.after
                 $target = $after.version
@@ -144,16 +156,21 @@ try {
                     Credential=$Credential
                     Base=$before.version; Target=$target; Installer=$file; InstallerSha256=$after.sha256; Agents=$agents
                 }
-                $guestParams.RegistrationContract = Join-Path $hostRun.Folder 'registration-contract.json'
                 if ($PreviousBase) {
                     if ($record.inputs.previous -cne $PreviousBase -or $record.inputs.before.version -cne $PreviousBase -or
                         !$record.inputs.baseAccess) { throw 'Unmatched receipt for previous release' }
                     $guestParams.PreviousAccess = $record.inputs.baseAccess
                 }
-                $guestParams.RegistrationSha256 = $record.registration.sha256
-                if ((Get-FileHash -LiteralPath $guestParams.RegistrationContract -Algorithm SHA256).Hash -ne $guestParams.RegistrationSha256 -or
-                    (Get-FileHash -LiteralPath (Join-Path $hostRun.Folder 'registration-evidence.json') -Algorithm SHA256).Hash -ne $record.registration.evidenceSha256) {
-                    throw 'Registration proof changed before the lab run'
+                if ($Mode -ceq 'offline') {
+                    $guestParams.RegistrationContract = Join-Path $hostRun.Folder 'registration-contract.json'
+                    $guestParams.RegistrationSha256 = $record.registration.sha256
+                    if ((Get-FileHash -LiteralPath $guestParams.RegistrationContract -Algorithm SHA256).Hash -ne $guestParams.RegistrationSha256 -or
+                        (Get-FileHash -LiteralPath (Join-Path $hostRun.Folder 'registration-evidence.json') -Algorithm SHA256).Hash -ne $record.registration.evidenceSha256) {
+                        throw 'Registration proof changed before the lab run'
+                    }
+                } else {
+                    $guestParams.NativeRelaunch = $true
+                    $guestParams.HostDigest = $hostRun.Pin
                 }
                 $savedReport = $env:EDITORLM_TEST_REPORT
                 try {

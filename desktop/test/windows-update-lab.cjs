@@ -327,6 +327,114 @@ async function launch(phase, version, deployment, stats) {
   }
 }
 
+// A separate guest exercises the installed launcher's real shell path, using
+// only independently supplied, unmarked QA media. No copied gate, test
+// account, UI input, post-install command or replacement executor is used.
+// The observer records positive process and account-window observations
+// separately. It never closes, relaunches or answers anything on timeout.
+async function nativeRelaunch() {
+  const n = result.native = {launcherVerified:false,launcherStarted:false};
+  Object.assign(result,{registration:'not-run',urlDelivery:'not-run',confirmation:'not-run',
+    handoff:'installed-openWindowsUpdate',protocolRegistration:'installed',relaunch:'installer'});
+  stage('observe-native-launch');
+  const {openWindowsUpdate}=require(join(access,'windows-update.cjs'));
+  const observe = String.raw`
+$ErrorActionPreference='Stop'
+$file=$env:ELM_LAB_LOCAL_SETUP
+$name=[IO.Path]::GetFileNameWithoutExtension($file)
+$exe=Join-Path $env:LOCALAPPDATA 'Programs\EditorLM Desktop\EditorLM.exe'
+$profile=Join-Path $env:APPDATA 'EditorLM'
+if((Test-Path -LiteralPath $profile) -or (Get-Item -LiteralPath $file).LinkType -or
+   @(Get-Item -LiteralPath $file -Stream *|Where-Object Stream -eq 'Zone.Identifier').Count -or
+   @(Get-Process -Name EditorLM,$name -ErrorAction SilentlyContinue).Count){throw 'Unexpected process or media'}
+$watch=[Diagnostics.Stopwatch]::StartNew()
+$observed=[ordered]@{timedOut=$true;exactSetupCommand=$false;accountWindow=$false;processObserved=$false;profileClean=$true;
+  setupMs=$null;processMs=$null;windowMs=$null;exitMs=$null;exitCode=$null;protocolVerified=$false}
+[Console]::Out.WriteLine('armed')
+while($watch.ElapsedMilliseconds -lt 600000){
+  if(!$installer){
+    $found=@(Get-Process -Name $name -ErrorAction SilentlyContinue|Where-Object {$_.Path -eq $file})
+    if($found.Count -gt 1){throw 'Multiple installers'}
+    if($found.Count -eq 1){
+      $installer=$found[0]
+      [void]$installer.Handle
+      $observed.setupMs=$watch.ElapsedMilliseconds
+      $item=Get-CimInstance Win32_Process -Filter ('ProcessId='+$installer.Id)
+      $observed.exactSetupCommand=$item.ExecutablePath -eq $file -and
+        $item.CommandLine -cmatch '\s/SILENT /NORESTART /SP- /EDITORLMUPDATE=1\s*$'
+    }
+  }
+  $editors=@(Get-Process -Name EditorLM -ErrorAction SilentlyContinue)
+  foreach($p in $editors){
+    if($p.Path -ne $exe){throw 'Unexpected executable'}
+    if(!$observed.processObserved){$observed.processObserved=$true;$observed.processMs=$watch.ElapsedMilliseconds}
+    if(!$observed.accountWindow -and $p.MainWindowHandle -ne [IntPtr]::Zero -and
+       $p.MainWindowTitle -ceq 'חשבון EditorLM Desktop'){
+      $observed.accountWindow=$true
+      $observed.windowMs=$watch.ElapsedMilliseconds
+    }
+  }
+  if($installer -and !$observed.exitMs -and $installer.HasExited){
+    $observed.exitMs=$watch.ElapsedMilliseconds
+    $observed.exitCode=$installer.ExitCode
+  }
+  if($observed.exitMs -and ($observed.accountWindow -or ($watch.ElapsedMilliseconds-$observed.exitMs -ge 40000))){
+    $observed.timedOut=$false
+    break
+  }
+  Start-Sleep -Milliseconds 225
+}
+$observed.profileClean=!(Test-Path -LiteralPath (Join-Path $profile 'desktop-account.bin'))
+$quote=[char]34
+$expected=[string]$quote+$exe+$quote+' --open-url -- '+$quote+'%1'+$quote
+$observed.protocolVerified=(Get-Item -LiteralPath 'HKCU:\Software\Classes\editorlm\shell\open\command').GetValue('') -ceq $expected
+$observed.totalMs=$watch.ElapsedMilliseconds
+[Console]::Out.WriteLine(($observed|ConvertTo-Json -Compress))`;
+  const watcher=spawn(join(process.env.WINDIR,'System32/WindowsPowerShell/v1.0/powershell.exe'),
+    ['-NoProfile','-NonInteractive','-Command',observe],{windowsHide:true,stdio:['ignore','pipe','ignore'],
+      env:{...process.env,ELM_LAB_LOCAL_SETUP:media}});
+  let output='', start;
+  const observed = new Promise((resolve,reject)=>{
+    watcher.once('error',reject);
+    watcher.once('close',code=>resolve(code===0));
+  });
+  watcher.stdout.setEncoding('utf8');
+  watcher.stdout.on('data',data=>{
+    output+=data;
+    if (start || !/^armed\r?\n/.test(output)) return;
+    start=(async()=>{
+      verifyScope();
+      check(await digest(media)===cfg.sha256,'media-changed');
+      // The installed application can outlive the Node observer. Its process
+      // temp files belong to the disposable guest, not the observer's scratch.
+      const tmp=join(guestRoot,'relaunch-temp');
+      fs.mkdirSync(tmp);
+      Object.assign(process.env,{TEMP:tmp,TMP:tmp,TMPDIR:tmp});
+      stage('native-handoff');
+      n.launcherStarted=await openWindowsUpdate(media,cfg.sha256,{
+        onOpening:()=>{n.launcherVerified=true;save();}
+      });
+      save();
+    })().catch(()=>{n.launcherError=true;save();});
+  });
+  check(await observed,'native-observer');
+  await start;
+  const lines=output.trim().split(/\r?\n/);
+  check(lines.length===2 && lines[0]==='armed','native-observer-output');
+  Object.assign(n,JSON.parse(lines[1]));
+  save();
+  check(n.launcherVerified && n.launcherStarted && !n.launcherError && n.exactSetupCommand,'native-launcher');
+  passed('nativeLauncher');
+  check(!n.timedOut && n.exitCode===0 && n.profileClean && n.protocolVerified,'native-installer');
+  verifyScope();
+  verifyApp(target);
+  passed('targetVerified');
+  check(n.processObserved && n.accountWindow,'native-account-window');
+  passed('installerRelaunch');
+  result.passed=true;
+  stage('complete');
+}
+
 async function exercise() {
   stage('scope');
   verifyScope();windows('before-base');
@@ -341,6 +449,7 @@ async function exercise() {
   result.baseSourceDigests = cfg.baseAccess || cfg.source;
   result.protocol = 'quoted-exe --open-url -- quoted-uri';
   passed('baseVerified');
+  if (cfg.nativeRelaunch===true) return nativeRelaunch();
   const agent = json(join(access,'agents.json')).find(a=>a.id===codex);
   const audio = json(join(access,'codex-audio.json'));
   const pin = agent.version;
