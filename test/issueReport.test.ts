@@ -31,6 +31,26 @@ test("redact Hebrew and Latin paths, contact details and credentials without att
   }
 });
 
+test("restricted-mode bridge explains the block in the report language without sending or disclosing the error", async () => {
+  for (const report of [context, { title: "Editor stopped", description: "Unable to save" }]) {
+    let posts = 0;
+    const fallback = new IssueApproval(() => assert.fail("unexpected host request"), async () => {
+      throw Object.assign(Error("private workspace path"), { code: "workspace_trust_required" });
+    });
+    fallback.initialize({ capabilities: {} });
+    const reports = new IssueReports(env, summary => fallback.request(summary), async () => { posts++; return ok(); }, Date.now, origin);
+    const draft = reports.prepare(report);
+    const result = await reports.submit(draft.report_id, draft.content_sha256);
+    assert.equal(result.status, "not_sent");
+    assert.equal(result.reason, "workspace_trust_required");
+    assert.equal(result.formUrl, origin + "/support/report");
+    assert.match(result.message ?? "", report === context ? /מצב מוגבל/ : /Restricted Mode/);
+    assert.doesNotMatch(JSON.stringify(result), /private workspace path/);
+    assert.equal(posts, 0);
+    reports.clear();
+  }
+});
+
 test("preparing, rejecting a changed draft, cancelling and reusing an expired or cross-session ID never send", async () => {
   let now = 1000, calls = 0;
   const session = () => new IssueReports(env, async () => { calls++; return "accept"; }, async () => { calls++; return ok(); }, () => now, origin);

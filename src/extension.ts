@@ -36,7 +36,7 @@ import { prepareMigrationShell } from "./project/projectMigrationPackages.js";
 import { CapabilityGatewayClient } from "./gateway/capabilityGatewayClient.js";
 import { readBuildTrust } from "./capabilities/trust.js";
 import { registerCopilotMcpProvider, applyCopilotMcpRegistration } from "./integrations/copilotMcpProvider.js";
-import { agentHostIds, agentHosts, copilotAgentHost, desktopAgentSelected, desktopStarterHosts, guideAgentHost } from "./core/agentHosts.js";
+import { agentHostIds, agentHosts, codexAgentHost, copilotAgentHost, desktopAgentSelected, desktopStarterHosts, guideAgentHost } from "./core/agentHosts.js";
 import { resumeAutomaticSourceWork } from "./sources/automaticSourceExtraction.js";
 import { SourceEmbeddingMaintenance } from "./embedding/sourceEmbeddingMaintenance.js";
 import { SourcePublicationMonitor } from "./sources/sourcePublicationMonitor.js";
@@ -110,7 +110,7 @@ import { EditorLmEmbeddingGatewayClient } from "./gateway/embeddingGatewayClient
 import { OcrGatewayClient } from "./gateway/ocrGatewayClient.js";
 import { configureAzureOcr } from "./sources/azureOcrWork.js";
 import { localEmbeddingBridge, startEditorLmBridge } from "./integrations/editorLmBridge.js";
-import { applyInstallationMcpRegistration } from "./integrations/codexMcpRegistration.js";
+import { applyInstallationMcpRegistration, offerTagToolApproval } from "./integrations/codexMcpRegistration.js";
 import { waitForInstallerTrust } from "./ui/installerTrust.js";
 import { openCapabilitySetup, autoInitializeDesktopProject, savedUserSetup, openFolderWithSavedSetup, closeCapabilitySetup, revealCapabilitySetup, capabilityService, applyClaudeMcpRegistration, hasPendingCapabilitySetup, hasIncompleteCapabilitySetup, consumeExistingProjectHandoff } from "./integrations/capabilityIntegration.js";
 import { readPartialSetup } from "./capabilities/partialSetup.js";
@@ -170,6 +170,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
   let returningAgent: Promise<string | undefined> | undefined;
   const mcpRegistrationPromise = bridgePromise.then(async (bridge) => {
+    if (!vscode.workspace.isTrusted) await new Promise<void>(resolve => {
+      const granted = vscode.workspace.onDidGrantWorkspaceTrust(() => { granted.dispose(); resolve(); });
+      context.subscriptions.push(granted);
+    });
     const root = getWorkspaceRoot();
     if (!root || !await pathExists(path.join(root.fsPath, ".editorlm", "PROJECT_MAP.md"))) return;
     const savedProject = await readProjectCapabilitiesOptional(root.fsPath);
@@ -196,17 +200,24 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
     if (projectCapabilities.hosts.includes(copilotAgentHost))
       await applyCopilotMcpRegistration(context, bridge.registryPath, root.fsPath);
+    if (codexChanged && vscode.extensions.getExtension(codexExtensionId)?.isActive) {
+      // The current session may still use its previous server until the user reloads.
+      // A normal next launch can prune it once the new connection is in use.
+      await reloadCodexForChangedMcpRegistration();
+      return;
+    }
     try { await pruneUnreferencedMcpRuntimes(context); }
     catch (error) {
       // Runtime pruning is maintenance only. Another window may legitimately hold
       // the inventory lock; registrations and the current runtime remain usable.
       if (!(error instanceof Error) || error.message !== "editorlm_registration_busy") throw error;
     }
-    if (codexChanged && vscode.extensions.getExtension(codexExtensionId)?.isActive) {
-      await reloadCodexForChangedMcpRegistration();
-    }
   });
   void mcpRegistrationPromise.catch((error) => {
+    if (error instanceof Error && /^codex_mcp_(ownership_conflict|concurrent_edit|recovery_conflict|receipt_invalid)$/.test(error.message)) {
+      void vscode.window.showWarningMessage(capabilityMessage(error, getInterfaceLocale()));
+      return;
+    }
     void vscode.window.showWarningMessage(`EditorLM local tools are unavailable: ${error instanceof Error ? error.message : String(error)}`);
   });
   // Only this workspace's explicit choice may survive reload, never a global
@@ -898,7 +909,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       vscode.commands.registerCommand(`editorlm.${action}${agentHosts[host].commandSuffix}Tools`, async () => {
         try {
           const root = requireWorkspaceRoot();
-          const service = await capabilityService(context, accountService, root.fsPath, (await bridgePromise).registryPath);
+          const registry = (await bridgePromise).registryPath;
+          if (action === "enable" && host === codexAgentHost) {
+            const result = await offerTagToolApproval(context, registry, async () => {
+              const he = getInterfaceLocale() === "he";
+              const accept = he ? "אישור קבוע" : "Always allow";
+              const message = he
+                ? "לאפשר לקודקס להציג תגיות ולחפש קטעים מתויגים בלי לבקש אישור בכל פעם? ההגדרה תחול בפרויקטים המשתמשים בפרופיל הזה. ביטול ישאיר את בקשות האישור הרגילות."
+                : "Allow Codex to list tags and find tagged excerpts without asking each time? This applies across projects in this profile. Cancel keeps the usual approval checks.";
+              return await vscode.window.showInformationMessage(message, { modal: true }, accept) === accept;
+            });
+            if (result === "updated" && vscode.extensions.getExtension(codexExtensionId)?.isActive)
+              await reloadCodexForChangedMcpRegistration();
+            if (result !== "unavailable") return;
+          }
+          const service = await capabilityService(context, accountService, root.fsPath, registry);
           const operation = await service.dispatch({ action, ids: [agentHosts[host].providerId], idempotency_key: randomUUID() }) as { operationId: string };
           await context.workspaceState.update("editorlm.capabilityOperation", operation.operationId);
           await openCapabilitySetup(context, accountService, (await bridgePromise).registryPath, openEditorLmProjectFolder);

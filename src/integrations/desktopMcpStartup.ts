@@ -1,6 +1,6 @@
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { codexAgentHost } from "../core/agentHosts.js";
+import { codexAgentHost, desktopAgentSelected } from "../core/agentHosts.js";
 import { editorLmApplicationDataRoot, missingHostConsent } from "../core/usageConsent.js";
 import { ownedCodexSection, refreshOwnedCodexRuntime } from "./codexMcpOwnership.js";
 import { installMcpRuntime } from "./mcpRuntime.js";
@@ -11,6 +11,7 @@ import { findSqliteCapableNodeRuntime } from "./nodeRuntime.js";
 export async function prepareDesktopMcp({extensionPath, userData, runtime, consentPath, applicationData}: {
   extensionPath:string; userData:string; runtime:string; consentPath?:string; applicationData?:string;
 }): Promise<boolean> {
+  if (!desktopAgentSelected(codexAgentHost)) return false;
   const config = join(userData, "agents", codexAgentHost, "config.toml");
   const receipt = await lstat(config + ".editorlm-receipt.json").catch(() => undefined);
   if (!receipt?.isFile() || !(await lstat(config)).isFile() || (await missingHostConsent([codexAgentHost], consentPath)).length) return false;

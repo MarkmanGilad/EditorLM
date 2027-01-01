@@ -38,7 +38,7 @@ test("real registration entry point passes old VS Code locations while selecting
       const dependencies: Record<string, unknown> = {
         "../core/agentHosts.js": agentHostRegistry,
         "../shared/installationDiagnostics.js": diagnostics,
-        vscode: { workspace: { workspaceFolders: [{ uri: { scheme: "file", fsPath: project } }] } },
+        vscode: { workspace: { isTrusted: true, workspaceFolders: [{ uri: { scheme: "file", fsPath: project } }] } },
         "../core/usageConsent.js": { hasUsageConsent: async () => true, missingHostConsent: async () => [] },
         "./codexMcpConfig.js": config, "./codexMcpOwnership.js": ownership,
         "./registrationInventory.js": { trackRegistration: async (_entry: unknown, apply: () => Promise<unknown>) => apply() },

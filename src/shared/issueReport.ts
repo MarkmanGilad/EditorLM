@@ -141,7 +141,7 @@ function digest(report: Record<string, string>): string {
 }
 
 export type IssueReply =
-  | { status: "not_sent"; reason: string; formUrl: string }
+  | { status: "not_sent"; reason: string; formUrl: string; message?: string }
   | { status: "cancelled"; previouslyAttempted?: boolean }
   | { status: "unconfirmed"; retry: string }
   | { status: "received"; supportNumber: string; delivery: "pending" | "delivered" };
@@ -222,8 +222,15 @@ export class IssueReports {
         // only needs the sanitized problem summary, never this system metadata.
         const r = draft.report;
         const details = ["EditorLM " + r.appVersion, r.agentHost, r.osFamily + " " + r.osVersion, r.arch].join(" · ");
-        const decision = await this.confirm(this.summary(r) + "\n\n" + details).catch(() => "unavailable");
+        const decision = await this.confirm(this.summary(r) + "\n\n" + details).catch((error: unknown) =>
+          (error as { code?: string } | null)?.code === "workspace_trust_required" ? "workspace_trust_required" : "unavailable");
         if (signal?.aborted) { this.drafts.delete(id); return { status: "cancelled" }; }
+        if (decision === "workspace_trust_required") return {
+          status: "not_sent", reason: decision, formUrl,
+          message: /[\u0590-\u05ff]/.test(this.summary(r))
+            ? "הדוח לא נשלח. התיקייה פתוחה במצב מוגבל ולכן לא ניתן להציג אישור שליחה. אפשר לדווח בטופס בלי לשנות את הגדרות האמון. רק המשתמש יכול להחליט אם לתת אמון בתיקייה."
+            : "Report not sent. Restricted Mode blocks the approval dialog. Offer the support form without changing workspace trust. Only the user may decide whether to trust this folder.",
+        };
         if (decision === "unavailable") return { status: "not_sent", reason: "approval_unavailable", formUrl };
         if (decision !== "accept") {
           this.drafts.delete(id);

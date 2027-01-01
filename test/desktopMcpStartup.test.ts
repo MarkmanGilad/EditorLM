@@ -39,14 +39,14 @@ test("Windows startup uses the editor's drive casing without retargeting an unch
   const command = win32.join(runtime, "node", "node.exe"), registry = win32.join(applicationData, "EditorLM", "mcp-bridges");
   const storage = win32.join("d:" + userData.slice(2), "User", "globalStorage", "editorlm.editorlm");
   const server = (version: string) => win32.join(storage, "mcp-runtimes", version, "mcp", "server.js");
-  let version = "2.7.28", active = server(version);
+  let version = "2.7.28", active = server(version), selected = true;
   const installed: string[] = [];
   const stubs: Record<string, unknown> = {
     "node:path": win32,
     "node:fs/promises": { lstat: async () => ({isFile: () => true}),
       readFile: async (file:string) => file.endsWith("package.json") ? JSON.stringify({version}) :
         JSON.stringify([command, active, "--bridge-registry", registry]) },
-    "../core/agentHosts.js": {codexAgentHost:"codex"},
+    "../core/agentHosts.js": {codexAgentHost:"codex",desktopAgentSelected:()=>selected},
     "../core/usageConsent.js": {missingHostConsent:async () => []},
     "./codexMcpOwnership.js": {ownedCodexSection: (s:string) => s,
       refreshOwnedCodexRuntime: async (_file:string, _command:string, path:string) => { active = path; return true; }},
@@ -62,6 +62,10 @@ test("Windows startup uses the editor's drive casing without retargeting an unch
   assert.equal(await start(),false);
   assert.deepEqual(installed,[]);
   version = "2.7.29";
+  selected = false;
+  assert.equal(await start(),false);
+  assert.deepEqual(installed,[], "a saved receipt does not opt a user back in");
+  selected = true;
   assert.equal(await start(),true);
   assert.equal(active,server(version));
   assert.equal(await start(),false);

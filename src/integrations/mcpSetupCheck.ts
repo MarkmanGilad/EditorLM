@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs/promises";
 import { join, toNamespacedPath } from "node:path";
 import { addEditorLmMcpSection, editorLmMcpTools } from "./codexMcpConfig.js";
-import { ownedCodexSection } from "./codexMcpOwnership.js";
+import { existingTagPolicy, ownedCodexSection } from "./codexMcpOwnership.js";
 import { claudeMcpRegistration, updateClaudeMcpConfig } from "./claudeMcpConfig.js";
 import type { AgentHost } from "../capabilities/projectState.js";
 
@@ -24,7 +24,7 @@ export interface McpSetupCheck {
 /** Read back registration, then probe only the trusted EditorLM runtime. Never run a command read from config. */
 export async function verifyInstalledHostSetup(host: AgentHost, options: McpSetupCheck): Promise<void> {
   const fail = (reason: string) => Error(`setup_check:${host}:${reason}`);
-  let content = "", portableClaude = false;
+  let content = "", portableClaude = false, historicalPolicy: string | undefined;
   try {
     if (host !== copilotAgentHost) content = await fs.readFile(options.configPath, "utf8");
     switch (host) {
@@ -32,7 +32,10 @@ export async function verifyInstalledHostSetup(host: AgentHost, options: McpSetu
       // Shared Codex registration can include the medical permission for another project.
       const section = ownedCodexSection(content);
       const expected = (medical: boolean) => addEditorLmMcpSection("", options.command, options.server, options.registry, medical).trim();
-      if (section !== expected(options.medical) && (options.medical || section !== expected(true))) throw fail("configuration");
+      if (section !== expected(options.medical) && (options.medical || section !== expected(true))) {
+        historicalPolicy = await existingTagPolicy(options.configPath, content, options.command, options.server, options.registry, options.medical);
+        if (!historicalPolicy) throw fail("configuration");
+      }
       break;
     }
     case "claude-code": {
@@ -67,7 +70,8 @@ export async function verifyInstalledHostSetup(host: AgentHost, options: McpSetu
   // Refuse success if another installation edited the registration during the probe.
   if (host === copilotAgentHost) {
     if (!await options.verifyNativeRegistration?.()) throw fail("configuration");
-  } else if (await fs.readFile(options.configPath, "utf8") !== content) throw fail("configuration");
+  } else if (await fs.readFile(options.configPath, "utf8") !== content || (historicalPolicy && historicalPolicy !==
+      await existingTagPolicy(options.configPath, content, options.command, options.server, options.registry, options.medical))) throw fail("configuration");
 }
 
 /** Local stdio only: no assistant login, provider request, tool execution, or readiness receipt. */
