@@ -68,6 +68,33 @@
     });
     countdown();
   }
+  // Only the Desktop trial loads this script on the consent page. Keep all
+  // fields intact for normal browser POST and lock only after native validation.
+  const trial = document.querySelector?.('form[method="post"][action="/register/trial"]');
+  if (trial) {
+    const submit = trial.querySelector('button[type="submit"]');
+    const label = submit?.textContent;
+    let activating = false;
+    trial.addEventListener('submit', event => {
+      if (activating) { event.preventDefault(); return; }
+      if (event.defaultPrevented) return;
+      activating = true;
+      trial.setAttribute('aria-busy', 'true');
+      if (submit) {
+        submit.disabled = true;
+        submit.textContent = he ? 'מפעילים את תקופת הניסיון…' : 'Activating trial…';
+      }
+    });
+    window.addEventListener('pageshow', event => {
+      if (!event.persisted || !activating) return;
+      activating = false;
+      trial.removeAttribute('aria-busy');
+      if (submit) {
+        submit.disabled = false;
+        submit.textContent = label;
+      }
+    });
+  }
   if (!input || !input.form) return;
   const form = input.form;
   const button = form.querySelector('button[type="submit"]');

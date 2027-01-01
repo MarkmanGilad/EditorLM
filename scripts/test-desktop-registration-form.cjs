@@ -100,10 +100,16 @@ async function openPage(browser, forms, lang, scenario, run) {
     await page.setViewport({width:980,height:810});
     await page.setContent(forms[lang][type],{waitUntil:'domcontentloaded',timeout:8000});
     await page.addStyleTag({content:forms.style});
-    if(type!=='trial') {
-      assert.ok(forms[lang][type].includes('/assets/email-code.js'));
-      await page.addScriptTag({content:forms.script});
-    }
+    // The current Desktop site is English-only. Exercise the same form in
+    // RTL separately, without claiming that the live service localizes it.
+    sample.simulatedRTL = scenario==='trial-rtl';
+    if(sample.simulatedRTL) await page.evaluate(()=>{
+      const root=document.documentElement;
+      root.lang='he'; root.dir='rtl';
+      document.querySelector('button[type="submit"]').textContent='הפעלת תקופת הניסיון';
+    });
+    assert.equal(forms[lang][type].split('/assets/email-code.js').length,2);
+    await page.addScriptTag({content:forms.script});
     const meta = await page.evaluate(type=>{
       const root=document.documentElement;
       const el=document.querySelector(type==='mail' ? 'input[name="email"]' : type==='code' ? '#email-code' : 'input[name="consent"]');
@@ -126,6 +132,11 @@ async function openPage(browser, forms, lang, scenario, run) {
         if(e.target===form) {
           if(e.isTrusted)observations.realSubmitEvents++;
           observations[e.defaultPrevented?'cancelled':'accepted']++;
+          if(type==='trial'&&!e.defaultPrevented){
+            const data=new FormData(form);
+            observations.payloadOK=observations.payloadOK!==false && data.get('consent')==='yes' &&
+              ['csrf','review_id','selection','connect'].every(key=>data.getAll(key).length===1&&!!data.get(key));
+          }
         }
         e.preventDefault();
       });
@@ -137,9 +148,9 @@ async function openPage(browser, forms, lang, scenario, run) {
     const field='[data-check="field"]',btn='[data-check="submit"]';
     sample.actualLanguage=meta.lang;
     sample.direction=meta.dir;
-    sample.langOK=meta.lang==='en';
-    sample.directionOK=meta.dir==='ltr';
-    sample.buttonLanguageOK=meta.buttonHebrew===false;
+    sample.langOK=meta.lang===(sample.simulatedRTL?'he':'en');
+    sample.directionOK=meta.dir===(sample.simulatedRTL?'rtl':'ltr');
+    sample.buttonLanguageOK=meta.buttonHebrew===sample.simulatedRTL;
     sample.initialButtonEnabled=meta.enabled;
     sample.buttonVisible=meta.visible;sample.postForm=meta.actionOK;sample.required=meta.required;
     if(type==='code')sample.leftToRightCode=meta.fieldDir==='ltr';
@@ -190,25 +201,58 @@ async function suite(browser,forms) {
         }
       });
     }
-    for(const scenario of ['trial-click','trial-double']){
+    for(const scenario of ['trial-click','trial-double','trial-enter','trial-repeat','trial-back','trial-error','trial-rtl']){
       await openPage(browser,forms,language,scenario,async(page,field,btn,row)=>{
         row.unchecked=await page.$eval(field,el=>!el.checked);
         await page.click(btn);
-        row.requiredConsent=await page.evaluate(()=>window.qa.accepted===0&&window.qa.invalid>0);
+        row.requiredConsent=await page.$eval(btn,el=>window.qa.accepted===0&&window.qa.invalid>0&&
+          !el.disabled&&!el.form.hasAttribute('aria-busy'));
         await page.click(field);
         row.checked=await page.$eval(field,el=>el.checked);
-        await page.click(btn);
-        if(scenario==='trial-double') await page.click(btn);
+        const original = await page.$eval(btn,el=>el.textContent);
+        if(scenario==='trial-error'){
+          // An earlier form validator can reject the request. A deliberate
+          // correction must still be able to submit without a reload.
+          await page.$eval(btn,el=>el.form.addEventListener('submit',e=>e.preventDefault(),{capture:true,once:true}));
+          await page.click(btn);
+          row.recovered=await page.$eval(btn,el=>window.qa.accepted===0&&window.qa.cancelled===1&&
+            !el.disabled&&!el.form.hasAttribute('aria-busy'));
+        }
+        if(scenario==='trial-enter'){
+          await page.focus(btn);
+          await page.keyboard.press('Enter');
+          await page.keyboard.press('Enter');
+        }else{
+          await page.click(btn);
+          if(scenario==='trial-double'||scenario==='trial-rtl') await page.click(btn);
+          if(scenario==='trial-repeat') await page.$eval(btn,el=>el.form.requestSubmit());
+        }
+        row.initialAccepted=await page.evaluate(()=>window.qa.accepted);
+        row.statusOK=await page.$eval(btn,(el,rtl)=>el.disabled&&el.form.getAttribute('aria-busy')==='true'&&
+          el.textContent===(rtl?'מפעילים את תקופת הניסיון…':'Activating trial…'),row.simulatedRTL);
+        if(scenario==='trial-back'){
+          row.restored=await page.$eval(btn,(el,label)=>{
+            window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+            return !el.disabled && !el.form.hasAttribute('aria-busy') && el.textContent===label &&
+              el.form.elements.consent.checked && window.qa.accepted===1;
+          },original);
+          await page.click(btn);
+          await page.click(btn);
+        }
       });
     }
   }
   for(const row of result.cases){
     row.ok=Boolean(row.langOK&&row.directionOK&&row.buttonLanguageOK&&row.initialButtonEnabled&&
-      row.buttonVisible&&row.required&&row.postForm&&row.noNavigation&&!row.pageError&&row.accepted===1);
+      row.buttonVisible&&row.required&&row.postForm&&row.noNavigation&&!row.pageError&&
+      row.accepted===(row.scenario==='trial-back'?2:1));
     if(row.type==='mail')row.ok=Boolean(row.ok&&row.emptyBlocked&&row.buttonDisabled&&row.busy);
     if(row.type==='code')row.ok=Boolean(row.ok&&row.leftToRightCode&&row.formatOK&&row.buttonDisabled&&row.busy&&
       (row.scenario==='code-typed'?row.incompleteBlocked:row.pasteHandled));
-    if(row.type==='trial')row.ok=Boolean(row.ok&&row.requiredConsent&&row.unchecked&&row.checked);
+    if(row.type==='trial')row.ok=Boolean(row.ok&&row.requiredConsent&&row.unchecked&&row.checked&&
+      row.initialAccepted===1&&row.payloadOK&&row.statusOK&&row.buttonDisabled&&row.busy&&
+      (row.scenario!=='trial-back'||row.restored)&&(row.scenario!=='trial-error'||row.recovered)&&
+      (row.scenario!=='trial-repeat'||row.cancelled===1));
   }
 }
 
@@ -242,8 +286,8 @@ async function run() {
     result.profileRemoved=!fs.existsSync(profile);
   }
   result.stage='assessment';
-  assert.equal(result.cases.length,12);
-  assert.equal(result.cases.filter(x=>x.ok).length,12);
+  assert.equal(result.cases.length,22);
+  assert.equal(result.cases.filter(x=>x.ok).length,result.cases.length);
   assert.equal(counter.responses+counter.popups,0);
   result.status='passed';
 }

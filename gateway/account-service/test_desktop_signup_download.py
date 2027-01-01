@@ -136,6 +136,7 @@ class DesktopSignupDownloadTests(unittest.TestCase):
             self.assertEqual(link.status_code, 303)
             offer = follow(post('/auth/website/finish', csrf=csrf))
         self.assertIn('name="consent" value="yes" required', offer.text)
+        self.assertEqual(offer.text.count('<script src="/assets/email-code.js" defer></script>'), 1)
         self.assertIn('200 credits', offer.text)
         self.assertNotIn('name="tools_consent"', offer.text)
         data = hidden(offer)
