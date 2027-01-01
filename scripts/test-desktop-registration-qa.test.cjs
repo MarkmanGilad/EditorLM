@@ -97,3 +97,68 @@ test('stale source, unclean shutdown, duplicate benefit or weak verification mus
     assert.throws(() => proof(revision, data));
   }
 });
+
+test('autonomous registration requires measured SMTP, browser, expiry and account results', () => {
+  const { verify } = require('./test-desktop-registration-journey.cjs');
+  const login = () => ({
+    callback: 'editorlm://account/sign-in', wrongWindowIgnored: true,
+    requests: ['start', 'redeem', 'entitlement'], replay: 410,
+  });
+  const body = {
+    ...success(),
+    auth: [
+      'two isolated SMTP recipients and a fresh request from the Desktop controller',
+      'saved entitlement is rechecked without another login and returning sign-in has one grant',
+      'a real 900-second expiry rejects the delayed code and issues no credit',
+    ],
+    observed: {
+      wrongCode: 303, wrongRecipient: 303, resendCooldown: 429, replacedCode: 303,
+      replayedCode: 410, refusedConsent: 409, first: login(), assignments: 1,
+      afterRepeat: 1, reopened: ['entitlement'], returning: login(), afterReturn: 1,
+      messages: 4, elapsedSeconds: 902, expiredCode: 410,
+    },
+  };
+  const renderer = {
+    email: 3, code: 6, resend: 1, consent: 1, emptyConsentBlocked: true,
+    duplicateBlocked: true, browserNetworkResponses: 0, profileRemoved: true,
+  };
+  assert.equal(verify(body, revision, renderer).observed.assignments, 1);
+  for (const alter of [
+    data => { data.revision = 'f'.repeat(40); }, data => { data.reset = false; },
+    data => { data.auth.pop(); }, data => { data.service = []; },
+    data => { data.observed.reopened = ['start', 'entitlement']; },
+    data => { data.observed.elapsedSeconds = 899; }, data => { data.observed.expiredCode = 303; },
+    data => { data.observed.replacedCode = 200; }, data => { data.observed.replayedCode = 200; },
+    data => { data.observed.wrongRecipient = 200; }, data => { data.observed.resendCooldown = 303; },
+    data => { data.observed.afterReturn = 2; }, data => { data.observed.afterRepeat = 2; },
+    data => { data.observed.first.wrongWindowIgnored = false; },
+    data => { data.observed.returning.replay = 200; }, data => { data.observed.refusedConsent = 200; },
+    data => { data.observed.messages = 3; }, data => { data.observed.extra = 'unexpected-field'; },
+  ]) {
+    const invalid = structuredClone(body);
+    alter(invalid);
+    assert.throws(() => verify(invalid, revision, renderer));
+  }
+  for (const patch of [
+    { emptyConsentBlocked: false }, { duplicateBlocked: false }, { browserNetworkResponses: 1 },
+    { profileRemoved: false }, { code: 0 }, { email: 1 }, { resend: 0 }, { consent: 2 },
+  ]) {
+    assert.throws(() => verify(body, revision, { ...renderer, ...patch }));
+  }
+});
+
+test('standalone browser uses the pinned local package or the main checkout without setup', () => {
+  const { browserPackage } = require('./test-desktop-registration-journey.cjs');
+  const vendor = path.resolve('vendor/rtf-markdown-editor');
+  const common = path.resolve('example-checkout/.git');
+  const local = path.join(vendor, 'node_modules/puppeteer-core');
+  const shared = path.join(path.dirname(common), 'vendor/rtf-markdown-editor/node_modules/puppeteer-core');
+  const unused = () => assert.fail('unexpected lookup');
+  assert.equal(browserPackage({}, vendor, file => file === local, unused), local);
+  assert.equal(browserPackage({}, vendor, file => file === shared, () => common), shared);
+  assert.equal(browserPackage({EDITORLM_TEST_PUPPETEER_CORE: shared}, vendor, unused, unused), shared);
+  assert.throws(() => browserPackage({EDITORLM_TEST_PUPPETEER_CORE: '../wrong'}, vendor, unused, unused));
+  assert.throws(() => browserPackage({}, vendor, () => false, () => common));
+  assert.throws(() => browserPackage({}, vendor, () => false, () => '../elsewhere/.git'));
+  assert.throws(() => browserPackage({}, vendor, () => false, () => path.resolve('bare.git')));
+});

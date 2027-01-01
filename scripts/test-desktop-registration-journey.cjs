@@ -119,9 +119,29 @@ async function submit(browser, item, script, renderer) {
   } finally { await page.close(); }
 }
 
+// A linked Git worktree may reuse the existing verified vendor installation.
+// Never search other projects or install a browser on the host.
+function browserPackage(env, vendor, exists = fs.existsSync, common = () =>
+  git('rev-parse', '--path-format=absolute', '--git-common-dir').trim()) {
+  const explicit = env.EDITORLM_TEST_PUPPETEER_CORE;
+  if (explicit) {
+    assert.ok(path.isAbsolute(explicit));
+    return explicit;
+  }
+  const local = path.join(vendor, 'node_modules/puppeteer-core');
+  if (exists(local)) return local;
+  const base = common();
+  assert.ok(path.isAbsolute(base) && path.basename(base) === '.git');
+  const shared = path.join(path.dirname(base), 'vendor/rtf-markdown-editor/node_modules/puppeteer-core');
+  assert.ok(exists(shared));
+  return shared;
+}
+
 async function run(report) {
   assert.deepEqual(process.argv.slice(2), ['--prepare-and-run']);
-  const config = qa.options(['--prepare-and-run'], process.env);
+  const config = qa.options(['--prepare-and-run'], {
+    EDITORLM_TEST_WSL_DISTRO: process.env.EDITORLM_TEST_WSL_DISTRO || 'Ubuntu-22.04',
+  });
   assert.deepEqual(config.missing,[]);
   const revision = git('rev-parse','HEAD').trim();
   const clean = () => git('rev-parse','HEAD').trim() === revision && !git('status','--porcelain','--untracked-files=all');
@@ -130,8 +150,7 @@ async function run(report) {
   const source = qa.material(revision,false,true);
   const script = git('show',revision+':gateway/account-service/email-code.js').replaceAll('\r\n','\n');
   const vendor = path.join(root,'vendor/rtf-markdown-editor');
-  const pkg = process.env.EDITORLM_TEST_PUPPETEER_CORE || path.join(vendor,'node_modules/puppeteer-core');
-  assert.ok(path.isAbsolute(pkg));
+  const pkg = browserPackage(process.env, vendor);
   const manifest = require(path.join(pkg,'package.json'));
   assert.equal(manifest.name,'puppeteer-core');
   assert.equal(manifest.version,require(path.join(vendor,'package-lock.json')).packages['node_modules/puppeteer-core'].version);
@@ -199,7 +218,7 @@ async function run(report) {
   Object.assign(report, verify(final,revision,renderer), {stage:'complete',result:'passed'});
 }
 
-module.exports = { verify };
+module.exports = { verify, browserPackage };
 if (require.main === module) {
   require('./test-report.cjs').superviseEntry('desktop-registration-journey');
   const report = {...base,stage:'setup',result:'failed'};
