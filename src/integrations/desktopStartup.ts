@@ -35,6 +35,12 @@ export function hasVisibleDesktopDocument(): boolean {
 export class DesktopStartup {
   stage: DesktopStartStage = "preparing";
   private active?: Promise<void>;
+  // The first interaction (trust, consent or recovery) owns its own surface.
+  // Only an uninterrupted launch can hand off the sidebar to automatic Home.
+  private finishPresentation!: (ready: boolean) => void;
+  private presentation?: Promise<boolean> = new Promise(resolve => { this.finishPresentation = resolve; });
+  get pendingPresentation() { return this.presentation; }
+  cancelPendingReview(): void { this.finishPresentation(false); }
   private firstChatFolder?: string;
   constructor(private context: vscode.ExtensionContext, private account: EditorLmAccountService,
     private owner: string, private registry: () => Promise<string>, private update: () => void,
@@ -44,7 +50,17 @@ export class DesktopStartup {
   private setStage(stage: DesktopStartStage) {
     this.stage = stage;
     this.update();
-    void desktopSession(`workspace-${stage}`).catch(() => {});
+    const sent = desktopSession(`workspace-${stage}`);
+    if (stage === "ready") {
+      // Do not block setup or /workspace-ready on the view that follows it.
+      void sent.then(() => {
+        this.finishPresentation(true);
+        this.presentation = undefined;
+      }, () => this.cancelPendingReview());
+    } else {
+      if (stage !== "preparing") this.cancelPendingReview();
+      void sent.catch(() => {});
+    }
   }
 
   async selectFolder(): Promise<boolean> {

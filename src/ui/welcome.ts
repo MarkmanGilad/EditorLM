@@ -6,6 +6,7 @@ import { editorGuideHtml, editorGuideStyles } from "./editorGuide.js";
 import type { EditorLmAccountState } from "../gateway/accountService.js";
 import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFormState } from "./signInForm.js";
 import { missingAccountMessage } from "./signOut.js";
+import { usageReviewHtml, usageReviewScript } from "./usageReview.js";
 
 export interface WelcomeState {
   desktopInstallation?: AgentInstallation[];
@@ -30,7 +31,7 @@ export function shouldShowWelcome(state: WelcomeState): boolean {
   return !state.initialized || state.usageConsentAccepted === false;
 }
 
-export function getWelcomeHtml(state: WelcomeState): string {
+export function getWelcomeHtml(state: WelcomeState, documentId = 0): string {
   const he = state.interfaceLocale === "he";
   const t = (en: string, hebrew: string) => he ? hebrew : en;
   const nonce = randomBytes(16).toString("base64");
@@ -52,11 +53,7 @@ export function getWelcomeHtml(state: WelcomeState): string {
         ? `<p class="success">${t("EditorLM account registered.", "חשבון EditorLM רשום.")}</p>`
         : `<p class="status">${t("EditorLM account service is unavailable.", "שירות חשבון EditorLM אינו זמין.")}</p>`;
   const currentStep = !usageConsentAccepted
-    ? `<h2>${t("Before you continue", "לפני שממשיכים")}</h2>
-      <p>${t("Please accept both conditions. You’ll choose your AI assistant later. This does not approve a purchase or an assistant download.", "יש לאשר את שני התנאים. בחירת סוכן ה־AI תיעשה בהמשך. אישור זה אינו מאשר רכישה או הורדת סוכן.")}</p>
-      <label class="consent"><input id="local-tools-consent" type="checkbox"> ${t("Allow EditorLM's local tools, including embedding and semantic search, for my projects. Native agent trust controls still apply.", "אני מאשר שימוש בכלים המקומיים של EditorLM, כולל הטמעה וחיפוש סמנטי, בפרויקטים שלי. בקרות האמון של הסוכן עדיין חלות.")}</label>
-      <label class="consent"><input id="editorlm-token-consent" type="checkbox"> ${t("Embedding and semantic search use my EditorLM token allowance. My trial allowance and expiry are shown on the EditorLM website; I can request an extension from support. Codex or Claude subscriptions are paid separately to their providers. Copilot usage follows your GitHub plan.", "הטמעה וחיפוש סמנטי משתמשים במכסת הטוקנים שלי ב־EditorLM. הקצאת הניסיון ותוקפה מוצגים באתר EditorLM; אפשר לבקש הארכה מהתמיכה. מנויי Codex או Claude משולמים בנפרד לספקים שלהם. השימוש ב־Copilot הוא לפי תוכנית GitHub שלך.")}</label>
-      <div class="buttons"><button class="primary" data-command="accept-usage-consent" disabled>${t("Accept and Continue", "אשר והמשך")}</button></div>`
+    ? usageReviewHtml(he)
     : !accountReady
     ? state.accountState === "invited"
       ? `<h2>${t("Your account is awaiting access", "החשבון ממתין לאישור גישה")}</h2><p>${t("You’re signed in. Contact the beta owner to activate your account.", "התחברת. פנה למנהל הבטא להפעלת החשבון.")}</p>`
@@ -166,20 +163,10 @@ export function getWelcomeHtml(state: WelcomeState): string {
     const vscode = acquireVsCodeApi();
     ${state.desktopInstallation && !desktopTrustRequired ? `(${mountAgentInstallation.toString()})(${he}, ${JSON.stringify(state.desktopInstallation).replace(/</g, "\\u003c")}, ${JSON.stringify(state.desktopStage) ?? "undefined"}); vscode.postMessage({command:"desktop-installation-status"});` : ""}
     ${getSignInFormScript(state.interfaceLocale)}
-    const localToolsConsent = document.getElementById('local-tools-consent');
-    const tokenConsent = document.getElementById('editorlm-token-consent');
-    const consentButton = document.querySelector('button[data-command="accept-usage-consent"]');
-    const updateConsentButton = () => {
-      if (consentButton) consentButton.disabled = !(localToolsConsent?.checked && tokenConsent?.checked);
-    };
-    localToolsConsent?.addEventListener('change', updateConsentButton);
-    tokenConsent?.addEventListener('change', updateConsentButton);
+    ${usageConsentAccepted ? "" : usageReviewScript(documentId)}
     document.querySelectorAll('button[data-command]').forEach((button) => {
-      button.addEventListener('click', () => vscode.postMessage({
-        command: button.dataset.command,
-        localToolsAccepted: localToolsConsent?.checked === true,
-        editorLmTokenCostsAccepted: tokenConsent?.checked === true,
-      }));
+      if (button.dataset.command === 'accept-usage-consent') return;
+      button.addEventListener('click', () => vscode.postMessage({command: button.dataset.command}));
     });
   </script>
 </body>

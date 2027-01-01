@@ -119,6 +119,23 @@ async function fixture() {
     secretChanged: (key: string) => { for (const listener of secretListeners) listener({ key }); } };
 }
 
+test("display session revision survives usage changes and invalidates old decisions on replacement", async () => {
+  const {account, secrets, state} = await fixture();
+  await account.getDisplayState();
+  const first = account.displaySessionRevision;
+  assert.ok(Number.isSafeInteger(first));
+  state.fetch = async () => Response.json(billing({...row, used_tokens: 200}));
+  await account.getDisplayState();
+  assert.equal(account.displaySessionRevision, first);
+  secrets.set("editorlm.accountSession", JSON.stringify({accessToken: "next", refreshToken: "test", expiresAt: Date.now()+3600000}));
+  await account.getDisplayState();
+  const next = account.displaySessionRevision;
+  assert.ok(next > first);
+  secrets.delete("editorlm.accountSession");
+  await account.getDisplayState();
+  assert.ok(account.displaySessionRevision > next);
+});
+
 test("account email is local display-only data and follows session replacement and sign-out", async () => {
   const { account, secrets, state } = await fixture();
   let requests = 0;

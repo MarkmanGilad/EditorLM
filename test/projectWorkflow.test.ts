@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync } from "node:zlib";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 
 import {
   defaultProjectFolders,
@@ -2553,7 +2554,16 @@ test("registration does not inherit a saved setup language", async () => {
 test("no-folder startup opens EditorLM immediately and logout returns to registration without removing projects", async () => {
   const source = await readFile("src/extension.ts", "utf8");
   const registration = source.slice(source.indexOf('registerWebviewViewProvider("editorlm.home"'), source.indexOf("vscode.workspace.onDidChangeConfiguration", source.indexOf('registerWebviewViewProvider("editorlm.home"')));
-  assert.match(registration, /if \(!getWorkspaceRoot\(\)\) void focusEntryNavigation\(\)/);
+  const compiled = await readFile("out/src/extension.js", "utf8");
+  const start = compiled.indexOf("// Account/setup visibility"), end = compiled.indexOf("context.subscriptions.push", start);
+  assert.ok(start >= 0 && end > start);
+  for (const root of [undefined, {}]) {
+    let calls = 0;
+    runInNewContext(compiled.slice(start, end), {
+      provider: {}, getWorkspaceRoot: () => root, focusEntryNavigation: async () => { calls++; },
+    });
+    assert.equal(calls, root ? 0 : 1, "immediate entry before account or catalog lookup");
+  }
   assert.doesNotMatch(registration, /await accountService|await .*catalog/);
   const logout = source.slice(source.indexOf('registerCommand("editorlm.signOut"'), source.indexOf('registerCommand("editorlm.testEmbeddingGateway"'));
   assert.match(logout, /createSignOutAction\(/);
