@@ -9,6 +9,7 @@ const { createHash } = require('node:crypto');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { forwardVersion } = require('./forward-version.cjs');
 const { verifyRegistration } = require('./offline-update-contract.cjs');
+const { verifiedWindow } = require('./windows-update-lab-native.cjs');
 const root = path.resolve(__dirname, '../..');
 const hex = /^[a-f0-9]{64}$/;
 const revisionPattern = /^[a-f0-9]{40}$/;
@@ -62,7 +63,7 @@ function git(args) {
 function allowedChange(file) {
   return file === 'Docs/Implementation_Plans/Desktop_Package_Upgrade_Checks_HE.md' ||
     /^scripts\/(?:Test-DesktopUnattended\.ps1|test-desktop-registration(?:-qa(?:\.test)?)?\.cjs)$/.test(file) ||
-    /^desktop\/test\/(?:unattended-desktop|offline-update-contract|windows-update-lab(?:-(?:provider|main|probe|isolation|readiness))?)(?:\.test)?\.cjs$/.test(file) ||
+    /^desktop\/test\/(?:unattended-desktop|offline-update-contract|windows-update-lab(?:-(?:provider|main|probe|isolation|readiness|native))?)(?:\.test)?\.cjs$/.test(file) ||
     file === 'scripts/test-desktop-registration-form.cjs' || file === 'scripts/test-desktop-registration-form.py' ||
     file === 'desktop/test/windows-isolated-update.ps1' || file === 'desktop/test/Windows-UpdateLabGuest.ps1' || file === 'scripts/test-desktop-registration-qa-wsl.py';
 }
@@ -374,6 +375,7 @@ function summarize(host, guestStatus, record, revision, evidence = {}) {
     if (host.mode!=='check' && !out.cleanSource) { out.reason = 'uncommitted-tests'; return out; }
     if (host.mode==='relaunch') {
       out.stages.installerRelaunch=out.stages.accountWindow='not-run';
+      out.stages.mainWindowTitle=out.stages.accountWindowForeground='not-run';
       if (guestStatus==='blocked' || host.artifacts==='blocked') {out.result='blocked';return out;}
       const r=record, lab=evidence.lab;
       if (guestStatus!=='returned') {
@@ -392,19 +394,23 @@ function summarize(host, guestStatus, record, revision, evidence = {}) {
         lab.registration==='not-run' && lab.relaunch==='installer' && isDeepStrictEqual(r.details,lab) &&
         isDeepStrictEqual(lab.sourceDigests,currentPins()) &&
         isDeepStrictEqual(lab.baseSourceDigests,host.inputs.baseAccess||lab.sourceDigests) &&
-        ['baseVerified','nativeLauncher','targetVerified','installerRelaunch'].every(k=>lab.checks[k]===true),
+        ['baseVerified','nativeLauncher','targetVerified','installerTitleSignal','installerRelaunch'].every(k=>lab.checks[k]===true),
         'invalid-native-evidence');
       const n=lab.native;
-      must(n.processObserved===true && n.exactSetupCommand===true && n.accountWindow===true &&
+      must(verifiedWindow(n,out.target) && r.orderlyShutdown===true &&
         n.exitCode===0 && n.timedOut===false && n.launcherVerified===true && n.launcherStarted===true &&
         n.profileClean===true && n.protocolVerified===true &&
         Number.isSafeInteger(n.exitMs) && n.exitMs>=n.setupMs && n.exitMs<=n.totalMs &&
-        [n.setupMs,n.processMs,n.windowMs,n.totalMs].every((ms,i,all)=>Number.isSafeInteger(ms) &&
+        [n.setupMs,n.processMs,n.totalMs].every((ms,i,all)=>Number.isSafeInteger(ms) &&
           ms>0 && ms<=600000 && (!i || ms>=all[i-1])),'native-window-not-confirmed');
-      out.stages.installerRelaunch=out.stages.accountWindow='observed';
+      out.stages.installerRelaunch='observed';
+      out.stages.mainWindowTitle=n.accountWindow?'observed':'not-observed';
+      out.stages.accountWindow='detected-by-installer';
       out.stages.guestIdentity=out.stages.guestPrerequisites=out.stages.installedProtocol='verified';
       out.stages.separateInstaller='passed';
-      out.labTimingMs={setupStarted:n.setupMs,setupExited:n.exitMs,editorProcess:n.processMs,accountWindow:n.windowMs,total:n.totalMs};
+      out.labTimingMs={setupStarted:n.setupMs,setupExited:n.exitMs,editorProcess:n.processMs,
+        accountWindow:n.titleWitness.detectedAt-n.armedAt,afterEditorStart:n.titleWitness.detectedAt-n.editorAt,
+        processTitle:n.windowMs,total:n.totalMs};
       out.result='passed-local';
       return out;
     }

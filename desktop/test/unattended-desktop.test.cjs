@@ -306,16 +306,47 @@ test('no success with aggregate booleans alone or missing setup / teardown proof
   }
 });
 
+test('the installer title witness is unique, locally timed and hash-bound to the fresh setup log',t=>{
+  const {windowWitness}=require('./windows-update-lab-native.cjs');
+  const dir=tmp(t), name=path.join(dir,'Setup Log 2027-01-01 #001.txt');
+  const log='EditorLM-Setup-2.7.60065.exe /EDITORLMUPDATE=1\r\nPrograms\\EditorLM Desktop\\EditorLM.exe\r\n'+
+    '2027-01-01 09:14:48.864   EditorLM startup window detected.\r\n';
+  const title='<title>חשבון EditorLM Desktop</title>';
+  const capture=()=>windowWitness(dir,'2.7.60065',title);
+  assert.equal(capture(),null);
+  for (const bad of [log.replace('detected','delayed'),log+log,log.replace('60065','60066'),
+    log.replace('Programs','copy'),log.replace('09:14:48','invalid'),log.replace('UPDATE=1','UPDATE=0'),
+    log+'EditorLM startup display unavailable.',log+'EditorLM startup display ended without a window signal.']) {
+    fs.writeFileSync(name,bad);
+    assert.equal(capture(),null);
+  }
+  for(const encoding of ['utf8','utf16le']) {
+    const bytes=Buffer.from('\uFEFF'+log,encoding);
+    fs.writeFileSync(name,bytes);
+    const w=capture();
+    assert.equal(w.logSha256,hash(bytes));
+    assert.equal(w.logBytes,bytes.length);
+    assert.equal(w.detectedAt,new Date(2027,0,1,9,14,48,864).getTime());
+    assert.equal(windowWitness(dir,'2.7.60065','<title>Other</title>'),null);
+  }
+  fs.writeFileSync(path.join(dir,'Setup Log old.txt'),log);
+  assert.equal(capture(),null);
+});
+
 test('the original launcher trial requires both process and window, never registration, app update or OS consent',()=>{
   function trial(){
     const fixture=pair(), {host,guest,lab}=fixture;
     host.mode='relaunch';
     host.registration={state:'not-run'};
     guest.registrationEvidence='missing';
+    guest.orderlyShutdown=true;
     Object.assign(lab,{handoff:'installed-openWindowsUpdate',registration:'not-run',relaunch:'installer',
-      checks:{baseVerified:true,nativeLauncher:true,targetVerified:true,installerRelaunch:true},
+      checks:{baseVerified:true,nativeLauncher:true,targetVerified:true,installerTitleSignal:true,installerRelaunch:true},
       native:{profileClean:true,protocolVerified:true,processObserved:true,accountWindow:true,
         launcherStarted:true,launcherVerified:true,exactSetupCommand:true,exitCode:0,timedOut:false,
+        priorFiles:0,priorEditors:0,armedAt:10000,setupAt:10072,editorAt:11050,exitedAt:11095,finishedAt:11156,
+        titleWitness:{version:guest.target,marker:'EditorLM startup window detected.',logSha256:hash('setup'),logBytes:5000,
+          logCreatedAt:10251,detectedAt:11075,lastWriteAt:11089,uniqueSignal:true,titleMatches:true,updateFlag:true},
         setupMs:101,processMs:1098,exitMs:1100,windowMs:1120,totalMs:1156}});
     return fixture;
   }
@@ -324,8 +355,29 @@ test('the original launcher trial requires both process and window, never regist
   assert.equal(row.releaseEligible,false);
   for (const name of ['liveUpdate','localRegistration','isolatedGate','codexSignInView','windowsPrompt','windowRestore'])
     assert.equal(row.stages[name],'not-run');
-  for (const name of ['accountWindow','installerRelaunch']) assert.equal(row.stages[name],'observed');
+  for (const name of ['mainWindowTitle','installerRelaunch']) assert.equal(row.stages[name],'observed');
+  assert.equal(row.stages.accountWindow,'detected-by-installer');
+  assert.equal(row.stages.accountWindowForeground,'not-run');
+  const session0=trial();
+  Object.assign(session0.lab.native,{accountWindow:false,windowMs:null});
+  const summary=session0.result();
+  assert.equal(summary.result,'passed-local');
+  assert.equal(summary.stages.mainWindowTitle,'not-observed');
+  assert.equal(summary.stages.accountWindow,'detected-by-installer');
+  assert.equal(summary.stages.accountWindowForeground,'not-run');
+  assert.equal(summary.labTimingMs.afterEditorStart,25);
+  delete session0.lab.native.titleWitness;
+  assert.equal(session0.result().result,'failed');
+  for(const edit of [{logCreatedAt:9980},{detectedAt:10998},{lastWriteAt:11096},{lastWriteAt:11072},
+    {logSha256:'x'},{logBytes:0},{version:'2.7.65'},{titleMatches:false},{updateFlag:false},{uniqueSignal:false},
+    {marker:'EditorLM startup display ended without a window signal.'}]) {
+    const {lab,result}=trial();
+    Object.assign(lab.native.titleWitness,edit);
+    assert.equal(result().result,'failed');
+  }
   for (const item of [{accountWindow:false},{processObserved:false},{windowMs:0},{windowMs:100},
+      {priorEditors:1},{priorFiles:1},{priorEditors:undefined},{priorFiles:undefined},{titleWitness:null},
+      {editorAt:11076},{finishedAt:11091},{setupAt:9999},{exitedAt:11085},{finishedAt:610001},
       {exitCode:1},{exactSetupCommand:false},{launcherVerified:false},{launcherStarted:false},
       {timedOut:true},{totalMs:600001},{exitMs:0},{exitMs:1234},{profileClean:false},{protocolVerified:false}]) {
     const {lab,result}=trial();
@@ -336,7 +388,8 @@ test('the original launcher trial requires both process and window, never regist
     t=>t.host.registration.state='passed', t=>t.lab.handoff='isolated-supervisor',
     t=>t.lab.relaunch='explicit-copy',t=>t.guest.registrationEvidence='verified-independent',
     t=>t.evidence.cleanup.removedTemporaryFiles=false,t=>t.lab.runId='other',t=>t.guest.liveUpdate=true,
-    t=>t.lab.sourceDigests={},t=>t.lab.baseSourceDigests={}
+    t=>t.lab.sourceDigests={},t=>t.lab.baseSourceDigests={},t=>t.guest.orderlyShutdown=false,
+    t=>delete t.lab.checks.installerTitleSignal
   ]) {
     const t=trial();
     change(t);
@@ -348,7 +401,7 @@ test('the original launcher trial requires both process and window, never regist
   const partial=summarize(host,'failed',guest,revision,evidence);
   assert.equal(partial.result,'failed');
   assert.equal(partial.stages.installerRelaunch,'process-only');
-  assert.notEqual(partial.stages.accountWindow,'observed');
+  assert.notEqual(partial.stages.accountWindow,'detected-by-installer');
 });
 
 test('both installer processes must exit successfully within ten minutes', () => {

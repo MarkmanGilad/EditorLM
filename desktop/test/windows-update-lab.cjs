@@ -10,6 +10,7 @@ const crypto = require('node:crypto');
 const {spawn, spawnSync} = require('node:child_process');
 const {setTimeout:wait} = require('node:timers/promises');
 const {startLab,integrityRejected} = require('./windows-update-lab-provider.cjs');
+const {windowWitness,verifiedWindow} = require('./windows-update-lab-native.cjs');
 const join = path.join, real = fs.realpathSync.native;
 const text = f => fs.readFileSync(f,'utf8').replace(/^\ufeff/,'');
 const json = f => JSON.parse(text(f));
@@ -337,6 +338,9 @@ async function nativeRelaunch() {
   Object.assign(result,{registration:'not-run',urlDelivery:'not-run',confirmation:'not-run',
     handoff:'installed-openWindowsUpdate',protocolRegistration:'installed',relaunch:'installer'});
   stage('observe-native-launch');
+  const tmp=join(guestRoot,'relaunch-temp');
+  fs.mkdirSync(tmp); // exclusive; never reuse logs from another installation
+  check(!path.relative(real(tmp),tmp) && !fs.readdirSync(tmp).length,'native-tmp');
   const {openWindowsUpdate}=require(join(access,'windows-update.cjs'));
   const observe = String.raw`
 $ErrorActionPreference='Stop'
@@ -344,11 +348,16 @@ $file=$env:ELM_LAB_LOCAL_SETUP
 $name=[IO.Path]::GetFileNameWithoutExtension($file)
 $exe=Join-Path $env:LOCALAPPDATA 'Programs\EditorLM Desktop\EditorLM.exe'
 $profile=Join-Path $env:APPDATA 'EditorLM'
-if((Test-Path -LiteralPath $profile) -or (Get-Item -LiteralPath $file).LinkType -or
+$temp=Get-Item -LiteralPath $env:ELM_LAB_NEW_TMP
+$priorFiles=@(Get-ChildItem -LiteralPath $temp.FullName -Force).Count
+$priorEditors=@(Get-Process -Name EditorLM,VSCodium,setup,'EditorLM-Setup*' -ErrorAction SilentlyContinue).Count
+if($temp.LinkType -or $priorFiles -or $priorEditors -or (Test-Path -LiteralPath $profile) -or (Get-Item -LiteralPath $file).LinkType -or
    @(Get-Item -LiteralPath $file -Stream *|Where-Object Stream -eq 'Zone.Identifier').Count -or
    @(Get-Process -Name EditorLM,$name -ErrorAction SilentlyContinue).Count){throw 'Unexpected process or media'}
 $watch=[Diagnostics.Stopwatch]::StartNew()
 $observed=[ordered]@{timedOut=$true;exactSetupCommand=$false;accountWindow=$false;processObserved=$false;profileClean=$true;
+  priorFiles=$priorFiles;priorEditors=$priorEditors;armedAt=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds();
+  setupAt=$null;editorAt=$null;exitedAt=$null;finishedAt=$null;
   setupMs=$null;processMs=$null;windowMs=$null;exitMs=$null;exitCode=$null;protocolVerified=$false}
 [Console]::Out.WriteLine('armed')
 while($watch.ElapsedMilliseconds -lt 600000){
@@ -358,16 +367,21 @@ while($watch.ElapsedMilliseconds -lt 600000){
     if($found.Count -eq 1){
       $installer=$found[0]
       [void]$installer.Handle
+      $observed.setupAt=([DateTimeOffset]$installer.StartTime).ToUnixTimeMilliseconds()
       $observed.setupMs=$watch.ElapsedMilliseconds
       $item=Get-CimInstance Win32_Process -Filter ('ProcessId='+$installer.Id)
       $observed.exactSetupCommand=$item.ExecutablePath -eq $file -and
         $item.CommandLine -cmatch '\s/SILENT /NORESTART /SP- /EDITORLMUPDATE=1\s*$'
     }
   }
-  $editors=@(Get-Process -Name EditorLM -ErrorAction SilentlyContinue)
+  $editors=@(Get-Process -Name EditorLM -ErrorAction SilentlyContinue|Sort-Object StartTime)
   foreach($p in $editors){
-    if($p.Path -ne $exe){throw 'Unexpected executable'}
-    if(!$observed.processObserved){$observed.processObserved=$true;$observed.processMs=$watch.ElapsedMilliseconds}
+    if($p.Path -ne $exe -or $p.SessionId -ne 0){throw 'Unexpected executable'}
+    if(!$observed.processObserved){
+      $observed.processObserved=$true
+      $observed.processMs=$watch.ElapsedMilliseconds
+      $observed.editorAt=([DateTimeOffset]$p.StartTime).ToUnixTimeMilliseconds()
+    }
     if(!$observed.accountWindow -and $p.MainWindowHandle -ne [IntPtr]::Zero -and
        $p.MainWindowTitle -ceq 'חשבון EditorLM Desktop'){
       $observed.accountWindow=$true
@@ -377,6 +391,7 @@ while($watch.ElapsedMilliseconds -lt 600000){
   if($installer -and !$observed.exitMs -and $installer.HasExited){
     $observed.exitMs=$watch.ElapsedMilliseconds
     $observed.exitCode=$installer.ExitCode
+    $observed.exitedAt=([DateTimeOffset]$installer.ExitTime).ToUnixTimeMilliseconds()
   }
   if($observed.exitMs -and ($observed.accountWindow -or ($watch.ElapsedMilliseconds-$observed.exitMs -ge 40000))){
     $observed.timedOut=$false
@@ -389,10 +404,11 @@ $quote=[char]34
 $expected=[string]$quote+$exe+$quote+' --open-url -- '+$quote+'%1'+$quote
 $observed.protocolVerified=(Get-Item -LiteralPath 'HKCU:\Software\Classes\editorlm\shell\open\command').GetValue('') -ceq $expected
 $observed.totalMs=$watch.ElapsedMilliseconds
+$observed.finishedAt=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 [Console]::Out.WriteLine(($observed|ConvertTo-Json -Compress))`;
   const watcher=spawn(join(process.env.WINDIR,'System32/WindowsPowerShell/v1.0/powershell.exe'),
     ['-NoProfile','-NonInteractive','-Command',observe],{windowsHide:true,stdio:['ignore','pipe','ignore'],
-      env:{...process.env,ELM_LAB_LOCAL_SETUP:media}});
+      env:{...process.env,ELM_LAB_LOCAL_SETUP:media,ELM_LAB_NEW_TMP:tmp}});
   let output='', start;
   const observed = new Promise((resolve,reject)=>{
     watcher.once('error',reject);
@@ -407,8 +423,6 @@ $observed.totalMs=$watch.ElapsedMilliseconds
       check(await digest(media)===cfg.sha256,'media-changed');
       // The installed application can outlive the Node observer. Its process
       // temp files belong to the disposable guest, not the observer's scratch.
-      const tmp=join(guestRoot,'relaunch-temp');
-      fs.mkdirSync(tmp);
       Object.assign(process.env,{TEMP:tmp,TMP:tmp,TMPDIR:tmp});
       stage('native-handoff');
       n.launcherStarted=await openWindowsUpdate(media,cfg.sha256,{
@@ -429,7 +443,11 @@ $observed.totalMs=$watch.ElapsedMilliseconds
   verifyScope();
   verifyApp(target);
   passed('targetVerified');
-  check(n.processObserved && n.accountWindow,'native-account-window');
+  check(n.processObserved && n.priorFiles===0 && n.priorEditors===0,'native-process');
+  n.titleWitness=windowWitness(tmp,target,text(join(access,'account.html')));
+  save();
+  check(verifiedWindow(n,target),'native-account-window');
+  passed('installerTitleSignal');
   passed('installerRelaunch');
   result.passed=true;
   stage('complete');
