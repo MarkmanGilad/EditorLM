@@ -89,6 +89,7 @@ async function starter(options: {trusted?: boolean; installed?: boolean; own?: b
     "../gateway/desktopSession.js":{desktopSession:async (stage:string)=>events.push(stage)},
     "../project/desktopFolders.js":{ownsDesktopStarter:async()=>options.own!==false},
     "../project/setupFolder.js":{hasDesktopProjectShell:async()=>options.shell!==false},
+    "../capabilities/projectState.js":require("../src/capabilities/projectState.js"),
     "../core/agentHosts.js":{...require("../src/core/agentHosts.js"), desktopStarterHosts:()=>agentHostIds},
     "../core/usageConsent.js":{hasUsageConsent:async()=>true, missingHostConsent:async()=>[]},
     "./capabilityIntegration.js":{installDesktopStarter:async()=>events.push("install")},

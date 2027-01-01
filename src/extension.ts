@@ -1,5 +1,5 @@
 import { connectClassroom, manageSchool, schoolStatus } from "./ui/schoolMcp.js";
-import { DesktopStartup } from "./integrations/desktopStartup.js";
+import { DesktopStartup, hasVisibleDesktopDocument } from "./integrations/desktopStartup.js";
 import { desktopEvidence } from "./integrations/desktopEvidence.js";
 import { parseSlideFragment, resolveSlideLink } from "./sources/slideEvidenceLink.js";
 import { safeProjectFile } from "./sources/sourceRegistry.js";
@@ -1128,7 +1128,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
       const setupResult = await setupResume.start();
       if (setupResult === "opened" || setupResult === "retry") return;
-      await openWelcomeIfNeeded(accountService, provider);
+      await openWelcomeIfNeeded(accountService, provider, "startup");
     })().catch(error => {
       pendingInitializationPanel?.dispose();
       void vscode.window.showErrorMessage(capabilityMessage(error, getInterfaceLocale()));
@@ -1401,13 +1401,20 @@ async function showProjectUpgradeIfNeeded(provider: EditorLmPanelProvider): Prom
   return true;
 }
 
-async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provider: EditorLmPanelProvider): Promise<void> {
+async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provider: EditorLmPanelProvider,
+  source?: "startup"): Promise<void> {
   const root = getWorkspaceRoot();
   const [{ initialized }, accountState, usageConsentAccepted] = await Promise.all([
     getInitializationSnapshot(root), accountService.state(), hasUsageConsent(),
   ]);
   if (shouldShowWelcome({ workspaceOpen: Boolean(root), initialized, accountState, usageConsentAccepted })) {
-    await openWelcome(accountService, provider);
+    // Only optional, automatic setup can stay in the panel. Installer and
+    // explicit requests, sign-in, trust and consent still own their prompts.
+    const keepDocument = source === "startup" && !root && accountState === "active" && usageConsentAccepted && provider.desktopStartup
+      ? () => (provider.desktopStartup?.stage === "ready" || provider.desktopStartup?.stage === "preparing")
+        && hasVisibleDesktopDocument()
+      : undefined;
+    await openWelcome(accountService, provider, keepDocument);
   } else pendingInitializationPanel?.dispose();
 }
 
@@ -1432,18 +1439,22 @@ function showInitializationWait(reuseWelcome = false): void {
   });
 }
 
-async function focusEntryNavigation(): Promise<void> {
+async function focusEntryNavigation(keepDocument?: () => boolean): Promise<void> {
   if (!getWorkspaceRoot() && cloudDocumentsRoot(process.platform, true, homedir())) {
     await vscode.commands.executeCommand("editorlm.manageProjectFolders");
     return;
   }
   await vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar");
-  await vscode.commands.executeCommand("editorlm.home.focus");
+  if (!keepDocument?.()) await vscode.commands.executeCommand("editorlm.home.focus");
 }
 
-async function openWelcome(accountService: EditorLmAccountService, provider: EditorLmPanelProvider): Promise<void> {
+async function openWelcome(accountService: EditorLmAccountService, provider: EditorLmPanelProvider,
+  keepDocument?: () => boolean): Promise<void> {
+  if (keepDocument?.()) return;
   pendingInitializationPanel?.dispose();
-  await focusEntryNavigation();
+  await focusEntryNavigation(keepDocument);
+  // Editor groups can be restored while the side bar is opening.
+  if (keepDocument?.()) return;
   if (revealCapabilitySetup()) return;
   if (activeWelcomePanel) {
     activeWelcomePanel.reveal(vscode.ViewColumn.Active);

@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { desktopSession } from "../gateway/desktopSession.js";
 import { chooseDesktopFolder, ownsDesktopStarter, type DesktopFolders } from "../project/desktopFolders.js";
 import { hasDesktopProjectShell } from "../project/setupFolder.js";
+import { readProjectCapabilitiesOptional } from "../capabilities/projectState.js";
 import { join } from "node:path";
 import { stat } from "node:fs/promises";
 import { acceptUsageConsent, hasUsageConsent, missingHostConsent } from "../core/usageConsent.js";
@@ -17,6 +18,18 @@ const exists = (file: string) => stat(file).then(s => s.isFile(), () => false);
 function inTrustedFolder(root: string): boolean {
   const folders = vscode.workspace.workspaceFolders;
   return vscode.workspace.isTrusted && folders?.length === 1 && folders[0].uri.scheme === "file" && folders[0].uri.fsPath === root;
+}
+
+// A custom editor can display the document without an active text editor.
+// Only the selected tab in each group is visible.
+export function hasVisibleDesktopDocument(): boolean {
+  if (!vscode.workspace.isTrusted || vscode.workspace.workspaceFolders?.length || vscode.workspace.workspaceFile) return false;
+  const groups = vscode.window.tabGroups.all;
+  if (!groups.some(group => group.activeTab)) return vscode.window.activeTextEditor?.document.uri.scheme === "file";
+  return groups.some(group => {
+    const input = group.activeTab?.input;
+    return (input instanceof vscode.TabInputText || input instanceof vscode.TabInputCustom) && input.uri.scheme === "file";
+  });
 }
 
 export class DesktopStartup {
@@ -38,7 +51,19 @@ export class DesktopStartup {
     if (vscode.workspace.workspaceFolders?.length || vscode.workspace.workspaceFile || vscode.window.activeTextEditor) return false;
     const selection = await chooseDesktopFolder(process.env.EDITORLM_DESKTOP_DOCUMENTS!, this.saved());
     const {open, ...saved} = selection;
-    await this.context.globalState.update(this.key, saved);
+    // A verified return reuses the same saved choice. A new or incomplete
+    // starter still needs its folder and the normal trust and consent steps.
+    if (process.env.EDITORLM_DESKTOP_SESSION_FILE && saved.last === open && saved.starterComplete === true) {
+      if (hasVisibleDesktopDocument() && await hasUsageConsent()) {
+        const [shell, state] = await Promise.all([
+          hasDesktopProjectShell(open).catch(() => false),
+          readProjectCapabilitiesOptional(open).catch(() => undefined),
+        ]);
+        if (shell && state?.enabled["editorlm.core"] && !state.pendingReload && hasVisibleDesktopDocument()) return false;
+      }
+    } else {
+      await this.context.globalState.update(this.key, saved);
+    }
     await vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(open), false);
     return true;
   }
