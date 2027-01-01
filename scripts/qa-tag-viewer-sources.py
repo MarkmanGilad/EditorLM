@@ -11,9 +11,25 @@ from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 
-def word(target):
+def word(target, actions=False):
     document = docx.Document()
-    document.add_heading("מילים חוזרות", 1)
+    heading = document.add_heading("מילים חוזרות", 1)
+    if actions:
+        from docx.oxml.ns import qn
+        from docx.opc.constants import RELATIONSHIP_TYPE as RT
+        from docx.shared import Pt
+        heading.alignment = 2
+        heading.paragraph_format.space_after = Pt(3)
+        link = OxmlElement("w:hyperlink")
+        link.set(qn('r:id'), heading.part.relate_to('editorlm://editorlm.editorlm/open-pdf?path=sample.pdf&page=2',
+                                                    RT.HYPERLINK, is_external=True))
+        run = OxmlElement("w:r")
+        text = OxmlElement("w:t")
+        text.text = "Open Link"
+        run.append(text)
+        link.append(run)
+        heading._p.insert(1, link)
+        document.add_comment(heading.runs[0], text="Adjacent comment", author="Synthetic", initials="S")
     p = document.add_paragraph("לפני ")
     p.add_run("ליווי ").bold = True
     p.add_run("שבועי")
@@ -33,7 +49,7 @@ def word(target):
     document.save(target)
 
 
-def pdf(target):
+def pdf(target, actions=False):
     writer = PdfWriter()
     font = DictionaryObject({NameObject("/" + key): NameObject("/" + val)
                              for key, val in (("Type", "Font"), ("Subtype", "Type1"), ("BaseFont", "Helvetica"))})
@@ -46,8 +62,18 @@ def pdf(target):
             body.set_data(b"0.6 g 68 650 68 20 re f 143 650 82 20 re f")
         else:
             line = "First evidence then another evidence today" if not i else "Last page sample text"
-            body.set_data(("BT /F 20 Tf 68 660 Td (" + line + ") Tj ET").encode("ascii"))
+            # The annotated line sits just above the selection. The image and
+            # the letters share one canvas, apart from the clickable layers.
+            drawing = ("q 36 0 0 16 279 684 cm BI /W 1 /H 1 /CS /RGB /BPC 8 /F /AHx ID 118867> EI Q "
+                       "0.75 0.88 1 rg 320 684 44 15 re f 0 g BT /F 12 Tf 326 687 Td (Link) Tj ET "
+                       if actions and not i else "")
+            body.set_data((drawing + "BT /F 20 Tf 68 660 Td (" + line + ") Tj ET").encode("ascii"))
         page[NameObject("/Contents")] = writer._add_object(body)
+    if actions:
+        from pypdf.annotations import Link, Text
+        writer.add_annotation(page_number=0, annotation=Link(rect=(320, 684, 364, 699),
+                              url="editorlm://editorlm.editorlm/open-slide?path=slides.pptx&slide=2"))
+        writer.add_annotation(page_number=0, annotation=Text(rect=(370, 682, 389, 702), text="Adjacent comment", open=False))
     writer.write(target)
 
 
@@ -137,7 +163,7 @@ if __name__ == "__main__":
         if load_test:
             scaled(path, fmt)
         else:
-            generate(path)
+            generate(path, actions=sys.argv[2:] == ["actions"])
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         source = "sources/" + path.name
         text, entries = extractor["extract_" + fmt](path)

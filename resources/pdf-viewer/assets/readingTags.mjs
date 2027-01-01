@@ -23,15 +23,27 @@ export function installReadingTags(adapter, api, selectionSession) {
   };
   const css = el('style', '', document.head);
   css.textContent = [
-    '.elm-reading-ui{position:fixed;inset:0;pointer-events:none;z-index:10000;color-scheme:light dark;font:13px/1.35 system-ui,sans-serif}',
+    // Give the controls their own row outside both scrollports. A hit test
+    // cannot distinguish images and links drawn into a single PDF canvas.
+    '.elm-reading-ui{display:none;color-scheme:light dark;font:13px/1.35 system-ui,sans-serif}',
+    '@media screen{',
+    // A stable scrollport keeps the last visible line in reach even on the
+    // first selection, before a document has any existing highlights.
+    '.elm-reading-ui:not([hidden]){position:fixed;display:flex;align-items:center;gap:6px;padding:4px 8px;box-sizing:border-box;inset-inline:0;bottom:0;height:42px;background:var(--vscode-editorWidget-background,Canvas);border-top:1px solid var(--vscode-panel-border,#8885);user-select:none}',
+    'body:has(>.elm-reading-ui:not([hidden]))>:is(#outerContainer,#viewer-root){height:calc(100% - 42px)}',
+    '.elm-reading-ui:has(button:not([hidden])) .elm-reading-hint{display:none}',
+    '.elm-reading-hint{margin-inline:4px;color:var(--vscode-descriptionForeground,CanvasText);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '}',
     '.elm-reading-ui [hidden]{display:none!important}',
     '.elm-reading-ui button{appearance:none;pointer-events:auto;border:1px solid var(--vscode-contrastBorder,#73829a);border-radius:6px;background:var(--vscode-button-background,#1758a2);color:var(--vscode-button-foreground,#fff);padding:5px 11px;cursor:pointer;font:inherit;max-width:calc(100vw - 16px);box-shadow:0 1px 4px #0002;text-align:start}',
     '.elm-reading-ui button:hover{background:var(--vscode-button-hoverBackground,#15437b)}',
     '.elm-reading-ui button:focus-visible{outline:2px solid var(--vscode-focusBorder,#397bd5);outline-offset:2px}',
     '.elm-reading-ui .elm-secondary{color:var(--vscode-editor-foreground,#1d3654);background:var(--vscode-editorWidget-background,#fff)}',
     '.elm-reading-ui .elm-secondary:hover{border-color:var(--vscode-focusBorder,#307acf)}',
-    '.elm-reading-actions{position:absolute;inset-inline-end:14px;bottom:14px;display:flex;align-items:end;gap:6px;flex-wrap:wrap;max-width:calc(100vw - 28px)}',
-    '.elm-reading-popup{position:absolute;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}',
+    '.elm-reading-actions{display:contents}',
+    '.elm-reading-ui button{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}',
+    '.elm-reading-actions button:first-child{margin-inline-start:auto}',
+    '@media (max-width:360px){.elm-reading-ui button{padding-inline:5px}}',
     '.elm-reading-layer,.elm-reading-overlay,.elm-scan-layer{position:absolute;inset:0;pointer-events:none;overflow:hidden}',
     '.elm-reading-layer,.elm-reading-overlay{user-select:none;z-index:4}',
     '.elm-reading-chip{position:absolute;box-sizing:border-box;border-radius:2px;pointer-events:none}',
@@ -44,35 +56,36 @@ export function installReadingTags(adapter, api, selectionSession) {
   ].join('\n');
   const ui = el('div', 'elm-reading-ui', document.body);
   ui.hidden = true;
+  ui.setAttribute('role', 'group');
+  const hint = el('span', 'elm-reading-hint', ui);
+  const action = el('button', 'elm-reading-popup', ui);
+  const detail = el('button', 'elm-reading-popup elm-secondary', ui);
   const tools = el('div', 'elm-reading-actions', ui);
   const toggle = el('button', 'elm-secondary', tools);
   const open = el('button', 'elm-secondary', tools);
-  const action = el('button', 'elm-reading-popup', ui);
-  const detail = el('button', 'elm-reading-popup elm-secondary', ui);
   toggle.hidden = open.hidden = action.hidden = detail.hidden = true;
   for (const button of [toggle, open, action, detail]) {
     button.type = 'button';
     button.addEventListener('mousedown', e => e.preventDefault(), { signal });
   }
 
-  function tip(button, rect) {
-    button.hidden = false;
-    const { width, height } = button.getBoundingClientRect();
-    const x = language === 'he' ? rect.right - width : rect.left;
-    const y = rect.top > height + 12 ? rect.top - height - 6 : rect.bottom + 6;
-    button.style.left = Math.max(6, Math.min(innerWidth - width - 6, x)) + 'px';
-    button.style.top = Math.max(6, Math.min(innerHeight - height - 6, y)) + 'px';
+  function clearDetail() {
+    clearTimeout(hoverTimer);
+    pointed = undefined;
+    detail.hidden = true;
   }
 
   function buttons() {
     ui.hidden = !enabled;
     ui.dir = language === 'he' ? 'rtl' : 'ltr';
+    ui.setAttribute('aria-label', say('פעולות תיוג', 'Tag actions'));
+    hint.textContent = say('סמנו קטע כדי לתייג אותו', 'Select a passage to tag it');
     const page = pages.get(adapter.current());
     const incomplete = page && page.painted && (!page.groups.size || [...page.groups.values()].some(g => !g.valid));
     open.hidden = !fallback && !incomplete;
-    open.textContent = say('פתח טקסט לתיוג', 'Open text for tagging');
+    open.title = open.textContent = say('פתח טקסט לתיוג', 'Open text for tagging');
     toggle.hidden = !hasMarks;
-    toggle.textContent = hidden ? say('הצג הדגשות', 'Show highlights') : say('הסתר הדגשות', 'Hide highlights');
+    toggle.title = toggle.textContent = hidden ? say('הצג הדגשות', 'Show highlights') : say('הסתר הדגשות', 'Hide highlights');
     toggle.setAttribute('aria-pressed', String(!hidden));
   }
 
@@ -82,11 +95,7 @@ export function installReadingTags(adapter, api, selectionSession) {
     page.layer.remove();
     page.scan?.remove();
     if (saved?.parts.some(p => p.page === page.number)) clearSelection();
-    if (pointed?.page === page.number) {
-      clearTimeout(hoverTimer);
-      pointed = undefined;
-      detail.hidden = true;
-    }
+    if (pointed?.page === page.number) clearDetail();
   }
 
   function clearSelection() {
@@ -104,11 +113,11 @@ export function installReadingTags(adapter, api, selectionSession) {
     fallback = undefined;
     clearSelection();
     for (const page of pages.values()) drop(page, false);
-    detail.hidden = ui.hidden = true;
+    clearDetail();
+    ui.hidden = true;
     observer?.disconnect();
     resize?.disconnect();
     clearTimeout(timer);
-    clearTimeout(hoverTimer);
     cancelAnimationFrame(animation);
     animation = 0;
   }
@@ -360,13 +369,13 @@ export function installReadingTags(adapter, api, selectionSession) {
     }));
   }
 
-  function showSelection(parts, rect, page) {
-    detail.hidden = true;
+  function showSelection(parts, page) {
+    clearDetail();
     fallback = undefined;
     saved = { parts, page: page?.number ?? adapter.current() };
     action.textContent = say('תייג קטע…', 'Tag passage…');
-    action.title = page?.pending ? say('טקסט מזיהוי סריקה שממתין לבדיקה', 'OCR text awaiting review') : '';
-    tip(action, rect);
+    action.title = page?.pending ? say('טקסט מזיהוי סריקה שממתין לבדיקה', 'OCR text awaiting review') : action.textContent;
+    action.hidden = false;
   }
 
   function selectedPieces(range) {
@@ -418,11 +427,10 @@ export function installReadingTags(adapter, api, selectionSession) {
     }
     const range = selection.getRangeAt(0);
     if (!adapter.root.contains(range.commonAncestorContainer)) return clearSelection();
-    const rect = range.getClientRects()[0];
-    if (!rect) return clearSelection();
+    if (!range.getClientRects().length) return clearSelection();
     const parts = selectedPieces(range);
     if (parts?.length) {
-      showSelection(parts, rect, pages.get(parts[0].page));
+      showSelection(parts, pages.get(parts[0].page));
     } else {
       saved = undefined;
       action.hidden = true;
@@ -477,7 +485,7 @@ export function installReadingTags(adapter, api, selectionSession) {
   function onPointerDown(e) {
     if (!enabled || !e.isTrusted || ui.contains(e.target) || e.button !== 0) return;
     clearSelection();
-    detail.hidden = true;
+    clearDetail();
     if (!adapter.root.contains(e.target)) return;
     manual = true;
     selecting = true;
@@ -507,9 +515,9 @@ export function installReadingTags(adapter, api, selectionSession) {
     if (!enabled || !selecting || !e.isTrusted) return;
     selecting = false;
     if (wordDrag && saved) {
-      const { page, index } = wordDrag;
+      const { page } = wordDrag;
       extendScan(document.elementFromPoint(e.clientX, e.clientY));
-      showSelection(saved.parts, page.groups.get('scan').runs[index].span.getBoundingClientRect(), page);
+      showSelection(saved.parts, page);
       return;
     }
     requestAnimationFrame(selectionChanged);
@@ -521,7 +529,7 @@ export function installReadingTags(adapter, api, selectionSession) {
       if (wordDrag?.pointer === e.pointerId) extendScan(document.elementFromPoint(e.clientX, e.clientY));
       return;
     }
-    if (detail.contains(e.target)) { clearTimeout(hoverTimer); return; }
+    if (ui.contains(e.target)) { clearTimeout(hoverTimer); return; }
     if (hidden || !action.hidden || e.buttons) return;
     let found;
     for (const page of pages.values()) {
@@ -530,22 +538,23 @@ export function installReadingTags(adapter, api, selectionSession) {
       for (const c of page.chips) {
         const box = c.chip.getBoundingClientRect();
         if (box.left <= e.clientX && e.clientX <= box.right && box.top <= e.clientY && e.clientY <= box.bottom) {
-          found = { page: page.number, id: c.mark.id, box, label: c.mark.label };
+          found = { page: page.number, id: c.mark.id, chip: c.chip, label: c.mark.label };
           break;
         }
       }
     }
     clearTimeout(hoverTimer);
     if (!found) {
-      hoverTimer = setTimeout(() => { if (document.activeElement !== detail) detail.hidden = true; }, 240);
+      // Allow time to reach the dock without replacing its target in transit.
+      if (!detail.hidden) hoverTimer = setTimeout(() => { if (document.activeElement !== detail) clearDetail(); }, 1500);
       return;
     }
-    pointed = found;
     hoverTimer = setTimeout(() => {
-      if (!action.hidden || !pages.has(found.page) || hidden) return;
+      if (!action.hidden || !found.chip.isConnected || hidden || selecting) return;
+      pointed = found;
       const text = say('פרטי הקטע', 'Passage details');
-      detail.textContent = found.label ? found.label + ' · ' + text : text;
-      tip(detail, found.box);
+      detail.title = detail.textContent = found.label ? text + ' · ' + found.label : text;
+      detail.hidden = false;
     }, 180);
   }
 
@@ -614,7 +623,7 @@ export function installReadingTags(adapter, api, selectionSession) {
   printMedia.addEventListener('change', schedule, { signal });
   window.addEventListener('afterprint', schedule, { signal });
   window.addEventListener('scroll', () => {
-    detail.hidden = action.hidden = true;
+    clearDetail();
     if (fallback !== adapter.current()) fallback = undefined;
     schedule();
   }, { signal, capture: true, passive: true });
@@ -625,7 +634,7 @@ export function installReadingTags(adapter, api, selectionSession) {
   window.addEventListener('keydown', e => {
     if (!enabled || !e.isTrusted) return;
     if (e.key === 'Escape') {
-      detail.hidden = true;
+      clearDetail();
       clearSelection();
     } else if (e.shiftKey && /^(Arrow|Home|End|Page)/.test(e.key) ||
                (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
@@ -641,13 +650,13 @@ export function installReadingTags(adapter, api, selectionSession) {
     e.preventDefault();
   }, { signal });
   detail.addEventListener('click', () => {
-    if (pointed) send('details', { id: pointed.id, page: pointed.page });
+    if (pointed?.chip.isConnected) send('details', { id: pointed.id, page: pointed.page });
   }, { signal });
   action.addEventListener('click', collect, { signal });
   open.addEventListener('click', () => send('text', { page: fallback ?? adapter.current() }), { signal });
   toggle.addEventListener('click', () => {
     hidden = !hidden;
-    detail.hidden = true;
+    clearDetail();
     applyVisibility();
     buttons();
   }, { signal });

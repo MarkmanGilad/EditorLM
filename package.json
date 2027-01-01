@@ -895,7 +895,7 @@
         },
         {
           "command": "editorlm.tags.details",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.tagsAtCursor && editorlm.interfaceLocale != he"
         },
         {
           "command": "editorlm.tags.back",
@@ -943,7 +943,7 @@
         },
         {
           "command": "editorlm.tags.detailsHe",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he"
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.tagsAtCursor && editorlm.interfaceLocale == he"
         },
         {
           "command": "editorlm.tags.backHe",
@@ -1208,7 +1208,7 @@
         },
         {
           "command": "editorlm.tags.details",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i))",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.tagsAtCursor && editorlm.interfaceLocale != he && (resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i))",
           "group": "editorlm@4"
         },
         {
@@ -1218,7 +1218,7 @@
         },
         {
           "command": "editorlm.tags.detailsHe",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he && (resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i))",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.tagsAtCursor && editorlm.interfaceLocale == he && (resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i))",
           "group": "editorlm@4"
         }
       ]

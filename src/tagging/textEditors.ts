@@ -62,6 +62,7 @@ export class TagTextEditors implements vscode.Disposable, vscode.TextDocumentCon
   private readonly tracked = new Map<vscode.TextDocument, { previous: Positions; trail: EditTrail }>();
   private manual?: { editor: vscode.TextEditor; version: number; range: vscode.Selection };
   private disposed = false;
+  private atCursor = false;
   private serial = 0;
   highlights = true;
   readonly onDidChange = this.emitter.event;
@@ -73,12 +74,14 @@ export class TagTextEditors implements vscode.Disposable, vscode.TextDocumentCon
       }),
       vscode.window.onDidChangeActiveTextEditor(editor => {
         if (this.manual && editor && editor !== this.manual.editor) this.manual = undefined;
+        this.cursorContext();
         if (editor) void this.decorate(editor);
         this.host.selection();
       }),
       vscode.window.onDidChangeTextEditorSelection(event => {
         const editor = event.textEditor;
         if (editor !== vscode.window.activeTextEditor || !this.pathOf(editor.document.uri)) return;
+        this.cursorContext();
         this.manual = event.selections.length === 1 && !editor.selection.isEmpty
           && (event.kind === vscode.TextEditorSelectionChangeKind.Mouse || event.kind === vscode.TextEditorSelectionChangeKind.Keyboard)
           ? { editor, version: editor.document.version, range: editor.selection } : undefined;
@@ -168,15 +171,25 @@ export class TagTextEditors implements vscode.Disposable, vscode.TextDocumentCon
 
   idsAtCursor() {
     const editor = vscode.window.activeTextEditor;
-    if (!editor) return [];
-    const span = selected(editor);
+    if (!editor || this.disposed || editor.document.isDirty || !this.active.get(editor)?.length) return [];
+    // Compare native offsets on cursor moves. Conversion from canonical LF
+    // coordinates is done once while painting, even when highlights are off.
+    const span = { start: editor.document.offsetAt(editor.selection.start), end: editor.document.offsetAt(editor.selection.end) };
     return (this.active.get(editor) ?? []).filter(item => item.spans.some(s => span.start === span.end
       ? s.start <= span.start && span.start < s.end : overlap(s, span))).map(i => i.id);
+  }
+
+  private cursorContext() {
+    const next = this.idsAtCursor().length > 0;
+    if (next === this.atCursor) return;
+    this.atCursor = next;
+    void vscode.commands.executeCommand("setContext", "editorlm.tagsAtCursor", next);
   }
 
   private clear(editor: vscode.TextEditor) {
     this.updating.set(editor, ++this.serial);
     this.active.delete(editor);
+    if (editor === vscode.window.activeTextEditor) this.cursorContext();
     for (const style of this.styles.values()) editor.setDecorations(style, []);
   }
 
@@ -262,7 +275,7 @@ export class TagTextEditors implements vscode.Disposable, vscode.TextDocumentCon
       const groups = new Map<string, vscode.DecorationOptions[]>();
       for (const [id, a] of verified.active) {
         const spans = a.parts.map(part => openedRange(opened, part));
-        marks.push({ id, spans });
+        marks.push({ id, spans: spans.map(s => ({ start: positions.rawOffset(s.start), end: positions.rawOffset(s.end) })) });
         if (!this.highlights) continue;
         const { color, label } = markStyle(verified.data, id);
         const decorations = groups.get(color) ?? [];
@@ -271,6 +284,7 @@ export class TagTextEditors implements vscode.Disposable, vscode.TextDocumentCon
         groups.set(color, decorations);
       }
       this.active.set(editor, marks);
+      if (editor === vscode.window.activeTextEditor) this.cursorContext();
       for (const [color, decorations] of groups) editor.setDecorations(this.style(color), decorations);
     } catch {
       if (valid()) this.clear(editor);
@@ -333,6 +347,7 @@ export class TagTextEditors implements vscode.Disposable, vscode.TextDocumentCon
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.cursorContext();
     this.manual = undefined;
     // Retire retained virtual tabs while the content provider is still registered.
     // It now returns empty text, even if the very same path belongs to a new project.

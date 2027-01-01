@@ -81,6 +81,7 @@ async function host(t: TestContext) {
     postMessage: async (packet: any) => { messages.push(packet); return true; },
   } };
   let provider: any, enabled = false, allowed = true, checks = 0;
+  let atCursor = false;
   let pendingCheck: Promise<void> | undefined;
   let virtual: TagTextEditors | undefined;
   const retiredText: Promise<string>[] = [];
@@ -113,6 +114,7 @@ async function host(t: TestContext) {
       },
       executeCommand: async (id: string, key: string, value: boolean) => {
         if (id === "setContext" && key === "editorlm.tagsReady") enabled = value;
+        else if (id === "setContext" && key === "editorlm.tagsAtCursor") atCursor = value;
         else calls.push(id);
       },
     },
@@ -200,7 +202,7 @@ async function host(t: TestContext) {
     return until<PanelState>(() => messages.slice(from).find(m => m.type === "state")?.state);
   }
   return { root, text, file, uri, editor, pickers, calls, copies, warnings, commands, window: vscode.window,
-    changed, status, notices, renders: () => messages.filter(m => m.type === "state").length,
+    changed, status, notices, atCursor: () => atCursor, renders: () => messages.filter(m => m.type === "state").length,
     notes, pauseReadiness, attached: () => !!provider && enabled, checks: () => checks, virtual: () => virtual, retiredText,
     state, perform, selection, command, open, subscription, revoke() { allowed = false; handoff.fire(); } };
 }
@@ -249,6 +251,19 @@ test("trusted native controls and Hebrew Explorer panel share one live tag state
   h.changed.fire(uri);
   h.changed.fire(db);
   await until(() => h.renders() > rendered || undefined);
+  await until(() => h.editor.marks.length === 1 || undefined);
+  assert.equal(h.atCursor(), true);
+  h.selection(second, second);
+  assert.equal(h.atCursor(), true, "the start of a CRLF-backed mark belongs to it");
+  h.selection(second + 3, second + 3);
+  assert.equal(h.atCursor(), false, "the end is exclusive");
+  assert.equal(await h.command("detailsHe"), false);
+  assert.match(h.notices.pop()!, /אין תגיות/);
+  assert.deepEqual(h.warnings, []);
+  h.selection(first, first + 3);
+  assert.equal(h.atCursor(), false, "identical but untagged text");
+  h.selection(second - 1, second + 1);
+  assert.equal(h.atCursor(), true, "partially overlapping selection");
   h.selection(first, first + 3);
   const quick = await h.state();
   assert.equal(await h.perform(quick.token, { type: "quickTag" }), "done");

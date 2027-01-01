@@ -88,7 +88,7 @@ function verifyReleaseContents(bundle,tools,base,target) {
   const office = 'editorlm.office-open-xml-viewer';
   if (tagging && tools.compare(base,'2.7.60') < 0) expected.add(office);
   else if (tagging) {
-    // A base with tagging already has Office. Only the reviewed 0.92.3
+    // A base with tagging already has Office. Only the reviewed 0.92.4
     // replacement is optional here. Hash the 15 unmodified extension/ files
     // from the VSIX pinned in package_pilot.py, independent of ZIP metadata.
     const entries = bundle.files.filter(f=>f?.path?.startsWith(office+'/'));
@@ -97,8 +97,8 @@ function verifyReleaseContents(bundle,tools,base,target) {
         assert(typeof data === 'string' && (executable === undefined || executable === false), 'Unexpected Office file');
         return [path.slice(office.length+1),sha(Buffer.from(data,'base64'))];
       }).sort(([a],[b])=>a < b ? -1 : a > b ? 1 : 0);
-      assert.equal(sha(JSON.stringify(hashes)),'51034c787fa0a9fc0e61f73f3856be99bfd2bf461a62434aaaf664b1a3af8220',
-        'Expected the reviewed Office 0.92.3 files');
+      assert.equal(sha(JSON.stringify(hashes)),'92224e4b01f06af6b652e4c098efa8da1246f20f194c4a2752c2d94571e608d6',
+        'Expected the reviewed Office 0.92.4 files');
       expected.add(office);
     }
   }

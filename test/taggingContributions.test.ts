@@ -26,6 +26,7 @@ test("tag controls are scoped to the single trusted Desktop workspace and langua
     if (!item.command?.startsWith("editorlm.tags.")) continue;
     assert.ok(commands.includes(item.command));
     check(item.when);
+    assert.equal(item.when.includes("editorlm.tagsAtCursor"), /^editorlm\.tags\.details(?:He)?$/.test(item.command));
     assert.ok(item.when.includes("editorlm.interfaceLocale " + (item.command.endsWith("He") ? "==" : "!=") + " he"));
   }
   for (const item of c.keybindings) if (item.command.startsWith("editorlm.tags.")) {
