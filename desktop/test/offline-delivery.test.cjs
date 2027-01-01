@@ -6,7 +6,7 @@ const {tmpdir} = require('node:os');
 const {join,dirname,basename} = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {createHash} = require('node:crypto');
-const {verifyDelivery,validateProjection,replay} = require('./offline-delivery.cjs');
+const {verifyDelivery,validateProjection,replay,allowedControllerChange} = require('./offline-delivery.cjs');
 
 const runId='2027-01-01/000000-qa-test-ABC123';
 const commit=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
@@ -18,6 +18,35 @@ const before={version:'2.7.65',source:commit};
 const after={version:offer.version,source:commit,bytes:bytes.length,sha256};
 const projection={runId,base:before.version,target:after.version,offer,storagePath:'/desktop-installers/2.7.66/windows/'+offer.file,
   readOnly:true,httpsOnly:true,redirectStatus:303};
+
+test('the registration controller accepts only the four exact release documents',()=>{
+  for(const path of [
+    'Docs/Implementation_Plans/Desktop_Package_Upgrade_Checks_HE.md',
+    'Docs/Implementation_Plans/Dependency_Update_Agent_Runbook_HE.md',
+    'Docs/Implementation_Plans/System_Update_Management_Plan_HE.md',
+    'Docs/Project_Book/11_Current_State_Verification.md',
+  ]) {
+    assert.equal(allowedControllerChange(path),true,path);
+    for(const other of [path+'.bak',path.toLowerCase(),path.replace('.md','_copy.md'),path+'\n']) {
+      assert.equal(allowedControllerChange(other),false,other);
+    }
+  }
+  const {allowedChange}=require('./unattended-desktop.cjs');
+  assert.equal(allowedChange('Docs/Implementation_Plans/System_Update_Management_Plan_HE.md'),false);
+  assert.equal(allowedChange('Docs/Project_Book/11_Current_State_Verification.md'),false);
+});
+
+test('an allowed QA diff cannot conceal a product change or unrelated document',()=>{
+  const allowed=['scripts/Test-DesktopQaSequence.ps1','desktop/test/offline-delivery.cjs',
+    'Docs/Project_Book/11_Current_State_Verification.md'];
+  assert.ok(allowed.every(allowedControllerChange));
+  for(const other of ['desktop/access/gate.cjs','src/extension.ts','package.json',
+    'gateway/account-service/website_routes.py','Docs/Repository_Context.md',
+    'Docs/Implementation_Plans/11_Current_State_Verification.md',
+    'Docs/Project_Book/System_Update_Management_Plan_HE.md']) {
+    assert.equal([...allowed,other].every(allowedControllerChange),false,other);
+  }
+});
 
 function media(t) {
   const temp=realpathSync.native(tmpdir());

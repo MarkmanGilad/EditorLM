@@ -50,6 +50,19 @@ function validateProjection(row, runId, base, target) {
   return {offer,storagePath};
 }
 
+// Keep release documentation explicit. The Windows guest has its own,
+// narrower change policy in unattended-desktop.cjs.
+const controllerDocuments = new Set([
+  'Docs/Implementation_Plans/Desktop_Package_Upgrade_Checks_HE.md',
+  'Docs/Implementation_Plans/Dependency_Update_Agent_Runbook_HE.md',
+  'Docs/Implementation_Plans/System_Update_Management_Plan_HE.md',
+  'Docs/Project_Book/11_Current_State_Verification.md',
+]);
+function allowedControllerChange(name) {
+  return controllerDocuments.has(name) ||
+    /^(?:desktop\/test\/|scripts\/(?:Test-Desktop(?:Unattended|QaSequence)\.ps1$|test-(?:desktop-|accounts-auth)))/.test(name);
+}
+
 function pair(previous) {
   const dir = path.resolve(process.env.LOCALAPPDATA,'EditorLM','Development','Candidates');
   check(exactPath(dir), 'candidate-directory');
@@ -67,8 +80,7 @@ function pair(previous) {
   // Read products directly from the build commits. A separate QA checkout may
   // include extra test files but must never substitute local product changes.
   const changed = git('diff','--no-renames','--name-only','-z',after.source,revision,'--');
-  check(changed.split('\0').filter(Boolean).every(name =>
-    /^(?:desktop\/test\/|scripts\/(?:Test-Desktop(?:Unattended|QaSequence)\.ps1$|test-(?:desktop-|accounts-auth))|Docs\/Implementation_Plans\/(?:Desktop_Package_Upgrade_Checks|Dependency_Update_Agent_Runbook)_HE\.md$)/.test(name)), 'changed-product');
+  check(changed.split('\0').filter(Boolean).every(allowedControllerChange), 'changed-product');
   const folder = path.join(dir,after.version+'-'+after.source.slice(0,8),'windows');
   const installer = path.join(folder,fileName(after.version));
   check(exactPath(folder) && fs.lstatSync(installer).isFile(), 'installer-type');
@@ -196,4 +208,4 @@ async function verifyDelivery({report,previous,projection,requestGrant}) {
   return record;
 }
 
-module.exports={verifyDelivery,validateProjection,replay,product,pair};
+module.exports={verifyDelivery,validateProjection,replay,product,pair,allowedControllerChange};
