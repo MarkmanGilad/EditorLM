@@ -552,7 +552,7 @@ def register_website_routes(app, website, origin, page, *, trusted_proxies=(), c
         form += '<button type="submit">'  + (("אישור שינוי התוכנית" if he else "Approve plan change") if transfer else ("אישור והפעלת הסביבה" if he else "Accept and activate environment") if cloud_configuration is not None else ("הפעלת הניסיון ללא תשלום" if he else "Activate the free trial")) + ((" וחיבור EditorLM" if he else " and connect EditorLM") if connect_proof else "") + '</button></form>'
         form += usage_details
         if simple_trial:
-            form += '<script src="/assets/email-code.js" defer></script>'
+            form += '<script src="/assets/email-code.js?desktop-trial=1" defer></script>'
         if transfer:
             form += '<p><a href="/account">' + ("שמירת התוכנית הנוכחית" if he else "Keep my current plan") + '</a></p>'
         if (download or simple_trial) and not transfer:

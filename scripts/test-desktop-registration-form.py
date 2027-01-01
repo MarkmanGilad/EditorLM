@@ -46,8 +46,11 @@ def browser(client, origin, entry, proof, provider, trials, platform, storage, f
     assert 'email-code' in code.text and 'name="consent"' in trial.text
     assert not trials.activations
     forms[language] = dict(mail=first.text, code=code.text, trial=trial.text)
-    js = client.get('/assets/email-code.js')
-    assert js.status_code == 200
+    forms['policy'] = trial.headers['content-security-policy']
+    forms['trialScript'] = '/assets/email-code.js?desktop-trial=1'
+    assert forms['trialScript'] in trial.text and "script-src 'self'" in forms['policy']
+    js = client.get(forms['trialScript'])
+    assert js.status_code == 200 and js.headers['cache-control'] == 'no-store'
     assert js.text == Path('email-code.js').read_text()
     forms['script'] = js.text
     forms['style'] = Path('account.css').read_text()

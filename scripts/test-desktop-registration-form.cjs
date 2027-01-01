@@ -1,6 +1,6 @@
 'use strict';
 
-// Optional, independent diagnostic only. Browser clicks never issue a request.
+// Optional diagnostic only. Browser requests stay inside the test interceptor.
 // The two real local HTTP posts use the existing synthetic registration fixture.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -163,6 +163,62 @@ async function openPage(browser, forms, lang, scenario, run) {
     }));
   } finally { await page.close(); }
 }
+// Intercept every request before the network. Exercise Chromium's own form
+// navigation and Back after a failed activation, with the site's actual CSP.
+async function retryAfterBack(browser,forms) {
+  const page=await browser.newPage();
+  const origin='https://trial.invalid';
+  const metrics=result.interceptedNavigation={posts:0,scripts:0,unexpected:0};
+  try {
+    await page.setOfflineMode(true);
+    await page.setRequestInterception(true);
+    page.on('pageerror',()=>metrics.pageError=true);
+    page.on('request',request=>{
+      const url=new URL(request.url());
+      const method=request.method();
+      const headers={'Content-Security-Policy':forms.policy,'Cache-Control':'no-store'};
+      const respond=(contentType,body,status=200)=>request.respond({headers,status,contentType,body})
+        .catch(()=>metrics.responseError=true);
+      if(url.origin===origin){
+        if(url.pathname==='/register/trial'){
+          if(method==='GET') return respond('text/html; charset=utf-8',forms.en.trial);
+          if(method==='POST'){
+            const data=new URLSearchParams(request.postData());
+            if(data.get('consent')!=='yes'||!['csrf','review_id','selection','connect'].every(k=>data.get(k)))
+              metrics.invalidData=true;
+            metrics.posts++;
+            return respond('text/html',metrics.posts===1?'<p>Try again</p>':'<p>Accepted</p>',
+              metrics.posts===1?409:200);
+          }
+        }
+        if(method==='GET'&&url.pathname+url.search===forms.trialScript){
+          metrics.scripts++;
+          return respond('application/javascript; charset=utf-8',forms.script);
+        }
+        if(method==='GET'&&url.pathname==='/assets/account.css') return respond('text/css',forms.style);
+        if(method==='GET'&&url.pathname==='/favicon.ico') return respond('image/x-icon','',204);
+      }
+      metrics.unexpected++;
+      request.abort('blockedbyclient').catch(()=>{});
+    });
+    const opts={waitUntil:'load',timeout:10000};
+    const consent='form[action="/register/trial"] input[name="consent"]';
+    const button='form[action="/register/trial"] button[type="submit"]';
+    await page.goto(origin+'/register/trial',opts);
+    for(const status of [409,200]){
+      if(status===200) await page.goBack(opts);
+      await page.waitForSelector(button,{visible:true,timeout:5000});
+      assert.ok(await page.$eval(button,el=>!el.disabled&&!el.form.hasAttribute('aria-busy')));
+      if(!await page.$eval(consent,el=>el.checked)) await page.click(consent);
+      const [reply]=await Promise.all([page.waitForNavigation(opts), page.click(button)]);
+      assert.equal(reply.status(),status);
+      if(status===409) metrics.firstRejected=true;
+      else metrics.retryAccepted=true;
+    }
+    assert.ok(metrics.scripts>=1&&metrics.posts===2&&!metrics.invalidData&&
+      !metrics.unexpected&&!metrics.pageError&&!metrics.responseError);
+  } finally { await page.close(); }
+}
 async function suite(browser,forms) {
   result.browserVersion=await browser.version();
   result.doubleClickMethod='Two trusted clicks, submission intercepted after form listeners';
@@ -242,6 +298,7 @@ async function suite(browser,forms) {
       });
     }
   }
+  await retryAfterBack(browser,forms);
   for(const row of result.cases){
     row.ok=Boolean(row.langOK&&row.directionOK&&row.buttonLanguageOK&&row.initialButtonEnabled&&
       row.buttonVisible&&row.required&&row.postForm&&row.noNavigation&&!row.pageError&&
