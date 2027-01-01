@@ -88,27 +88,75 @@ function restoreOnly(s,lab) {
   const keys='baseVerified browserCallback editorReady cancel corruptionRejected verifiedDownload deferred saved '+
     'handoffStopped gateQuit fullInstall targetVerified reopened savedContentAfterExplicitOpen agentReused';
   ensure(same(lab.checks,Object.fromEntries(keys.split(' ').map(k=>[k,true]))),'other-failure');
+  const positive=n=>Number.isSafeInteger(n) && n>0;
   expect(lab.installation,{exitCode:0,timedOut:false});
-  expect(lab.transfer,{zone:3,mediaSha256:s.installerSha256,downloadSha256:s.installerSha256,downloadLaunched:false});
+  ensure(positive(lab.installation.elapsedMs) && lab.installation.elapsedMs<=600000 &&
+    positive(lab.installMs) && lab.installMs>=lab.installation.elapsedMs && positive(lab.installStartedAt),'install-duration');
+  expect(lab.transfer,{zone:3,mediaSha256:s.installerSha256,downloadSha256:s.installerSha256,
+    bytes:s.installerBytes,downloadLaunched:false});
+  expect(lab.provider,{challenges:1,redemptions:1,grants:3,browserReturns:1,fixtureRejectedByInstalledKey:true,
+    downloads:3,disconnections:1});
   ensure(lab.runs.length===2 && lab.agentBefore?.['openai.chatgpt'] && same(lab.agentBefore,lab.agentAfter),'reopen');
+  const [a,b]=lab.runs;
+  require('./unattended-desktop.cjs').verifyTransfer({sha256:s.installerSha256,bytes:s.installerBytes},lab.provider,a);
   function event(row,name) {
     const matches=row.events.filter(e=>e.event===name);
-    ensure(matches.length===1 && Number.isSafeInteger(matches[0].at),'event');
+    ensure(matches.length===1 && positive(matches[0].at) && matches[0].at<=row.closedAt,'event');
     return matches[0];
   }
-  const [a,b]=lab.runs;
-  for (const row of [a,b]) {
-    expect(row,{phase:row===a?'before':'after',version:row===a?s.base:s.target,exitCode:0,errors:[]});
-    ensure(!row.events.some(e=>e.event==='error') && Number.isSafeInteger(row.closedAt) &&
-      row.closedAt>=event(row,'observed-window-closed').at,'guest-process');
-    expect(event(row,'editor-usable'),{extensionId:'openai.chatgpt',activeFrame:true,unobscured:true,login:true});
+  function ordered(row,...names) {
+    let previous=-1, time=0;
+    for (const name of names) {
+      const item=event(row,name), index=row.events.indexOf(item);
+      ensure(index>previous && item.at>=time,'event-order');
+      previous=index; time=item.at;
+    }
   }
-  event(a,'sample-saved');event(a,'gate-quit');event(b,'verified-saved-document');
-  const view=event(b,'tabs-before-explicit-open');
-  expect(view,{source:1,preview:1,displayed:0});
-  ensure(view.groups.length===2 && view.groups.some(g=>g.active==='welcome' && g.tabs.includes('source-text')) &&
-    view.groups.some(g=>g.active==='preview') && b.panesVisible===false &&
-    event(b,'restored-preview-rendered').at<=view.at && view.at<=event(b,'explicit-open').at,'not-setup');
+  for (const row of [a,b]) {
+    expect(row,{phase:row===a?'before':'after',version:row===a?s.base:s.target,exitCode:0,errors:[],
+      panesVisible:row===a,windowKind:'no-workspace'});
+    ensure(positive(row.elapsedMs) && positive(row.closedAt) && positive(row.startup?.core) &&
+      positive(row.startup.ready) && !row.startup.failed && !row.events.some(e=>
+        /^(?:error$|probe-error-|recovery$|\/workspace-(?:failed|trust|consent|agent-recovery)$)/.test(e.event)),'guest-process');
+    for(const name of ['/ready','/workspace-ready'])expect(event(row,name),{status:200});
+    event(row,'active-core-agent');
+    expect(event(row,'protocol-registration-isolated'),{exactArguments:true});
+    ordered(row,'present-request','editor-visible','editor-usable');
+    const control=event(row,'editor-usable');
+    expect(control,{extensionId:'openai.chatgpt',assistant:true,activeFrame:true,unobscured:true,login:true});
+    const rendering=event(row,row===a?'dirty-preview-rendered':'restored-preview-rendered');
+    ensure([control,rendering].every(p=>positive(p.width)&&positive(p.height)),'dimensions');
+    for(const name of ['reload-sample','codex-reload-sample'])
+      ensure(row.events.some(e=>e.event===name && positive(e.samples) && typeof e.seen==='boolean'),'reload');
+  }
+  ordered(a,'dirty-markdown-with-preview','tabs-at-measurement','pane-geometry','dirty-tab-counts',
+    'verified-cancel','verified-bad','fixture-later','verified-later','fixture-save','edit-on-disk','inert-handoff',
+    'verified-stopped','request-retry','fixture-retry','lab-transfer-accepted','observed-quit-request','observed-window-closed','gate-quit');
+  ordered(a,'fixture-save','sample-saved','verified-stopped');
+  ordered(b,'restored-preview-rendered','tabs-at-measurement','pane-geometry','tabs-before-explicit-open',
+    'restored-preview','restored-content','explicit-open','verified-saved-document','observed-quit-request','observed-window-closed');
+  ensure([lab.transfer.acceptedAt,event(a,'lab-transfer-accepted').at,event(a,'gate-quit').at,a.closedAt,
+    lab.installStartedAt,lab.installStartedAt+lab.installation.elapsedMs,event(b,'editor-usable').at,b.closedAt]
+    .every((t,i,all)=>positive(t) && (!i || t>=all[i-1])),'handoff-time');
+  ensure(!b.events.some(e=>['sample-saved','source-open','preview-open','restored-source'].includes(e.event)) &&
+    !b.startup.agentDownload && !b.startup.agentFiles && !b.startup.componentDownload,'second-action');
+  const {visiblePair}=require('./windows-update-lab-readiness.cjs');
+  const before=event(a,'dirty-tab-counts'), beforePanes=event(a,'pane-geometry').panes;
+  ensure(visiblePair(before,beforePanes) && visiblePair(event(a,'tabs-at-measurement'),beforePanes) &&
+    same(before.groups,event(a,'tabs-at-measurement').groups),'before-views');
+  // The extension reports the active editorlm.welcome tab by view type.
+  // Its displayed title is localized and may differ from the DOM title probe.
+  const view=event(b,'tabs-before-explicit-open'), panes=event(b,'pane-geometry').panes;
+  expect(view,{source:1,custom:0,preview:1,displayed:0});
+  expect(event(b,'tabs-at-measurement'),{source:1,custom:0,preview:1,displayed:0,groups:view.groups});
+  ensure(view.groups.length===2 && panes.length===2 && panes.every(p=>positive(p.width)&&positive(p.height)),'two-columns');
+  const [left,right]=view.groups;
+  expect(left,{column:1,focused:true,active:'welcome'});
+  expect(right,{column:2,focused:false,active:'preview'});
+  ensure(left.tabs.includes('source-text') && left.tabs.includes('welcome') && right.tabs.includes('preview'),'wrong-tabs');
+  expect(panes[0],{sourceHit:false,sourceText:false,previewText:false,previewHit:false});
+  expect(panes[1],{previewText:true,previewHit:true,welcome:false,sourceText:false,sourceHit:false});
+  ensure(positive(panes[1].previewWidth)&&positive(panes[1].previewHeight),'hidden-preview');
 }
 
 function guestRun(mode,local,report,id,revision,pair,failed) {
@@ -147,7 +195,7 @@ function guestRun(mode,local,report,id,revision,pair,failed) {
     expect(h.registration,{state:'passed',sha256:local.digests['registration-contract.json'],
       evidenceSha256:local.digests['registration-evidence.json']});
     expect(s,{registrationSha256:h.registration.sha256});
-    if (failed) restoreOnly(s,lab);
+    if (failed) restoreOnly({...s,installerBytes},lab);
     else expect(s.stages,{isolatedGate:'passed',separateInstaller:'passed',windowRestore:'observed',previewRestore:'observed'});
   } else {
     expect(record,{orderlyShutdown:true});
@@ -156,22 +204,45 @@ function guestRun(mode,local,report,id,revision,pair,failed) {
   return {result:s.result,machine};
 }
 
-function verifiedSource(folder,revision,pair) {
-  // Check the operator's exact guest tree independently before it runs. Use
-  // the existing guest-side allowlist, including its clean-checkout rule.
+function verifyIntendedPair(state,current,actual) {
+  const {base,target}=require('./registration-versions.cjs').pairVersions(current,state.forward);
+  ensure(commit.test(state.productRevision) && target===state.expectedTarget,'unexpected-target');
+  expect(actual,{base,target,productRevision:state.productRevision});
+}
+
+function sourcePreflight(state,root) {
+  const {guestRoot,guestRevision,revision,forward}=state;
+  ensure(commit.test(guestRevision) && commit.test(revision) && path.isAbsolute(guestRoot),'scope');
+  const {execFileSync}=require('node:child_process');
+  const git=(...args)=>execFileSync('git',args,{cwd:root,windowsHide:true,encoding:'utf8',stdio:['ignore','pipe','pipe']});
+  const current=JSON.parse(git('show',revision+':package.json')).version;
+  const source=require('../../scripts/test-desktop-registration-linked.cjs').source(git,revision,forward);
+  const {base,target,baseRevision,productRevision,installerSha256,installerBytes,vsixSha256}=source.inputs;
+  verifyIntendedPair(state,current,source.inputs);
+  verifyGuestSource(guestRoot,guestRevision,productRevision);
+  return {revision,guestRevision,base,target,baseRevision,productRevision,installerSha256,installerBytes,vsixSha256,
+    baseInstallerSha256:source.baseInstallerSha256,baseVsixSha256:source.baseVsixSha256,
+    baseReceipt:source.baseReceipt,targetReceipt:source.targetReceipt};
+}
+
+function verifyGuestSource(folder,revision,productRevision) {
   const {execFileSync}=require('node:child_process');
   const git=args=>execFileSync('git',args,{cwd:folder,windowsHide:true,encoding:'utf8',stdio:['ignore','pipe','pipe']});
+  require('./unattended-desktop.cjs').verifySource(productRevision,revision,git);
+}
+
+function verifiedSource(folder,revision,pair) {
   const qa=require('./unattended-desktop.cjs');
-  qa.verifySource(pair.productRevision,revision,git);
+  verifyGuestSource(folder,revision,pair.productRevision);
   // Before using any guest credential, recheck current input bytes and the
   // independent Windows and same-version macOS VSIX receipts from disk.
   const dir=path.resolve(process.env.LOCALAPPDATA,'EditorLM','Development','Candidates');
   ensure(fs.realpathSync.native(dir)===dir,'input-root');
-  const before=qa.release(dir,pair.base), after=qa.release(dir,pair.target);
+  const before=qa.release(dir,pair.base,true), after=qa.release(dir,pair.target,true);
   qa.validatePair(before,after,pair.productRevision===pair.baseRevision?undefined:pair.base);
   expect(before,{source:pair.baseRevision});
   expect(after,{source:pair.productRevision,sha256:pair.installerSha256,bytes:pair.installerBytes,vsixSha256:pair.vsixSha256});
-  return {...pair,baseInstallerBytes:before.bytes,baseInstallerSha256:before.sha256,baseVsixSha256:before.vsixSha256};
+  return {...pair,baseReceipt:before.buildReceipt,targetReceipt:after.buildReceipt,baseInstallerBytes:before.bytes,baseInstallerSha256:before.sha256,baseVsixSha256:before.vsixSha256};
 }
 function nextStep(previous,links) {
   ensure(hash.test(previous) && previous===sha(JSON.stringify(links)),'previous-evidence');
@@ -191,8 +262,17 @@ function attest(state, output, root) {
   ensure(index>=0 && typeof forward==='boolean' && Number.isSafeInteger(started) && started>0 &&
     path.isAbsolute(guestRoot) && commit.test(guestRevision) && commit.test(revision),'scope');
   const links=output.links;
-  const first=batch(root,state.journey,'desktop-qa-linked',revision,started,0,links);
+  const proof=[];
+  const pre=batch(root,state.preflight,'desktop-qa-preflight',revision,started,0,proof);
+  const record=pre.read('sequence.json');
+  expect(record,{schema:'editorlm.qa.desktop.sequence.v1',phase:'preflight',runId:state.preflight,
+    result:'ready',revision,guestRevision,target:state.expectedTarget,productRevision:state.productRevision});
+  ensure(pre.digests['sequence.json']===state.preflightSha256,'preflight-changed');
+  output.preflight=proof[0];
+  const first=batch(root,state.journey,'desktop-qa-linked',revision,pre.end,0,links);
   const pair=verifiedSource(guestRoot,guestRevision,registration(first,revision,forward));
+  const {baseInstallerBytes,...pinned}=pair;
+  expect(record,pinned);
   Object.assign(output,{revision,guestRevision,...pair,journey:'passed-local'});
   let since=first.end, previousGuest;
   const prior=state.confirmed||[];
@@ -211,7 +291,7 @@ function attest(state, output, root) {
       ensure(holder.start<=local.start && holder.end<=report.start,'cache-order');
       expect(holder.read('registration-tools.json'),{cacheReady:true,consumed:true,removed:true});
       previousGuest=machine;
-      if (failed) output.restore='failed-setup-over-source';
+      if (failed) output.restore='failed-welcome-over-source';
     }
     if (i===3) checkDistinct(previousGuest,machine);
     since=report.end;
@@ -229,12 +309,14 @@ if (require.main===module) {
     liveUpdate:false,sharedProfile:false,links:[],result:'failed'};
   try {
     const state=JSON.parse(process.env.EDITORLM_QA_SEQUENCE);
-    if (steps.includes(state.phase)) out.phase=state.phase;
+    if (steps.includes(state.phase) || state.phase==='preflight') out.phase=state.phase;
     out.runs=[state.journey,state.cache,...steps.slice(1).flatMap(k=>[state[k]?.local,state[k]?.summary])]
       .filter(s=>typeof s==='string' && run.test(s));
     if (state.interrupted===true) {
       out.reason='interrupted-or-blocked';
       process.exitCode=1;
+    } else if (state.phase==='preflight') {
+      Object.assign(out,sourcePreflight(state,path.resolve(__dirname,'../..')),{result:'ready'});
     } else {
       attest(state,out,path.resolve(__dirname,'../..'));
       // Failure of restoration always fails the final result. The intermediate
@@ -247,4 +329,4 @@ if (require.main===module) {
   }
   fs.writeFileSync(path.join(folder,'sequence.json'),JSON.stringify(out,null,2)+'\n',{flag:'wx',mode:0o600});
 }
-module.exports={batch,registration,machineEvidence,restoreOnly,guestRun,nextStep,checkDistinct,combinedResult};
+module.exports={verifyIntendedPair,batch,registration,machineEvidence,restoreOnly,guestRun,nextStep,checkDistinct,combinedResult};

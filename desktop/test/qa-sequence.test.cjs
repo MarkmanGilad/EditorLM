@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
 const {randomUUID} = require('node:crypto');
-const {batch,machineEvidence,restoreOnly,guestRun,registration,nextStep,checkDistinct,combinedResult}=require('./qa-sequence.cjs');
+const {verifyIntendedPair,batch,machineEvidence,restoreOnly,guestRun,registration,nextStep,checkDistinct,combinedResult}=require('./qa-sequence.cjs');
 
 const id='2027-01-01/000000-desktop-qa-local-abc123', rev='7'.repeat(40), sha='8'.repeat(64);
 const setup='1'.repeat(64);
@@ -22,20 +22,44 @@ function fixtures() {
     'guest-cleanup.json':{schema:'editorlm.qa.windows.cleanup.v1',runId:id,attempted:true,removedVM:true,
       removedDisk:true,removedTemporaryFiles:true},
   },{'machine.json':sha});
-  const row=(phase,version,events)=>({phase,version,events:[{event:'editor-usable',extensionId:'openai.chatgpt',
-    activeFrame:true,unobscured:true,login:true,at:3},...events,{event:'observed-window-closed',at:9}],closedAt:10,
-    exitCode:0,errors:[],panesVisible:phase==='before'});
+  const panes=[{width:232,height:711,welcome:false,sourceHeight:654,sourceWidth:232,sourceHit:true,sourceText:true},
+    {width:232,height:711,welcome:false,previewWidth:232,previewHeight:654,previewText:true,previewHit:true,sourceText:false,sourceHit:false}];
+  const geometry=(before)=>{
+    const view={source:1,custom:0,displayed:before?1:0,preview:1,groups:[
+      {column:1,focused:true,active:before?'source-text':'welcome',tabs:['source-text','welcome']},
+      {column:2,focused:false,active:'preview',tabs:['preview']}]};
+    return [{event:'tabs-at-measurement',...structuredClone(view)},
+      {event:'pane-geometry',panes:before?structuredClone(panes):[
+        {width:232,height:711,welcome:false,sourceHit:false,sourceText:false,previewHit:false,previewText:false},panes[1]]},
+      {event:before?'dirty-tab-counts':'tabs-before-explicit-open',...view}];
+  };
+  const row=(phase,version,events)=>{
+    const start=phase==='before'?1:100;
+    const observations=[{event:'protocol-registration-isolated',exactArguments:true},{event:'/ready',status:200},
+      'present-request','editor-visible',{event:'/workspace-ready',status:200},
+      {event:'editor-usable',extensionId:'openai.chatgpt',activeFrame:true,unobscured:true,login:true,
+        assistant:true,width:255,height:676},'active-core-agent',{event:'reload-sample',samples:1,seen:false},
+      {event:'codex-reload-sample',samples:1,seen:false},...events,
+      'observed-quit-request','observed-window-closed',...(phase==='before'?['gate-quit']:[])];
+    return {phase,version,events:observations.map((data,i)=>({at:start+i,...(typeof data==='string'?{event:data}:data)})),
+      closedAt:start+50,elapsedMs:50,startup:{core:2,ready:3},exitCode:0,errors:[],
+      panesVisible:phase==='before',windowKind:'no-workspace'};
+  };
   const lab={stage:'assert-after',failure:'automatic-restore',passed:false,windowRestore:'unverified',
     previewRestore:'observed',installSource:'independent-local-media',relaunch:'explicit-copy',
     checks:Object.fromEntries(('baseVerified browserCallback editorReady cancel corruptionRejected verifiedDownload '+
       'deferred saved handoffStopped gateQuit fullInstall targetVerified reopened savedContentAfterExplicitOpen agentReused').split(' ').map(k=>[k,true])),
-    installation:{exitCode:0,timedOut:false},transfer:{zone:3,mediaSha256:sha,downloadSha256:sha,downloadLaunched:false},
+    installation:{exitCode:0,timedOut:false,elapsedMs:20},installStartedAt:55,installMs:23,
+    transfer:{zone:3,mediaSha256:sha,downloadSha256:sha,downloadLaunched:false,bytes:1024,acceptedAt:20},
+    provider:{corruption:{complete:true,bytes:1024,sha256:setup},verifiedStream:{complete:true,bytes:1024,sha256:sha},
+      challenges:1,redemptions:1,grants:3,browserReturns:1,fixtureRejectedByInstalledKey:true,downloads:3,disconnections:1},
     agentBefore:{'openai.chatgpt':'qa'},agentAfter:{'openai.chatgpt':'qa'},
-    runs:[row('before',pair.base,[{event:'sample-saved',at:4},{event:'gate-quit',at:8}]),
-      row('after',pair.target,[{event:'restored-preview-rendered',at:4},
-        {event:'tabs-before-explicit-open',at:5,source:1,preview:1,displayed:0,groups:[
-          {active:'welcome',tabs:['source-text','welcome']},{active:'preview',tabs:['preview']}]},
-        {event:'explicit-open',at:6},{event:'verified-saved-document',at:7}])]};
+    runs:[row('before',pair.base,['dirty-markdown-with-preview',{event:'dirty-preview-rendered',height:654,width:232},
+        ...geometry(true),'verified-cancel',{event:'checksum-rejected',bytes:1024,expectedSha256:sha},
+        'verified-bad','fixture-later','verified-later','fixture-save','sample-saved','edit-on-disk','inert-handoff',
+        'verified-stopped','request-retry','fixture-retry','lab-transfer-accepted']),
+      row('after',pair.target,[{event:'restored-preview-rendered',height:654,width:232},...geometry(false),
+        'restored-preview','restored-content','explicit-open','verified-saved-document'])]};
   const s={...pair,mode:'offline',result:'failed',reason:'guest-run-failed',guestCheckpoint:'assert-after'};
   return {local,s,lab};
 }
@@ -59,15 +83,44 @@ test('a missing disk, VM removal, machine digest, ownership or setup check block
     assert.throws(()=>machineEvidence(local,id,setup));
   }
 });
-test('other failures, missing observations or a different active pane cannot count as Setup',()=>{
+test('other failures, missing observations or a different active pane cannot count as welcome coverage',()=>{
+  const first=(row,name)=>row.events.find(e=>e.event===name);
   for(const change of [
     l=>l.failure='checksum', l=>l.checks.corruptionRejected=false, l=>l.installation.timedOut=true,
     l=>l.checks.extra=true, l=>l.runs[0].exitCode=1, l=>l.runs[0].errors.push('error'),
-    l=>l.runs[1].events[2].groups[0].active='other',l=>l.runs[1].events[3].at=3,
-    l=>l.runs[1].events.pop(),l=>l.runs[0].events.push({event:'sample-saved',at:7}),
-    l=>l.runs[1].events[0].unobscured=false,l=>l.transfer.downloadLaunched=true,
-    l=>l.runs[1].events.push({event:'error',at:3}),l=>l.agentAfter={},l=>l.runs[0].closedAt=1]) {
+    l=>first(l.runs[1],'tabs-before-explicit-open').groups[0].active='other',
+    l=>first(l.runs[1],'explicit-open').at=3,l=>l.runs[1].events.pop(),
+    l=>l.runs[0].events.push({event:'sample-saved',at:7}),
+    l=>first(l.runs[1],'editor-usable').unobscured=false,l=>l.transfer.downloadLaunched=true,
+    l=>l.runs[1].events.push({event:'error',at:3}),l=>l.agentAfter={},l=>l.runs[0].closedAt=1,
+    l=>l.runs[0].panesVisible=false,l=>l.runs[1].events.push({event:'sample-saved',at:125}),
+    l=>first(l.runs[0],'pane-geometry').panes[0].sourceHit=false,
+    l=>first(l.runs[1],'pane-geometry').panes[1].previewHeight=0,
+    l=>first(l.runs[1],'pane-geometry').panes[0].sourceText=true,
+    l=>first(l.runs[1],'tabs-at-measurement').groups[0].active='source-text',
+    l=>l.installation.elapsedMs=600001,l=>delete l.installation.elapsedMs,l=>l.installMs=19,
+    l=>l.installStartedAt=20,l=>l.runs[1].startup.failed=true,l=>first(l.runs[0],'/ready').status=400,
+    l=>l.runs[1].events.push({event:'probe-error-unexpected',at:145}),
+    l=>l.provider.corruption.complete=false,l=>l.provider.disconnections=2,l=>l.runs[1].elapsedMs=0,
+    l=>first(l.runs[1],'restored-preview-rendered').width=0,l=>l.runs[1].events.push({event:'source-open',at:125})]) {
     const {s,lab}=fixtures();change(lab);assert.throws(()=>restoreOnly(s,lab));
+  }
+});
+
+test('preflight binds the intended receipt revision and target, including the explicit 66 to 70 step',()=>{
+  for(const [current,base,target,forward] of [
+    ['2.7.66','2.7.65','2.7.66',false],['2.7.66','2.7.66','2.7.60066',true],
+    ['2.7.70','2.7.66','2.7.70',false]]) {
+    const expected={expectedTarget:target,productRevision:rev,forward};
+    const actual={base,target,productRevision:rev};
+    verifyIntendedPair(expected,current,actual);
+    for(const wrong of [{expectedTarget:'2.7.67'},{productRevision:pair.baseRevision},{expectedTarget:null},
+      {forward:!forward},{expectedTarget:undefined},{productRevision:'short'}]){
+      assert.throws(()=>verifyIntendedPair({...expected,...wrong},current,actual));
+    }
+    assert.throws(()=>verifyIntendedPair(expected,current,{...actual,base:'2.7.69'}));
+    assert.throws(()=>verifyIntendedPair(expected,current,{...actual,productRevision:pair.baseRevision}));
+    assert.throws(()=>verifyIntendedPair(expected,current==='2.7.70'?'2.7.66':'2.7.70',actual));
   }
 });
 

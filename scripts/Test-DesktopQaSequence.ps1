@@ -2,15 +2,22 @@
 # -PrepareAndRun explicitly requests the existing verified
 # preparation flows (journey and one-use guest cache). No GUI is started here.
 # -Forward selects the private pair, otherwise test the preceding public base.
+# ExpectedTarget and ProductRevision identify the intended installer version
+# and complete product build commit. Both are required, even for a dry run.
 # GuestCheckout must be a separate clean, exact QA worktree of this repository.
 [CmdletBinding()]
 param(
   [string]$GuestCheckout,
   [ValidatePattern('^[0-9a-f]{40}$')][string]$GuestRevision,
+  [string]$ExpectedTarget, [string]$ProductRevision,
   [object]$Credential, [switch]$Forward, [switch]$PrepareAndRun
 )
 $ErrorActionPreference='Stop'
 if(!$GuestCheckout -or !$GuestRevision -or $GuestCheckout -cnotmatch '^[A-Za-z]:\\'){throw 'Provide a separate guest checkout and its exact QA revision'}
+if(!$ExpectedTarget -or $ExpectedTarget -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -or
+   !$ProductRevision -or $ProductRevision -cnotmatch '^[a-f0-9]{40}$'){
+  throw 'Specify ExpectedTarget and the exact ProductRevision from the release receipt'
+}
 $repo=Split-Path -Parent $PSScriptRoot
 $node=(Get-Command -Name node.exe -CommandType Application -ErrorAction Stop|Select-Object -First 1).Source
 $operator=[IO.Path]::Combine($GuestCheckout,'scripts\Test-DesktopUnattended.ps1')
@@ -63,6 +70,25 @@ function Invoke-LinkedReport([string]$Label,[string[]]$Options) {
   Write-Host "QA $id"
   return [pscustomobject]@{id=$id;ok=($code -eq 0);code=$code}
 }
+function Confirm-LinkedInputs {
+  $state.phase='preflight'
+  try {
+    $env:EDITORLM_QA_SEQUENCE=ConvertTo-Json -InputObject $state -Depth 5 -Compress
+    $run=Invoke-LinkedReport 'desktop-qa-preflight' @('desktop/test/qa-sequence.cjs')
+  } finally { $env:EDITORLM_QA_SEQUENCE=$null }
+  if(!$run.ok){throw 'Source, guest checkout or release inputs do not match the requested update'}
+  $file=Join-Path $repo ('test-reports\'+$run.id+'\sequence.json')
+  $proof=Get-Content -LiteralPath $file -Raw -Encoding UTF8|ConvertFrom-Json
+  if($proof.runId -cne $run.id -or $proof.schema -cne 'editorlm.qa.desktop.sequence.v1' -or
+      $proof.phase -cne 'preflight' -or $proof.result -cne 'ready' -or
+      $proof.guestRevision -cne $GuestRevision -or $proof.revision -cne $state.revision -or
+      $proof.target -cne $ExpectedTarget -or $proof.productRevision -cne $ProductRevision){
+    throw 'Preflight identity mismatch'
+  }
+  $state.preflight=$run.id
+  $state.preflightSha256=(Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
+  return $proof
+}
 function Confirm-LinkedStage([string]$Phase) {
   Confirm-LinkedSources
   $state.phase=$Phase
@@ -76,11 +102,11 @@ function Confirm-LinkedStage([string]$Phase) {
   $script:logged=$true
   if($out.phase -cne $Phase -or !$out.digest -or $out.digest -cnotmatch '^[0-9a-f]{64}$' -or
     $out.revision -cne $state.revision -or $out.guestRevision -cne $GuestRevision){throw 'Incomplete QA chain'}
-  # Keep both the runner and sequence failed for the Setup-only case.
+  # Keep both the runner and sequence failed for the welcome-tab case.
   # Only that exact complete failure permits an independent Relaunch.
   $allowIndependent=$Phase -ceq 'offline' -and $run.code -eq 1 -and
     !$out.PSObject.Properties['reason'] -and $out.result -ceq 'failed' -and
-    $out.offline -ceq 'failed' -and $out.restore -ceq 'failed-setup-over-source'
+    $out.offline -ceq 'failed' -and $out.restore -ceq 'failed-welcome-over-source'
   if(!$allowIndependent -and (!$run.ok -or $out.result -ceq 'failed')){
     throw 'Sequence remains failed'
   }
@@ -164,9 +190,12 @@ Push-Location -LiteralPath $repo
 try {
   if($repo -eq $GuestCheckout -or $env:EDITORLM_TEST_REPORT -or $env:EDITORLM_QA_SEQUENCE){throw 'Dedicated run required'}
   $state=[ordered]@{started=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds();forward=$Forward.IsPresent;
-    revision=(git rev-parse HEAD);guestRoot=$GuestCheckout;guestRevision=$GuestRevision;confirmed=@()}
+    revision=(git rev-parse HEAD);guestRoot=$GuestCheckout;guestRevision=$GuestRevision;confirmed=@();
+    expectedTarget=$ExpectedTarget;productRevision=$ProductRevision}
   Confirm-LinkedSources
-  if(!$PrepareAndRun){Write-Output 'Source check only. No dependency preparation, registration or VM.';return}
+  $inputs=Confirm-LinkedInputs
+  if(!$PrepareAndRun){Write-Output $inputs;return}
+  Confirm-LinkedSources
   if($Credential -isnot [pscredential] -or $Credential.UserName -cne 'Tester' -or $priorTools -or
      ($priorDistro -and $priorDistro -cne 'Ubuntu-22.04')){throw 'Expected authorized temporary lab context without a shared cache'}
   $env:EDITORLM_TEST_WSL_DISTRO='Ubuntu-22.04'
