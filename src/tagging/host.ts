@@ -269,7 +269,10 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
     if (name === "passage" || name === "quick") return this.passage(name === "quick");
     if (name === "details") {
       const ids = this.editor.idsAtCursor();
-      if (!ids.length) throw new TagError("invalid");
+      if (!ids.length) {
+        void vscode.window.showInformationMessage(tr("אין תגיות במיקום הסמן או בבחירה.", "There are no tags at the cursor or in the selection."));
+        return false;
+      }
       return this.show(ids.length === 1 ? { passageId: ids[0] } : { passageIds: ids });
     }
     if (name === "back") return this.navigation.back();

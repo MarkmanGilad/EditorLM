@@ -158,7 +158,7 @@ async function checkNarrowPane(page, load) {
   const slide = 'editorlm://editorlm.editorlm/open-slide?path=' +
     encodeURIComponent('sources/מצגת 4.2 #1.pptx') + '&slide=26&end=27';
   const version = packagedAssets && JSON.parse(await packagedAssets.file('extension/package.json').async('string')).version;
-  const verifyMarked = !packagedAssets || version === '0.92.3';
+  const verifyMarked = !packagedAssets || version === '0.92.3' || version === '0.92.4';
   const verifyAmounts = verifyMarked || version === '0.92.2';
   const amounts = verifyMarked ? [...ordinaryAmounts,
     ['הפער הוא \u200e-5.6% לעומת אשתקד.', '-5.6%'],

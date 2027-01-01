@@ -20,7 +20,7 @@ PYTHON = {
     "darwin": ("aarch64-apple-darwin", "9d6d9d0d85feda3f9cb4eb3e048f0fed21ed280feda087927eaa4fbc7124826f"),
 }
 VIEWERS = {
-    "office-viewer/editorlm-office-0.92.3.vsix": "3991cafce74903e1924d1ccdac72ba6d9faf0434f8f64c23fc661ef7289ef850",
+    "office-viewer/editorlm-office-0.92.4.vsix": "7b960aa5c6b946848db61e978af8cf342286f35f107beb92d5a7a5715e276640",
     "email-reader/editorlm-email-0.2.7.vsix": "22a1b69cac0a38c6198e449c6aec3baae341a8fecab91547c37735dca6eb76c5",
     "rtf-editor/editorlm-rtf-3.3.11.vsix": "6302e365518752c9406423bb50023e18ed7f6e62056332421531ea73049e5827",
 }

@@ -13,9 +13,11 @@ import { sandbox, saveExample } from "./taggingFixture.js";
 function editorHost(root: string, file: string, body: string) {
   const noop = () => ({ dispose() {} });
   const uri = (fsPath: string) => ({ fsPath, scheme: "file", toString: () => "file:" + fsPath });
-  const doc = { uri: uri(path.join(root, file)), isDirty: false, isClosed: false, positionAt: (n: number) => n, getText: () => body };
+  const doc = { uri: uri(path.join(root, file)), isDirty: false, isClosed: false,
+    positionAt: (n: number) => n, offsetAt: (n: number) => n, getText: () => body };
   const marks: unknown[][] = [], states: PanelState[] = [], prompts: string[] = [], effects: unknown[] = [];
-  const editor = { document: doc, setDecorations(_style: unknown, ranges: unknown[]) { marks.push(ranges); } };
+  const editor = { document: doc, selection: { start: 0, end: 0 }, setDecorations(_style: unknown, ranges: unknown[]) { marks.push(ranges); } };
+  const cursorContext: boolean[] = [];
   let provider: any, receive: (message: object) => void;
   const vscode = {
     Uri: { file: uri, joinPath: (base: typeof doc.uri, ...pieces: string[]) => uri(path.join(base.fsPath, ...pieces)) },
@@ -35,7 +37,11 @@ function editorHost(root: string, file: string, body: string) {
       async showInputBox(options: any) { prompts.push(options.value); },
     },
     extensions: { getExtension: () => undefined, onDidChange: noop },
-    commands: { executeCommand: (...args: any[]) => effects.push(args) },
+    commands: { executeCommand: (...args: any[]) => {
+      if (args.length === 3 && args[0] === "setContext" && args[1] === "editorlm.tagsAtCursor" && typeof args[2] === "boolean")
+        cursorContext.push(args[2]);
+      else effects.push(args);
+    } },
     env: { clipboard: { writeText: (text: string) => effects.push(text) } },
   };
   const modules = require("node:module") as { _load: (...args: any[]) => any };
@@ -52,7 +58,7 @@ function editorHost(root: string, file: string, body: string) {
       async postMessage(m: any) { if (m.type === "state") states.push(m.state); return true; },
     } });
     receive!({ type: "ready" });
-    return { host, marks, states, prompts, effects, uri, doc };
+    return { host, marks, states, prompts, effects, uri, doc, cursorContext };
   } finally { modules._load = original; }
 }
 
@@ -70,9 +76,10 @@ test("a project marker next to an already open tagged file clears highlights and
   await fs.writeFile(path.join(root, file), body);
   const item = await saveExample(root, file, "hidden");
   const db = path.join(root, tagDatabase), before = await fs.readFile(db);
-  const { host, states, marks, prompts, effects, uri, doc } = editorHost(root, file, body);
+  const { host, states, marks, prompts, effects, uri, doc, cursorContext } = editorHost(root, file, body);
   try {
     await until(() => states.length > 0 && marks.at(-1)?.length === 1);
+    assert.equal(cursorContext.at(-1), true);
     const old = states.at(-1)!;
     assert.equal(old.error, undefined);
     assert.equal(old.currentDocumentId, item.doc);
@@ -84,6 +91,7 @@ test("a project marker next to an already open tagged file clears highlights and
     await assert.rejects(host.perform({ type: "copy", id: item.id }, old.token), { code: "changed" });
     host.invalidate(uri(marker) as any);
     assert.deepEqual(marks.at(-1), []);
+    assert.equal(cursorContext.at(-1), false);
     await until(() => states.at(-1)?.token !== old.token);
     const hidden = states.at(-1)!;
     assert.equal(hidden.error, undefined);
