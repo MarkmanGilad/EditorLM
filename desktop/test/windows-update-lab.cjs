@@ -372,6 +372,7 @@ while($watch.ElapsedMilliseconds -lt 600000){
       [void]$installer.Handle
       $observed.setupAt=([DateTimeOffset]$installer.StartTime).ToUnixTimeMilliseconds()
       $observed.setupMs=$watch.ElapsedMilliseconds
+      $observed.setupObservedAt=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
       $item=Get-CimInstance Win32_Process -Filter ('ProcessId='+$installer.Id)
       $observed.exactSetupCommand=$item.ExecutablePath -eq $file -and
         $item.CommandLine -cmatch '\s/SILENT /NORESTART /SP- /EDITORLMUPDATE=1\s*$'
@@ -422,15 +423,27 @@ $observed.finishedAt=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     output+=data;
     if (start || !/^armed\r?\n/.test(output)) return;
     start=(async()=>{
+      // UTC aligns with PowerShell StartTime and the Inno log. Relative
+      // monotonic milliseconds isolate the observer's own full-file read.
+      // verifiedReceived is a stdout observation, not a CPU or OS trace.
+      const started=process.hrtime.bigint();
+      const times=n.launchTiming={};
+      const mark=step=>{times[step]={at:Date.now(),elapsedMs:Number((process.hrtime.bigint()-started)/1000000n)};};
+      mark('armedReceived');
       verifyScope();
+      mark('digestStart');
       check(await digest(media)===cfg.sha256,'media-changed');
+      mark('digestEnd');
       // The installed application can outlive the Node observer. Its process
       // temp files belong to the disposable guest, not the observer's scratch.
       Object.assign(process.env,{TEMP:tmp,TMP:tmp,TMPDIR:tmp});
       stage('native-handoff');
+      mark('launcherCalled');
       n.launcherStarted=await openWindowsUpdate(media,cfg.sha256,{
-        onOpening:()=>{n.launcherVerified=true;save();}
+        onOpening:()=>{mark('verifiedReceived');n.launcherVerified=true;save();},
+        onWaiting:()=>mark('waitingHint')
       });
+      mark('launcherReturned');
       save();
     })().catch(()=>{n.launcherError=true;save();});
   });
