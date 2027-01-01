@@ -58,8 +58,8 @@ function pair(previous) {
   const current = manifest.version;
   const forward = forwardVersion(manifest,lock);
   check(previous === undefined || /^\d+\.\d+\.\d{1,4}$/.test(previous), 'invalid-base');
-  const before = release(dir,previous ?? current);
-  const after = release(dir,previous === undefined ? forward : current);
+  const before = release(dir,previous ?? current,true);
+  const after = release(dir,previous === undefined ? forward : current,true);
   validatePair(before,after,previous);
   const revision = git('rev-parse','HEAD').trim();
   check(!git('status','--porcelain') && git('merge-base',after.source,revision).trim()===after.source,
@@ -68,7 +68,7 @@ function pair(previous) {
   // include extra test files but must never substitute local product changes.
   const changed = git('diff','--no-renames','--name-only','-z',after.source,revision,'--');
   check(changed.split('\0').filter(Boolean).every(name =>
-    /^(?:desktop\/test\/|scripts\/(?:Test-DesktopUnattended\.ps1$|test-(?:desktop-|accounts-auth))|Docs\/Implementation_Plans\/(?:Desktop_Package_Upgrade_Checks|Dependency_Update_Agent_Runbook)_HE\.md$)/.test(name)), 'changed-product');
+    /^(?:desktop\/test\/|scripts\/(?:Test-Desktop(?:Unattended|QaSequence)\.ps1$|test-(?:desktop-|accounts-auth))|Docs\/Implementation_Plans\/(?:Desktop_Package_Upgrade_Checks|Dependency_Update_Agent_Runbook)_HE\.md$)/.test(name)), 'changed-product');
   const folder = path.join(dir,after.version+'-'+after.source.slice(0,8),'windows');
   const installer = path.join(folder,fileName(after.version));
   check(exactPath(folder) && fs.lstatSync(installer).isFile(), 'installer-type');
@@ -167,7 +167,8 @@ async function verifyDelivery({report,previous,projection,requestGrant}) {
     const {before,after,revision}=items;
     Object.assign(record,{revision,baseRevision:before.source,productRevision:after.source,base:before.version,
       target:after.version,installerBytes:after.bytes,installerSha256:after.sha256,vsixSha256:after.vsixSha256,
-      source:requestGrant?'isolated-service-each-grant':'registration-response-replay'});
+      source:requestGrant?'isolated-service-each-grant':'registration-response-replay',
+      baseReceipt:before.buildReceipt,targetReceipt:after.buildReceipt});
     record.checks.receipts=true;
     validateProjection(projection,runId,before.version,after);
     record.checks.offer=true;
@@ -195,4 +196,4 @@ async function verifyDelivery({report,previous,projection,requestGrant}) {
   return record;
 }
 
-module.exports={verifyDelivery,validateProjection,replay,product};
+module.exports={verifyDelivery,validateProjection,replay,product,pair};

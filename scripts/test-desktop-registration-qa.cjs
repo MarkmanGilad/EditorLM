@@ -55,13 +55,15 @@ function material(revision, diagnostic, journey = false, linked = false) {
     'scripts/test-desktop-registration-journey-flow.cjs', 'scripts/test-desktop-registration-controller.cjs'] : [];
   if (linked) {
     if (!journey || diagnostic) throw Error('linked-mode');
-    const { baseRevision, access } = require('./test-desktop-registration-linked.cjs');
+    const { access } = require('./test-desktop-registration-linked.cjs');
     const archive = git(['archive', '--format=zip', revision, '--', ...source, ...extra,
       'scripts/test-desktop-registration-offer.py', 'scripts/test-desktop-registration-client-flow.cjs',
-      'desktop/test/registration-client.cjs', 'desktop/access/manual-update.cjs', 'test/projectFixture.ts',
+      'desktop/test/registration-client.cjs', 'desktop/test/registration-versions.cjs',
+      'desktop/access/manual-update.cjs', 'test/projectFixture.ts',
       'src', 'resources/project-shell', 'resources/Law', 'resources/templates/defaults']);
-    const baseline = git(['archive','--format=zip','--prefix=baseline/',baseRevision,'--',...access]);
-    const details = {revision, bytes:archive.length, baseRevision, baseBytes:baseline.length};
+    const baseline = linked.forward ? Buffer.alloc(0) :
+      git(['archive','--format=zip','--prefix=baseline/',linked.baseRevision,'--',...access]);
+    const details = {revision, bytes:archive.length, client:linked, baseBytes:baseline.length};
     return Buffer.concat([Buffer.from(JSON.stringify(details) + '\n'), archive, baseline]);
   }
   const zip = git(['archive', '--format=zip', revision, '--', ...source, ...extra]);

@@ -42,9 +42,11 @@ function controller(storage, {origin, publicKey, post, client, version, baseline
   assert.ok(profiles.has(storage) && typeof baseline === 'boolean');
   if (version !== undefined || baseline || client) {
     const current = require('../package-lock.json').version;
-    const derive = offset => current.replace(/\d+$/, value => String(Number(value)+offset));
-    assert.ok(baseline ? version === derive(-1) :
-      version === current || (client && version === derive(60000)), 'wrong QA source version');
+    const {previousRelease,privateTarget} = require('../desktop/test/registration-versions.cjs');
+    const selected = process.env.EDITORLM_TEST_LINKED_CLIENT === '1' &&
+      JSON.parse(process.env.EDITORLM_TEST_CLIENT_INPUT).target;
+    assert.ok(baseline ? version === previousRelease(current) :
+      version === current || ((client || selected === version) && version === privateTarget(current)), 'wrong QA source version');
   }
   const root = path.resolve(__dirname, baseline ? '../baseline/desktop/access' : '../desktop/access');
   const lease = require(path.join(root,'lease.cjs'));

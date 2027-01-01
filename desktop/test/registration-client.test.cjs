@@ -9,7 +9,8 @@ const {profile,controller} = require('../../scripts/test-desktop-registration-co
 const {clientAdapter,runClient} = require('./registration-client.cjs');
 const base = require('../../package-lock.json').version;
 const target = base.replace(/\d+$/, n => String(60000 + Number(n)));
-const previous = base.replace(/\d+$/, n => String(Number(n) - 1));
+const {previousRelease} = require('./registration-versions.cjs');
+const previous = previousRelease(base);
 const offerFor = version => ({file:'EditorLM-Setup-'+version+'.exe',version,bytes:128,
   sha256:'b'.repeat(64), path:'/download?platform=windows', signatureStatus:'unsigned'});
 const random = () => randomBytes(32).toString('base64url');

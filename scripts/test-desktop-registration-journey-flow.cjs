@@ -48,7 +48,8 @@ async function enroll({sql, check, origin, website, receivedMail, mailCount, rec
     headers:{origin, cookie, 'content-type':'application/x-www-form-urlencoded'}, body:new URLSearchParams(fields)});
   const linked = linkedClient && require('./test-desktop-registration-client-flow.cjs');
   const mark = step => { if (linked) console.log('editorlm-qa-step ' + step); };
-  const service = linked && linked.traceService(request,mark);
+  const inputs = linked && JSON.parse(process.env.EDITORLM_TEST_CLIENT_INPUT);
+  const service = linked && linked.traceService(request,inputs,mark);
   const post = linked ? service.post : (route, options) => request(route, options);
   const receipts = [];
   const js = await request('/assets/email-code.js');
@@ -162,7 +163,7 @@ async function enroll({sql, check, origin, website, receivedMail, mailCount, rec
 
   const storage = profile();
   const launch = (afterUpdate = false) => controller(storage, {origin,publicKey,post,
-    ...(linked && (afterUpdate ? {version:'2.7.66'} : {version:'2.7.65',baseline:true}))});
+    ...(linked && (afterUpdate ? {version:inputs.target} : {version:inputs.base,baseline:!inputs.forward}))});
   let expired, delayed, issued, account, first, saved, returning;
   try {
     await check('two isolated SMTP recipients and a fresh request from the Desktop controller', async () => {
@@ -225,6 +226,7 @@ async function enroll({sql, check, origin, website, receivedMail, mailCount, rec
       measures.first = await accept(first, preflight, activated, account);
       mark('entitlement');
       measures.assignments = await active(account);
+      if (linked) measures.firstGrantMs = Math.round(performance.now() - issued);
       await form(trial,jar,consent);
       measures.afterRepeat = await active(account);
       first.close();
@@ -271,8 +273,9 @@ async function enroll({sql, check, origin, website, receivedMail, mailCount, rec
       const waiting = performance.now();
       if (linked) measures.beforeExpiryMs = Math.round(waiting - issued);
       await delay(Math.max(0, issued + 902000 - waiting));
-      if (linked) measures.expiryWaitMs = Math.round(performance.now() - waiting);
-      measures.elapsedSeconds = Math.floor((performance.now() - issued) / 1000);
+      const elapsed = performance.now();
+      if (linked) measures.expiryWaitMs = Math.round(elapsed - waiting);
+      measures.elapsedSeconds = Math.floor((elapsed - issued) / 1000);
       assert.ok(measures.elapsedSeconds >= 900);
       const response = await form(codes, expired.jar, delayed);
       noSession(response);

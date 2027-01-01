@@ -83,10 +83,7 @@ function clientAdapter() {
   }};
 }
 
-const patch = version => Number(version.split('.')[2]);
-const nextPatch = version => version.replace(/\d+$/, String(patch(version) + 1));
-const forward = version => version.replace(/\d+$/, String(60000 + patch(version)));
-const isForward = version => patch(version) >= 60000;
+const {pairVersions} = require('./registration-versions.cjs');
 
 async function redirect(request, token, offer) {
   const response = await request(offer.path,{headers:{Authorization:'Bearer ' + token},method:'GET',redirect:'manual'});
@@ -103,11 +100,10 @@ function validateOffer(base, offer) {
 
 async function runClient({storage,origin,publicKey,post,account,base,offer,request}) {
   validateOffer(base,offer);
-  const prior = !isForward(offer.version);
+  const prior = require('../../package-lock.json').version === offer.version;
   assert.ok(typeof request === 'function');
   const current = require('../../package-lock.json').version;
-  assert.ok(prior ? nextPatch(base) === offer.version && current === offer.version
-    : forward(base) === offer.version && current === base);
+  assert.deepEqual({base,target:offer.version},pairVersions(current,!prior));
   const {initializeTestProject} = require('../../out/test/projectFixture.js');
   const {hasDesktopProjectShell} = require('../../out/src/project/setupFolder.js');
   const {readProjectCapabilities} = require('../../out/src/capabilities/projectState.js');

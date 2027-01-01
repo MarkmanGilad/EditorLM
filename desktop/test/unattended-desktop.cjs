@@ -78,10 +78,11 @@ function verifySource(source, revision, run = git, requireClean = true) {
   must((files + local).split('\0').filter(Boolean).every(allowedChange), 'product-change');
   must(!requireClean || !local, 'uncommitted-tests');
 }
-function release(dir, version) {
+function release(dir, version, includeReceipt = false) {
   const name = one(dir, n => n.startsWith(version + '-'), 'candidate');
   const candidate = child(dir, name, true), receipts = child(candidate, 'receipts', true);
-  const proof = json(child(receipts, one(receipts, n => /^release-verified-[\w-]+\.json$/.test(n), 'release-proof')));
+  const proofFile = child(receipts, one(receipts, n => /^release-verified-[\w-]+\.json$/.test(n), 'release-proof'));
+  const proof = json(proofFile);
   const source = proof.source, exe = 'EditorLM-Setup-' + version + '.exe';
   must(revisionPattern.test(source) && name === version + '-' + source.slice(0,8) && proof.version === version &&
     proof.status === 'completed' && proof.conclusion === 'success', 'invalid-release-proof');
@@ -99,11 +100,12 @@ function release(dir, version) {
   // Each version has its own VSIX. Pair only native platforms of THE SAME build.
   must(a.vsixSha256 === proof.windows.vsixSha256 && a.vsixSha256 === proof.macos.vsixSha256, 'vsix-receipt-mismatch');
   pinned(child(child(candidate, 'shared', true), 'editorlm-' + version + '.vsix'), proof.vsixBytes, a.vsixSha256);
-  return {version, source, bytes:record.bytes, sha256:record.sha256, vsixSha256:a.vsixSha256};
+  return {version, source, bytes:record.bytes, sha256:record.sha256, vsixSha256:a.vsixSha256,
+    ...(includeReceipt && {buildReceipt:{sha256:sha(proofFile),run:proof.run,certificate:proof.embeddedPECerTable??null}})};
 }
 // Owner-approved release order (2027-01-01). QA only. This neither reserves
 // a build in storage nor changes the same-source, private +60000 check below.
-const releaseSuccessors = new Map([['2.7.66','2.7.70']]);
+const {nextRelease} = require('./registration-versions.cjs');
 function validatePair(before,after,previous,run=git) {
   must([before,after].every(x=>revisionPattern.test(x.source) && hex.test(x.vsixSha256) &&
     hex.test(x.sha256)) && before.sha256!==after.sha256 && before.vsixSha256!==after.vsixSha256,'mixed-builds');
@@ -114,7 +116,7 @@ function validatePair(before,after,previous,run=git) {
     must(before.source===after.source && after.version===match[1]+'.'+(60000+Number(match[2])),'wrong-forward-pair');
     return;
   }
-  const successor = releaseSuccessors.get(before.version) ?? match[1]+'.'+(1+Number(match[2]));
+  const successor = nextRelease(before.version);
   must(previous===before.version && before.source!==after.source &&
     after.version===successor,'wrong-release-pair');
   must(run(['merge-base',before.source,after.source]).trim()===before.source, 'unrelated-base');

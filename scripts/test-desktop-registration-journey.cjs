@@ -29,7 +29,7 @@ function git(...args) {
   return result.stdout;
 }
 
-function verify(body, revision, renderer, linked = false) {
+function verify(body, revision, renderer, inputs) {
   assert.equal(body.revision, revision);
   assert.equal(body.stage, 'complete');
   assert.equal(body.reset,true);
@@ -48,7 +48,7 @@ function verify(body, revision, renderer, linked = false) {
     wrongCode:303,wrongRecipient:303,resendCooldown:429,replacedCode:303,replayedCode:410,
     refusedConsent:409, first:result,assignments:1,afterRepeat:1,reopened:['entitlement'],returning:result,
     afterReturn:1,messages:4,elapsedSeconds,expiredCode:410,
-    ...(linked && require('./test-desktop-registration-linked.cjs').validate(body)),
+    ...(inputs && require('./test-desktop-registration-linked.cjs').validate(body,inputs)),
   });
   assert.deepEqual(renderer, {email:3,code:6,resend:1,consent:1,emptyConsentBlocked:true,duplicateBlocked:true,
     browserNetworkResponses:0,profileRemoved:true});
@@ -139,8 +139,9 @@ function browserPackage(env, vendor, exists = fs.existsSync, common = () =>
 }
 
 async function run(report) {
-  const linked = process.argv[3] === '--with-client' && require('./test-desktop-registration-linked.cjs');
-  assert.deepEqual(process.argv.slice(2), linked ? ['--prepare-and-run','--with-client'] : ['--prepare-and-run']);
+  const mode = process.argv[3];
+  const linked = ['--with-client','--with-forward'].includes(mode) && require('./test-desktop-registration-linked.cjs');
+  assert.deepEqual(process.argv.slice(2), linked ? ['--prepare-and-run',mode] : ['--prepare-and-run']);
   const config = qa.options(['--prepare-and-run'], {
     EDITORLM_TEST_WSL_DISTRO: process.env.EDITORLM_TEST_WSL_DISTRO || 'Ubuntu-22.04',
   });
@@ -149,8 +150,13 @@ async function run(report) {
   const clean = () => git('rev-parse','HEAD').trim() === revision && !git('status','--porcelain','--untracked-files=all');
   assert.ok(clean());
   report.revision = revision;
-  if (linked) report.source = linked.source(git, revision);
-  const source = qa.material(revision,false,true,!!linked);
+  if (linked) {
+    report.stage = 'receipts';
+    report.runId = linked.runId(process.env.EDITORLM_TEST_REPORT);
+    report.source = linked.source(git,revision,mode==='--with-forward');
+    report.stage = 'source';
+  }
+  const source = qa.material(revision,false,true,report.source?.inputs);
   const script = git('show',revision+':gateway/account-service/email-code.js').replaceAll('\r\n','\n');
   const vendor = path.join(root,'vendor/rtf-markdown-editor');
   const pkg = browserPackage(process.env, vendor);
@@ -220,14 +226,14 @@ async function run(report) {
     report.workerSucceeded = status === 0;
   }
   assert.ok(report.workerSucceeded && clean());
-  Object.assign(report, verify(final,revision,renderer,!!linked));
+  Object.assign(report, verify(final,revision,renderer,report.source?.inputs));
   if (linked) {
     report.stage = 'registration-verified';
     const folder = process.env.EDITORLM_TEST_REPORT;
     const registration = linked.evidence(folder, report);
     linked.record(folder,registration);
     report.stage = 'delivery';
-    await linked.verifyDelivery(folder,registration);
+    await linked.verifyTransfer(folder,registration);
     assert.ok(clean());
     report.delivery = 'passed-local';
     report.installation = 'separate-Hyper-V-test';
@@ -242,7 +248,7 @@ if (require.main === module) {
   const report = {...base,stage:'setup',result:'failed'};
   run(report).catch(error => {
     report.line = Number(error.stack?.match(/test-desktop-registration-journey\.cjs:(\d+)/)?.[1]) || undefined;
-    if (process.argv[3] === '--with-client' && !['delivery','registration-verified'].includes(report.stage)) {
+    if (['--with-client','--with-forward'].includes(process.argv[3]) && !['delivery','registration-verified'].includes(report.stage)) {
       const linked = require('./test-desktop-registration-linked.cjs');
       const folder = process.env.EDITORLM_TEST_REPORT;
       linked.record(folder,linked.evidence(folder,report));

@@ -1,4 +1,5 @@
 """QA-only account process. Use an in-memory offer, never an operator release approval."""
+import json
 import os
 from pathlib import Path
 import sys
@@ -19,10 +20,11 @@ def main():
 
     # Both the lease and the download route call the existing available_installers().
     # Their auth, rate limits, billing and redirects are the original service's.
+    inputs = json.loads(os.environ["EDITORLM_TEST_CLIENT_INPUT"])
+    version = inputs["target"]
     offer = desktop_downloads._installer_offer("windows", {
-        "version": "2.7.66", "file": "EditorLM-Setup-2.7.66.exe", "bytes": 955735756,
-        "sha256": "c88d106f628607a83a3c18db3232fa32433bcbe62a22b22ba02bd4f52f497563",
-        "signatureVerified": False, "signatureStatus": "unsigned",
+        "version": version, "file": f"EditorLM-Setup-{version}.exe", "bytes": inputs["installerBytes"],
+        "sha256": inputs["installerSha256"], "signatureVerified": False, "signatureStatus": "unsigned",
     })
 
     def catalog(*, available_only=False):

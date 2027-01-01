@@ -1,12 +1,15 @@
 'use strict';
 // Runs only inside the private Auth/SMTP harness. Never print mail, callbacks or tokens.
 const assert = require('node:assert/strict');
-const offer = Object.freeze({
-  version:'2.7.66', file:'EditorLM-Setup-2.7.66.exe', bytes:955735756,
-  sha256:'c88d106f628607a83a3c18db3232fa32433bcbe62a22b22ba02bd4f52f497563',
-  path:'/download?platform=windows', signatureStatus:'unsigned',
-});
-const expectedPath = '/desktop-installers/' + offer.version + '/windows/' + offer.file;
+function resolveOffer({base,target,installerBytes,installerSha256}) {
+  assert.ok(/^\d+\.\d+\.\d{1,5}$/.test(target) && /^\d+\.\d+\.\d{1,4}$/.test(base));
+  assert.ok(Number.isSafeInteger(installerBytes) && installerBytes > 0 && installerBytes <= 4*1024**3);
+  assert.match(installerSha256,/^[0-9a-f]{64}$/);
+  const offer = Object.freeze({version:target,file:'EditorLM-Setup-'+target+'.exe',
+    bytes:installerBytes,sha256:installerSha256,path:'/download?platform=windows',signatureStatus:'unsigned'});
+  const expectedPath = '/desktop-installers/' + target + '/windows/' + offer.file;
+  return {offer,expectedPath};
+}
 
 function receiveCode({message, target, count, previous, recipient, recipients}) {
   assert.ok(/^qa-[a-f0-9-]{36}@example\.invalid$/.test(target));
@@ -16,7 +19,9 @@ function receiveCode({message, target, count, previous, recipient, recipients}) 
   return matches[0][1];
 }
 
-function traceService(request,mark = () => {}) {
+function traceService(request,inputs,mark = () => {}) {
+  const {base}=inputs;
+  const {offer,expectedPath}=resolveOffer(inputs);
   let candidate;
   let leases = 0;
   let redirect;
@@ -55,10 +60,10 @@ function traceService(request,mark = () => {}) {
   }
   async function run(parameters, runClient) {
     assert.equal(leases,2); // PKCE return and profile reopen, both for this one account.
-    const client = await runClient({...parameters, base:'2.7.65', offer:candidate, request:download, post});
+    const client = await runClient({...parameters, base, offer:candidate, request:download, post});
     assert.ok(leases === 6 && redirect); // Each version checked on open, then again on the manual update command.
     return {client,delivery:{...redirect,offer:candidate}};
   }
   return {post,run,verifiedLeases:() => leases};
 }
-module.exports = {offer, expectedPath, traceService, receiveCode};
+module.exports = {resolveOffer, traceService, receiveCode};

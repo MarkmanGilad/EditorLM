@@ -241,29 +241,42 @@ def stage_source(target, diagnostic, journey=False):
             ensure(not stat.S_ISLNK(item.external_attr >> 16))
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(archive.read(item))
-    if journey and "baseRevision" in header:
-        base = header.pop("baseRevision")
-        ensure(base == "e96385aa763d3764c37c7da628b886b6b2e687ee")
+    inputs = None
+    if journey and "client" in header:
+        inputs = header.pop("client")
+        base, current = inputs["baseRevision"], inputs["productRevision"]
+        ensure(all(re.fullmatch("[0-9a-f]{40}", rev) for rev in (base, current)))
+        ensure(type(inputs["forward"]) is bool and inputs["forward"] == (base == current))
         length = header.pop("baseBytes")
-        ensure(type(length) is int and 0 < length < 1_000_000)
-        data = sys.stdin.buffer.read(length)
-        ensure(len(data) == length and not (target/"baseline").exists())
-        expected = {f"baseline/desktop/access/{name}.cjs" for name in
-                    ("gate", "agent-selection", "updates", "lease", "update-status", "manual-update")}
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            ensure(archive.comment == base.encode())
-            for item in archive.infolist():
-                if item.is_dir():
-                    continue
-                ensure(item.filename in expected and 0 < item.file_size < 1_000_000)
-                ensure(not stat.S_ISLNK(item.external_attr >> 16))
-                expected.remove(item.filename)
-                dest = target/item.filename
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                with dest.open("xb") as stream:
-                    stream.write(archive.read(item))
-            ensure(not expected and (target/"desktop/test/registration-client.cjs").is_file())
-        STATE["baseRevision"] = base
+        ensure(type(length) is int and 0 <= length < 1_000_000 and inputs["forward"] == (length == 0))
+        ensure(not (target/"baseline").exists() and (target/"desktop/test/registration-client.cjs").is_file())
+        files = {name+".cjs" for name in ("gate", "agent-selection", "updates", "lease", "update-status", "manual-update")}
+        if length:
+            data = sys.stdin.buffer.read(length)
+            ensure(len(data) == length)
+            expected = {"baseline/desktop/access/"+name for name in files}
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                ensure(archive.comment == base.encode())
+                for item in archive.infolist():
+                    if item.is_dir():
+                        continue
+                    ensure(item.filename in expected and 0 < item.file_size < 1_000_000)
+                    ensure(not stat.S_ISLNK(item.external_attr >> 16))
+                    expected.remove(item.filename)
+                    dest = target/item.filename
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    with dest.open("xb") as stream:
+                        stream.write(archive.read(item))
+                ensure(not expected)
+        for group, root in (("basePins", target/"baseline" if length else target), ("targetPins", target)):
+            pins = inputs.pop(group)
+            ensure(set(pins) == files)
+            for name in files:
+                text = (root/"desktop/access"/name).read_text(encoding="utf-8-sig")
+                ensure(hashlib.sha256(text.encode()).hexdigest() == pins[name])
+        ensure(set(inputs) == {"forward", "baseRevision", "productRevision", "base", "target",
+                               "installerBytes", "installerSha256", "vsixSha256"})
+        STATE.update(baseRevision=base, productRevision=current, checkedSourceFiles=len(files)*2)
     if diagnostic:
         (target/"scripts/test-desktop-registration.cjs").write_bytes(base64.b64decode(header["fixture"], validate=True))
     else:
@@ -272,6 +285,7 @@ def stage_source(target, diagnostic, journey=False):
     pins = {line.split(" ")[0].lower() for line in WHEELS.splitlines()}
     ensure(all(line.lower().replace("[binary]", "") in pins for line in required.splitlines() if line.strip()))
     STATE["revision"] = header["revision"]
+    return inputs
 
 
 def unpack_python(folder, scratch):
@@ -413,9 +427,10 @@ def work(mode, location, scratch):
     if mode == "check":
         return
     STATE["stage"] = "source"
-    stage_source(repo, mode == "diagnose", mode == "journey")
-    if "baseRevision" in STATE:
+    inputs = stage_source(repo, mode == "diagnose", mode == "journey")
+    if inputs:
         env["EDITORLM_TEST_LINKED_CLIENT"] = "1"
+        env["EDITORLM_TEST_CLIENT_INPUT"] = json.dumps(inputs)
     STATE["stage"] = "preparation"
     registration(scratch, repo, env, *unpack(scratch, folder, env, repo), journey=mode == "journey")
 
