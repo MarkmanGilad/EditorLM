@@ -61,7 +61,7 @@ function Invoke-LinkedReport([string]$Label,[string[]]$Options) {
   $ErrorActionPreference='Stop'
   $id=Get-LinkedId $lines[0].ToString() $repo $Label
   Write-Host "QA $id"
-  return [pscustomobject]@{id=$id;ok=($code -eq 0)}
+  return [pscustomobject]@{id=$id;ok=($code -eq 0);code=$code}
 }
 function Confirm-LinkedStage([string]$Phase) {
   Confirm-LinkedSources
@@ -74,9 +74,14 @@ function Confirm-LinkedStage([string]$Phase) {
   $out=Get-Content -LiteralPath $file -Raw -Encoding UTF8|ConvertFrom-Json
   if($out.runId -cne $run.id -or $out.schema -cne 'editorlm.qa.desktop.sequence.v1'){throw 'Sequence identity'}
   $script:logged=$true
-  if(!$run.ok -or $out.phase -cne $Phase -or $out.digest -cnotmatch '^[0-9a-f]{64}$' -or
+  if($out.phase -cne $Phase -or !$out.digest -or $out.digest -cnotmatch '^[0-9a-f]{64}$' -or
     $out.revision -cne $state.revision -or $out.guestRevision -cne $GuestRevision){throw 'Incomplete QA chain'}
-  if($out.result -ceq 'failed' -and ($Phase -cne 'offline' -or $out.restore -cne 'failed-setup-over-source')){
+  # Keep both the runner and sequence failed for the Setup-only case.
+  # Only that exact complete failure permits an independent Relaunch.
+  $allowIndependent=$Phase -ceq 'offline' -and $run.code -eq 1 -and
+    !$out.PSObject.Properties['reason'] -and $out.result -ceq 'failed' -and
+    $out.offline -ceq 'failed' -and $out.restore -ceq 'failed-setup-over-source'
+  if(!$allowIndependent -and (!$run.ok -or $out.result -ceq 'failed')){
     throw 'Sequence remains failed'
   }
   $state.confirmed+=@($out.digest)

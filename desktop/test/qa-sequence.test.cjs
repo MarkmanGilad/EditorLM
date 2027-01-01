@@ -13,7 +13,7 @@ const pair={base:'1.0.1',target:'1.0.2',baseRevision:'2'.repeat(40),productRevis
 const record=(values,digests={})=>({read:key=>values[key],values,digests});
 function fixtures() {
   const machine={Name:'EditorLM-UpdateQA-123456789abc',Id:randomUUID(),diskId:randomUUID().toUpperCase(),
-    runId:id,setupSha256:setup};
+    runId:id,setupSha256:setup,parent:'C:\\HyperV\\EditorLM-Clean\\EditorLM-Clean.vhdx'};
   const local=record({
     'machine.json':machine,'ready.json':{...machine,guest:'temporary'},
     'guest-unregistered.json':{schema:'editorlm.qa.windows.unregistered.v1',runId:id,vmId:machine.Id,machineSha256:sha},
@@ -52,7 +52,7 @@ test('a missing disk, VM removal, machine digest, ownership or setup check block
     ['guest-cleanup','removedDisk',false],['guest-cleanup','removedVM',false],
     ['guest-cleanup','removedTemporaryFiles',false],['guest-cleanup','runId','stale'],
     ['guest-setup','exitCode','0'],['guest-setup','timedOut',true],['guest-setup','isolated',false],
-    ['ready','Id',randomUUID()],['ready','diskId',randomUUID()],['guest-unregistered','machineSha256',setup],
+    ['machine','parent','other.vhdx'],['ready','Id',randomUUID()],['ready','diskId',randomUUID()],['guest-unregistered','machineSha256',setup],
     ['guest-unregistered','vmId',randomUUID()],['machine','Name','EditorLM-Clean']]) {
     const {local}=fixtures();
     local.values[name+'.json'][field]=value;
@@ -90,15 +90,22 @@ test('a specific clean report, revision, launch time and exit status are mandato
 
 test('different run id or metadata cannot use another step’s evidence',()=>{
   const host={schema:'editorlm.qa.unattended.v1',revision:rev,runId:id,cleanSource:true,mode:'check',
-    artifacts:'passed',inputs:{before:{version:pair.base,source:pair.baseRevision,sha256:setup,vsixSha256:setup},
+    artifacts:'passed',inputs:{before:{version:pair.base,source:pair.baseRevision,bytes:512,sha256:setup,vsixSha256:setup},
       after:{version:pair.target,source:pair.productRevision,sha256:sha,bytes:1024,vsixSha256:pair.vsixSha256}}};
   const local=record({'unattended-host.json':host},{'unattended-host.json':sha});
   const summary={...host,...pair,targetVsixSha256:pair.vsixSha256,evidence:id,result:'ready',baseInstallerSha256:setup,
     baseVsixSha256:setup,hostRecordSha256:sha,releaseEligible:false,localOnly:true,
     stages:{registrationTools:'ready',guestTools:'ready',freshGuest:'not-run',installerInputs:'passed',
       liveRegistration:'not-run',liveUpdate:'not-run',windowsPrompt:'not-run'}};
-  const check=fields=>guestRun('check',local,record({'unattended-desktop.json':{...summary,...fields}}),id,rev,pair,false);
+  const verified={...pair,baseInstallerSha256:setup,baseVsixSha256:setup,baseInstallerBytes:512};
+  const check=fields=>guestRun('check',local,record({'unattended-desktop.json':{...summary,...fields}}),id,rev,verified,false);
   assert.deepEqual(check({}),{result:'ready'});
+  for(const [field,value] of Object.entries({bytes:256,sha256:sha,vsixSha256:sha})) {
+    const before=host.inputs.before;
+    host.inputs.before={...before,[field]:value};
+    assert.throws(()=>check({baseInstallerSha256:host.inputs.before.sha256,baseVsixSha256:host.inputs.before.vsixSha256}));
+    host.inputs.before=before;
+  }
   for(const f of [{runId:'wrong'},{evidence:'old'},{hostRecordSha256:setup},{cleanSource:false},{target:'2.0.0'},
     {releaseEligible:true},{installerSha256:setup},{targetVsixSha256:setup}])assert.throws(()=>check(f));
 });
@@ -120,8 +127,9 @@ test('the registration controller, delivery proof and selected version must belo
       nativeOsDispatch:false,externalMail:false,checks:{reset:true,client,delivery}},
     'offline-delivery.json':{...fields,schema:'editorlm.qa.desktop.delivery.v1',installerExecuted:false,
       productionStorageContacted:false,approvalCreated:false,windowsPrompt:false,
-      checks:{cleanup:true,rechecked:true,rangeResume:true,fullDownload:true,originMarked:true,digest:true},
-      transfer:{transferred:pair.installerBytes,downloadSha256:sha}},
+      source:'registration-response-replay',transport:'local-file-replay',
+      checks:{cleanup:true,rechecked:true,rangeResume:true,fullDownload:true,originMarked:true,digest:true,noSecondTransfer:true},
+      transfer:{transferred:pair.installerBytes,downloadSha256:sha,grantsRequested:2,grantResponsesFromService:0,originMarked:true}},
   };
   const run=(values,forward=false)=>registration({...record(values),folder:id},rev,forward);
   assert.deepEqual(run(d),pair);
@@ -130,6 +138,12 @@ test('the registration controller, delivery proof and selected version must belo
     o=>o['offline-registration.json'].checks.reset=false,
     o=>o['offline-delivery.json'].checks.cleanup=false,
     o=>o['offline-delivery.json'].approvalCreated=true,
+    o=>o['offline-delivery.json'].source='other',
+    o=>o['offline-delivery.json'].transport='other',
+    o=>o['offline-delivery.json'].transfer.grantsRequested=1,
+    o=>o['offline-delivery.json'].transfer.grantResponsesFromService=2,
+    o=>o['offline-delivery.json'].transfer.originMarked=false,
+    o=>o['offline-delivery.json'].checks.noSecondTransfer=false,
     o=>o['offline-delivery.json'].transfer.downloadSha256=setup,
     o=>o['offline-registration.json'].checks.delivery.offer.version=pair.base,
     o=>o['offline-registration.json'].checks.client.offerShownOnce=false]) {
@@ -138,10 +152,10 @@ test('the registration controller, delivery proof and selected version must belo
 });
 
 test('a later Relaunch never clears a prior failure or reuses an earlier machine',()=>{
-  const one={Id:randomUUID(),Name:'first',root:'dir1',disk:'vhd1',diskId:randomUUID()};
-  const two={Id:randomUUID(),Name:'second',root:'dir2',disk:'vhd2',diskId:randomUUID()};
+  const one={Id:randomUUID(),Name:'first',root:'dir1',disk:'vhd1',runId:'first-run',diskId:randomUUID()};
+  const two={Id:randomUUID(),Name:'second',root:'dir2',disk:'vhd2',runId:'second-run',diskId:one.diskId};
   checkDistinct(one,two);
-  for(const key of Object.keys(two))assert.throws(()=>checkDistinct(one,{...two,[key]:one[key].toUpperCase()}));
+  for(const key of ['Id','Name','root','disk','runId'])assert.throws(()=>checkDistinct(one,{...two,[key]:one[key].toUpperCase()}));
   assert.equal(combinedResult({phase:'relaunch',offline:'failed',relaunch:'passed-local'}),'failed');
   assert.equal(combinedResult({phase:'offline',offline:'passed-local'}),'in-progress');
   assert.equal(combinedResult({phase:'relaunch',offline:'passed-local',relaunch:'passed-local'}),'passed-local');

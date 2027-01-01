@@ -59,16 +59,18 @@ function registration(stage,revision,forward) {
     project:'initialized-retained-removed',offerShownOnce:true,currentAtTarget:true,downloadRedirect:303,
     baseGate:forward?'desktop/access':'baseline/desktop/access',targetGate:'desktop/access'});
   expect(d,{...fields,...pair,schema:'editorlm.qa.desktop.delivery.v1',installerExecuted:false,
-    productionStorageContacted:false,approvalCreated:false,windowsPrompt:false});
-  expect(d.checks,{cleanup:true,rechecked:true,rangeResume:true,fullDownload:true,originMarked:true,digest:true});
-  expect(d.transfer,{transferred:installerBytes,downloadSha256:installerSha256});
+    productionStorageContacted:false,approvalCreated:false,windowsPrompt:false,
+    source:'registration-response-replay',transport:'local-file-replay'});
+  expect(d.checks,{cleanup:true,rechecked:true,rangeResume:true,fullDownload:true,originMarked:true,digest:true,noSecondTransfer:true});
+  expect(d.transfer,{transferred:installerBytes,downloadSha256:installerSha256,
+    grantsRequested:2,grantResponsesFromService:0,originMarked:true});
   return pair;
 }
 
 function machineEvidence(local,runId,baseSha) {
   const machine=local.read('machine.json'), ready=local.read('ready.json');
   ensure(guid.test(machine.Id) && guid.test(machine.diskId) && /^EditorLM-UpdateQA-[a-f0-9]{12}$/.test(machine.Name),'vm-id');
-  expect(machine,{runId,setupSha256:baseSha});
+  expect(machine,{runId,setupSha256:baseSha,parent:'C:\\HyperV\\EditorLM-Clean\\EditorLM-Clean.vhdx'});
   expect(ready,machine);
   expect(local.read('guest-unregistered.json'),{schema:'editorlm.qa.windows.unregistered.v1',runId,
     vmId:machine.Id,machineSha256:local.digests['machine.json']});
@@ -114,10 +116,12 @@ function guestRun(mode,local,report,id,revision,pair,failed) {
   const h=local.read('unattended-host.json'), s=report.read('unattended-desktop.json');
   const common={schema:'editorlm.qa.unattended.v1',revision,mode,runId:id,cleanSource:true};
   expect(h,{...common,artifacts:'passed'});
-  expect(h.inputs.before,{version:base,source:baseRevision});
+  expect(h.inputs.before,{version:base,source:baseRevision,bytes:pair.baseInstallerBytes,
+    sha256:pair.baseInstallerSha256,vsixSha256:pair.baseVsixSha256});
   expect(h.inputs.after,{version:target,source:productRevision,bytes:installerBytes,sha256:installerSha256,vsixSha256});
   const {sha256:baseInstallerSha256,vsixSha256:baseVsixSha256}=h.inputs.before;
-  ensure(hash.test(baseInstallerSha256) && hash.test(baseVsixSha256),'base-hash');
+  ensure(hash.test(baseInstallerSha256) && hash.test(baseVsixSha256) &&
+    Number.isSafeInteger(pair.baseInstallerBytes) && pair.baseInstallerBytes>0,'base-hash');
   expect(s,{...common,base,target,productRevision,baseRevision,baseInstallerSha256,baseVsixSha256,
     targetVsixSha256:vsixSha256,installerSha256,evidence:id,localOnly:true,releaseEligible:false,
     result:failed?'failed':mode==='check'?'ready':'passed-local',hostRecordSha256:local.digests['unattended-host.json']});
@@ -167,12 +171,15 @@ function verifiedSource(folder,revision,pair) {
   qa.validatePair(before,after,pair.productRevision===pair.baseRevision?undefined:pair.base);
   expect(before,{source:pair.baseRevision});
   expect(after,{source:pair.productRevision,sha256:pair.installerSha256,bytes:pair.installerBytes,vsixSha256:pair.vsixSha256});
+  return {...pair,baseInstallerBytes:before.bytes,baseInstallerSha256:before.sha256,baseVsixSha256:before.vsixSha256};
 }
 function nextStep(previous,links) {
   ensure(hash.test(previous) && previous===sha(JSON.stringify(links)),'previous-evidence');
 }
 function checkDistinct(one,two) {
-  ensure(['Id','Name','root','disk','diskId'].every(k=>one[k].toLowerCase()!==two[k].toLowerCase()),'reused-guest');
+  // Hyper-V differencing disks can inherit the same parent identifier. Each
+  // identifier is verified in its own machine, ready and retirement records.
+  ensure(['Id','Name','root','disk','runId'].every(k=>one[k].toLowerCase()!==two[k].toLowerCase()),'reused-guest');
 }
 function combinedResult(output) {
   return output.restore || output.offline==='failed'?'failed':output.phase==='relaunch'?'passed-local':'in-progress';
@@ -185,8 +192,7 @@ function attest(state, output, root) {
     path.isAbsolute(guestRoot) && commit.test(guestRevision) && commit.test(revision),'scope');
   const links=output.links;
   const first=batch(root,state.journey,'desktop-qa-linked',revision,started,0,links);
-  const pair=registration(first,revision,forward);
-  verifiedSource(guestRoot,guestRevision,pair);
+  const pair=verifiedSource(guestRoot,guestRevision,registration(first,revision,forward));
   Object.assign(output,{revision,guestRevision,...pair,journey:'passed-local'});
   let since=first.end, previousGuest;
   const prior=state.confirmed||[];
@@ -233,7 +239,7 @@ if (require.main===module) {
       attest(state,out,path.resolve(__dirname,'../..'));
       // Failure of restoration always fails the final result. The intermediate
       // command only checks whether a separate Relaunch measurement is safe.
-      if (state.phase==='relaunch' && out.result!=='passed-local') process.exitCode=1;
+      if (out.result==='failed') process.exitCode=1;
     }
   } catch {
     out.reason='incomplete-or-mismatched-evidence';
