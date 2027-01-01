@@ -29,7 +29,7 @@ function git(...args) {
   return result.stdout;
 }
 
-function verify(body, revision, renderer) {
+function verify(body, revision, renderer, linked = false) {
   assert.equal(body.revision, revision);
   assert.equal(body.stage, 'complete');
   assert.equal(body.reset,true);
@@ -48,6 +48,7 @@ function verify(body, revision, renderer) {
     wrongCode:303,wrongRecipient:303,resendCooldown:429,replacedCode:303,replayedCode:410,
     refusedConsent:409, first:result,assignments:1,afterRepeat:1,reopened:['entitlement'],returning:result,
     afterReturn:1,messages:4,elapsedSeconds,expiredCode:410,
+    ...(linked && require('./test-desktop-registration-linked.cjs').validate(body)),
   });
   assert.deepEqual(renderer, {email:3,code:6,resend:1,consent:1,emptyConsentBlocked:true,duplicateBlocked:true,
     browserNetworkResponses:0,profileRemoved:true});
@@ -138,7 +139,8 @@ function browserPackage(env, vendor, exists = fs.existsSync, common = () =>
 }
 
 async function run(report) {
-  assert.deepEqual(process.argv.slice(2), ['--prepare-and-run']);
+  const linked = process.argv[3] === '--with-client' && require('./test-desktop-registration-linked.cjs');
+  assert.deepEqual(process.argv.slice(2), linked ? ['--prepare-and-run','--with-client'] : ['--prepare-and-run']);
   const config = qa.options(['--prepare-and-run'], {
     EDITORLM_TEST_WSL_DISTRO: process.env.EDITORLM_TEST_WSL_DISTRO || 'Ubuntu-22.04',
   });
@@ -147,7 +149,8 @@ async function run(report) {
   const clean = () => git('rev-parse','HEAD').trim() === revision && !git('status','--porcelain','--untracked-files=all');
   assert.ok(clean());
   report.revision = revision;
-  const source = qa.material(revision,false,true);
+  if (linked) report.source = linked.source(git, revision);
+  const source = qa.material(revision,false,true,!!linked);
   const script = git('show',revision+':gateway/account-service/email-code.js').replaceAll('\r\n','\n');
   const vendor = path.join(root,'vendor/rtf-markdown-editor');
   const pkg = browserPackage(process.env, vendor);
@@ -208,14 +211,29 @@ async function run(report) {
     child.stdin.end();
     const status = await done;
     if (final && /^[a-z]{2,20}$/.test(final.stage)) report.worker = final.stage;
-    if (final?.location && /^test-(?:accounts-auth|desktop-registration(?:-controller|-journey-flow)?)\.cjs:\d+:\d+$/.test(final.location))
+    if (final?.location && /^(?:test-(?:accounts-auth|desktop-registration(?:-controller|-journey-flow|-client-flow)?)|registration-client)\.cjs:\d+:\d+$/.test(final.location))
       report.location = final.location;
     if (Number.isSafeInteger(final?.line)) report.workerLine = final.line;
+    if (linked && ['email-form','smtp','sign-in','desktop-return','code-check','trial-consent','entitlement',
+      'saved-profile','project-update','download-grant','expired-code'].includes(final?.testStep)) report.testStep=final.testStep;
     report.reset = final?.reset === true;
     report.workerSucceeded = status === 0;
   }
   assert.ok(report.workerSucceeded && clean());
-  Object.assign(report, verify(final,revision,renderer), {stage:'complete',result:'passed'});
+  Object.assign(report, verify(final,revision,renderer,!!linked));
+  if (linked) {
+    report.stage = 'registration-verified';
+    const folder = process.env.EDITORLM_TEST_REPORT;
+    const registration = linked.evidence(folder, report);
+    linked.record(folder,registration);
+    report.stage = 'delivery';
+    await linked.verifyDelivery(folder,registration);
+    assert.ok(clean());
+    report.delivery = 'passed-local';
+    report.installation = 'separate-Hyper-V-test';
+    report.visualRestore = 'separate-Hyper-V-test';
+  }
+  Object.assign(report,{stage:'complete',result:'passed'});
 }
 
 module.exports = { verify, browserPackage };
@@ -224,6 +242,11 @@ if (require.main === module) {
   const report = {...base,stage:'setup',result:'failed'};
   run(report).catch(error => {
     report.line = Number(error.stack?.match(/test-desktop-registration-journey\.cjs:(\d+)/)?.[1]) || undefined;
+    if (process.argv[3] === '--with-client' && !['delivery','registration-verified'].includes(report.stage)) {
+      const linked = require('./test-desktop-registration-linked.cjs');
+      const folder = process.env.EDITORLM_TEST_REPORT;
+      linked.record(folder,linked.evidence(folder,report));
+    }
     process.exitCode = 1;
   }).finally(() => {
     fs.writeFileSync(path.join(process.env.EDITORLM_TEST_REPORT,'registration-journey.json'),JSON.stringify(report,null,2)+'\n',

@@ -48,11 +48,22 @@ function clean(revision) {
     git(['status', '--porcelain', '--untracked-files=all']).length === 0;
 }
 
-function material(revision, diagnostic, journey = false) {
+function material(revision, diagnostic, journey = false, linked = false) {
   // A release proof always runs the assertion file from the archive. Local
   // assertions under development are allowed only when no proof is issued.
   const extra = journey ? ['desktop/access/gate.cjs', 'desktop/access/agent-selection.cjs',
     'scripts/test-desktop-registration-journey-flow.cjs', 'scripts/test-desktop-registration-controller.cjs'] : [];
+  if (linked) {
+    if (!journey || diagnostic) throw Error('linked-mode');
+    const { baseRevision, access } = require('./test-desktop-registration-linked.cjs');
+    const archive = git(['archive', '--format=zip', revision, '--', ...source, ...extra,
+      'scripts/test-desktop-registration-offer.py', 'scripts/test-desktop-registration-client-flow.cjs',
+      'desktop/test/registration-client.cjs', 'desktop/access/manual-update.cjs', 'test/projectFixture.ts',
+      'src', 'resources/project-shell', 'resources/Law', 'resources/templates/defaults']);
+    const baseline = git(['archive','--format=zip','--prefix=baseline/',baseRevision,'--',...access]);
+    const details = {revision, bytes:archive.length, baseRevision, baseBytes:baseline.length};
+    return Buffer.concat([Buffer.from(JSON.stringify(details) + '\n'), archive, baseline]);
+  }
   const zip = git(['archive', '--format=zip', revision, '--', ...source, ...extra]);
   const header = JSON.stringify({ revision, ...(journey && { bytes: zip.length }) });
   if (diagnostic) {

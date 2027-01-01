@@ -23,7 +23,7 @@ function cookie(response, name) {
   for (const attr of ['; Secure', '; HttpOnly', '; Path=/']) assert.ok(selected[0].includes(attr));
   return selected[0].split(';')[0];
 }
-async function enroll({sql, check, origin, website, receivedMail, mailCount, recipient, publicKey}) {
+async function enroll({sql, check, origin, website, receivedMail, mailCount, recipient, publicKey, linkedClient, recipientCount}) {
   assert.match(website, /^http:\/\/127\.0\.0\.1:\d{4,5}$/);
   assert.equal(origin, 'https://editorlm.com'); // Existing fixture's origin metadata. Never a network destination.
   const outputFd = Number(process.env.EDITORLM_TEST_FORM_FD);
@@ -46,7 +46,11 @@ async function enroll({sql, check, origin, website, receivedMail, mailCount, rec
   const page = (route, cookie) => request(route, {headers:{cookie}});
   const form = (route, cookie, fields) => request(route, {method:'POST',
     headers:{origin, cookie, 'content-type':'application/x-www-form-urlencoded'}, body:new URLSearchParams(fields)});
-  const post = (route, options) => request(route, options);
+  const linked = linkedClient && require('./test-desktop-registration-client-flow.cjs');
+  const mark = step => { if (linked) console.log('editorlm-qa-step ' + step); };
+  const service = linked && linked.traceService(request,mark);
+  const post = linked ? service.post : (route, options) => request(route, options);
+  const receipts = [];
   const js = await request('/assets/email-code.js');
   assert.equal(js.status, 200);
   const scriptHash = createHash('sha256').update(await js.text()).digest('hex');
@@ -82,23 +86,34 @@ async function enroll({sql, check, origin, website, receivedMail, mailCount, rec
     assert.equal(count, 1);
     return count;
   };
-  async function deliver(previous, target) {
+  async function deliver(previous, target, phase) {
     const message = await receivedMail(previous);
+    if (linked) {
+      assert.equal(receipts.length, previous);
+      assert.ok(target === primary || target === secondary);
+      const count = mailCount(), recipients = recipientCount(previous);
+      const code = linked.receiveCode({message, target, count, previous, recipient:recipient(previous), recipients});
+      receipts.push({phase, recipient:target === primary ? 'desktop' : 'expiry',
+        newMessages:count - previous, recipients, matched:recipient(previous) === target});
+      return code;
+    }
     assert.ok(mailCount() === previous + 1 && recipient(previous) === target);
     const code = message.match(/>(\d{4}-\d{4})</)?.[1];
     assert.ok(code && !/\/verify\?|href\s*=/i.test(message));
     return code;
   }
-  async function send(target, start, connection = '') {
+  async function send(target, start, connection = '', phase = 'signup') {
+    mark('email-form');
     const first = await page(start, connection);
     redirected(first, '/auth/website');
     const jar = [connection, cookie(first, '__Host-editorlm-signin')].filter(Boolean).join('; ');
     const fields = await display(jar, mail, target);
     assert.ok(fields.email === target && fields.csrf && fields.group === '');
     const previous = mailCount();
+    mark('smtp');
     const response = await form(mail, jar, {...fields, ...responseField()});
     redirected(response, '/auth/website');
-    return {jar, code:await deliver(previous,target), csrf:fields.csrf};
+    return {jar, code:await deliver(previous,target,phase), csrf:fields.csrf};
   }
   const noSession = response => assert.ok(!response.headers.getSetCookie().some(row => row.startsWith('__Host-editorlm-session=')));
   async function invalid(session, code) {
@@ -110,6 +125,7 @@ async function enroll({sql, check, origin, website, receivedMail, mailCount, rec
     return response.status;
   }
   async function bind(gate) {
+    mark('sign-in');
     const link = new URL(await gate.begin());
     assert.ok(link.origin === origin && link.pathname === '/auth/connect');
     const bound = await page(link.pathname + link.search, '');
@@ -122,6 +138,7 @@ async function enroll({sql, check, origin, website, receivedMail, mailCount, rec
   }
   async function accept(gate, preflight, response, account) {
     assert.equal(response.status, 303);
+    mark('desktop-return');
     const link = new URL(location(response), origin);
     assert.ok(link.origin === origin && link.pathname + link.search === '/auth/connect/complete?client=editorlm');
     const uri = new URL(decodeURIComponent(link.hash.slice(1)));
@@ -144,18 +161,22 @@ async function enroll({sql, check, origin, website, receivedMail, mailCount, rec
   }
 
   const storage = profile();
-  const launch = () => controller(storage, {origin,publicKey,post});
+  const launch = (afterUpdate = false) => controller(storage, {origin,publicKey,post,
+    ...(linked && (afterUpdate ? {version:'2.7.66'} : {version:'2.7.65',baseline:true}))});
   let expired, delayed, issued, account, first, saved, returning;
   try {
     await check('two isolated SMTP recipients and a fresh request from the Desktop controller', async () => {
       assert.equal(await sql("select count(*) from auth.users where email in ('" + primary + "','" + secondary + "')"), '0');
-      expired = await send(secondary, '/register');
+      mark('sign-in');
+      expired = await send(secondary, '/register', '', 'expiry-control');
       issued = performance.now();
       delayed = await display(expired.jar, codes, expired.code);
       assert.ok(delayed.code === expired.code && !delayed.connect);
+      mark('sign-in');
       first = launch();
       const preflight = await bind(first);
       const session = await send(primary, preflight.path, preflight.connection);
+      mark('code-check');
       account = await id(primary);
       assert.notEqual(account, await id(secondary));
       assert.equal(await ledger(account), '0:0');
@@ -172,9 +193,13 @@ async function enroll({sql, check, origin, website, receivedMail, mailCount, rec
       measures.resendCooldown = denied.status;
       await delay((wait + 1) * 1000);
       const fields = await display(session.jar, resend);
+      const beforeResend = mailCount();
+      assert.equal(beforeResend, 2);
+      mark('smtp');
       const resent = await form(resend, session.jar, {...fields, ...responseField()});
       redirected(resent, '/auth/website?notice=resent');
-      const replacement = await deliver(2,primary);
+      const replacement = await deliver(beforeResend,primary,'replacement');
+      mark('code-check');
       assert.ok(replacement !== session.code);
       measures.replacedCode = await invalid(session,session.code);
       const values = await display(session.jar, codes, replacement);
@@ -188,6 +213,7 @@ async function enroll({sql, check, origin, website, receivedMail, mailCount, rec
       measures.replayedCode = replay.status;
       assert.equal(await ledger(account),'0:0');
       const jar = browser + '; ' + preflight.connection;
+      mark('trial-consent');
       const consent = await display(jar, trial);
       assert.ok(consent.csrf && consent.connect && consent.selection === 'default' && consent.consent === 'yes');
       const rejected = await form(trial, jar, {...consent, consent:'no'});
@@ -197,35 +223,55 @@ async function enroll({sql, check, origin, website, receivedMail, mailCount, rec
       assert.deepEqual(first.calls, ['start']);
       const activated = await form(trial, jar, consent);
       measures.first = await accept(first, preflight, activated, account);
+      mark('entitlement');
       measures.assignments = await active(account);
       await form(trial,jar,consent);
       measures.afterRepeat = await active(account);
       first.close();
     });
     await check('saved entitlement is rechecked without another login and returning sign-in has one grant', async () => {
+      mark('saved-profile');
       saved = launch();
       await saved.verify(account);
       assert.deepEqual(saved.calls, ['entitlement']);
       assert.equal(saved.opened.length,0);
       measures.reopened = saved.calls;
       saved.close();
+      if (linked) {
+        mark('project-update');
+        const {runClient} = require('../desktop/test/registration-client.cjs');
+        Object.assign(measures, await service.run({storage,origin,publicKey,account}, runClient));
+        assert.equal(await active(account), 1);
+        assert.equal(mailCount(),3);
+      }
       storage.clear();
       await delay(61000); // A fresh login must honor the actual per-address cooldown.
-      returning = launch();
+      returning = launch(true);
       const next = await bind(returning);
-      const resumed = await send(primary,next.path,next.connection);
+      const resumed = await send(primary,next.path,next.connection,'returning');
+      mark('code-check');
       const fields = await display(resumed.jar,codes,resumed.code);
       const approved = await form(codes,resumed.jar,fields);
       measures.returning = await accept(returning,next,approved,account);
+      mark('entitlement');
       measures.afterReturn = await active(account);
       measures.messages = mailCount();
       assert.equal(measures.messages,4);
+      if (linked) {
+        measures.smtp = receipts;
+        measures.verifiedLeases = service.verifiedLeases();
+        assert.equal(measures.verifiedLeases, 7); // Includes the return sign-in at the target version.
+      }
       returning.close();
       storage.clear();
     });
     await check('a real 900-second expiry rejects the delayed code and issues no credit', async () => {
+      mark('expired-code');
       await render({action:'waiting-for-expiry'});
-      await delay(Math.max(0, issued + 902000 - performance.now()));
+      const waiting = performance.now();
+      if (linked) measures.beforeExpiryMs = Math.round(waiting - issued);
+      await delay(Math.max(0, issued + 902000 - waiting));
+      if (linked) measures.expiryWaitMs = Math.round(performance.now() - waiting);
       measures.elapsedSeconds = Math.floor((performance.now() - issued) / 1000);
       assert.ok(measures.elapsedSeconds >= 900);
       const response = await form(codes, expired.jar, delayed);

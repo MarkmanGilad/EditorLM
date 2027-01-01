@@ -104,6 +104,9 @@ for (const id of ['capabilities/state','capabilities/signatures','capabilities/c
   fs.writeFileSync(dest,result.outputText,{flag:'wx'});
 }
 require('./scripts/prepare-accounts-baseline.cjs');
+if (process.env.EDITORLM_TEST_LINKED_CLIENT === '1') {
+  require('./desktop/test/registration-client.cjs').compileProject(ts, opt.options);
+}
 """
 
 
@@ -133,7 +136,11 @@ def execute(args, env, cwd, timeout=120, forms=False):
         proc.wait()
         raise
     if proc.returncode:
-        match = re.search(rb"test-(?:accounts-auth|desktop-registration(?:-journey-flow|-controller)?)\.cjs:\d{1,5}:\d{1,4}", err)
+        if forms:
+            steps = re.findall(rb"^editorlm-qa-step ([a-z-]{1,24})$", out, flags=re.M)
+            if steps:
+                STATE["testStep"] = steps[-1].decode()
+        match = re.search(rb"(?:test-(?:accounts-auth|desktop-registration(?:-journey-flow|-controller|-client-flow)?)|registration-client)\.cjs:\d{1,5}:\d{1,4}", err)
         if match:
             STATE["location"] = match[0].decode()
         frames = re.findall(rb'File "[^"\n]*/([a-zA-Z_][a-zA-Z0-9_]{0,60}\.py)", line (\d{1,5})', err)
@@ -234,6 +241,29 @@ def stage_source(target, diagnostic, journey=False):
             ensure(not stat.S_ISLNK(item.external_attr >> 16))
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(archive.read(item))
+    if journey and "baseRevision" in header:
+        base = header.pop("baseRevision")
+        ensure(base == "e96385aa763d3764c37c7da628b886b6b2e687ee")
+        length = header.pop("baseBytes")
+        ensure(type(length) is int and 0 < length < 1_000_000)
+        data = sys.stdin.buffer.read(length)
+        ensure(len(data) == length and not (target/"baseline").exists())
+        expected = {f"baseline/desktop/access/{name}.cjs" for name in
+                    ("gate", "agent-selection", "updates", "lease", "update-status", "manual-update")}
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            ensure(archive.comment == base.encode())
+            for item in archive.infolist():
+                if item.is_dir():
+                    continue
+                ensure(item.filename in expected and 0 < item.file_size < 1_000_000)
+                ensure(not stat.S_ISLNK(item.external_attr >> 16))
+                expected.remove(item.filename)
+                dest = target/item.filename
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with dest.open("xb") as stream:
+                    stream.write(archive.read(item))
+            ensure(not expected and (target/"desktop/test/registration-client.cjs").is_file())
+        STATE["baseRevision"] = base
     if diagnostic:
         (target/"scripts/test-desktop-registration.cjs").write_bytes(base64.b64decode(header["fixture"], validate=True))
     else:
@@ -384,6 +414,8 @@ def work(mode, location, scratch):
         return
     STATE["stage"] = "source"
     stage_source(repo, mode == "diagnose", mode == "journey")
+    if "baseRevision" in STATE:
+        env["EDITORLM_TEST_LINKED_CLIENT"] = "1"
     STATE["stage"] = "preparation"
     registration(scratch, repo, env, *unpack(scratch, folder, env, repo), journey=mode == "journey")
 
