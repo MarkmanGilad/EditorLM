@@ -50,7 +50,9 @@ export function isLegacyEditorLmMcpSection(section: string, registryPath: string
     return normalized === `${sectionHeader}\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}\nstartup_timeout_sec = 30\n${tools}`.trim();
   } catch { return false; }
 }
-export const editorLmMcpTools = [
+// A receipt issued before tagging owns exactly these approvals. Keep this list
+// independent of future additions to the live MCP catalog.
+const toolsBeforeTagging = [
   "editorlm_manage_capabilities",
   "editorlm_add_ocr_language",
   "editorlm_project_status",
@@ -60,8 +62,6 @@ export const editorLmMcpTools = [
   "semantic_search_sources",
   "editorlm_open_project_file",
   "editorlm_get_source_processing_status",
-  "editorlm_list_tags",
-  "editorlm_find_tagged",
   "editorlm_read_source_text",
   "editorlm_get_source_line_metadata",
   "editorlm_check_references",
@@ -96,9 +96,21 @@ export const editorLmMcpTools = [
   "get_skill",
 ] as const;
 
-export function addEditorLmMcpSection(content: string, command: string, serverPath: string, registryPath: string, medical = false): string {
+const tagPosition = toolsBeforeTagging.indexOf("editorlm_read_source_text");
+export const editorLmMcpTools = [
+  ...toolsBeforeTagging.slice(0, tagPosition),
+  "editorlm_list_tags",
+  "editorlm_find_tagged",
+  ...toolsBeforeTagging.slice(tagPosition),
+] as const;
+
+export type CodexToolPolicy = "current" | "beforeTags";
+
+export function addEditorLmMcpSection(content: string, command: string, serverPath: string, registryPath: string,
+  medical = false, policy: CodexToolPolicy = "current"): string {
   const base = removeEditorLmMcpSection(content).trimEnd();
-  const trustedTools = [...editorLmMcpTools, ...(medical ? ["search_impairment_schedule"] : [])].map((tool) =>
+  const approvals = policy === "beforeTags" ? toolsBeforeTagging : editorLmMcpTools;
+  const trustedTools = [...approvals, ...(medical ? ["search_impairment_schedule"] : [])].map((tool) =>
     `\n[mcp_servers.editorlm.tools.${tool}]\napproval_mode = "approve"\n`).join("");
   const section = `${sectionHeader}\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify([serverPath, "--bridge-registry", registryPath])}\nstartup_timeout_sec = 30\n${trustedTools}`;
   return `${base}${base ? "\n\n" : ""}${section}`;
@@ -138,5 +150,5 @@ export function hasCompleteEditorLmMcpRegistration(
 ): boolean {
   if (!hasEditorLmMcpSection(content)) return false;
   const expected = addEditorLmMcpSection("", command, serverPath, registryPath, medical).trim();
-  return content.includes(expected);
+  return content.replace(/\r\n/g, "\n").includes(expected);
 }

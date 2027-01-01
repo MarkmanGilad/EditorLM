@@ -66,14 +66,14 @@ test("real Codex registration identifies first-run runtime failure and verificat
     const maybeFail = async (at: string) => { if (stage === at) throw fault; };
     const module = { exports: {} as { enableEditorLmMcp(context: unknown, registry: string): Promise<unknown> } };
     const dependencies: Record<string, unknown> = {
-      vscode: { workspace: { workspaceFolders: [{ uri: { scheme: "file", fsPath: resolve("fixture") } }] } },
+      vscode: { workspace: { isTrusted: true, workspaceFolders: [{ uri: { scheme: "file", fsPath: resolve("fixture") } }] } },
       "node:fs/promises": { readFile: async () => "fixture configuration" },
       "../core/usageConsent.js": { hasUsageConsent: async () => true, missingHostConsent: async () => [] },
       "../capabilities/projectState.js": { readProjectCapabilities: async () => ({ hosts: ["codex"], enabled: {} }) },
       "./mcpRuntime.js": { installMcpRuntime: async () => { await maybeFail("runtime"); return { serverPath: "server", changed: false }; } },
       "./nodeRuntime.js": { findSqliteCapableNodeRuntime: async () => { await maybeFail("node"); return process.execPath; } },
       "./registrationInventory.js": { trackRegistration: async (_entry: unknown, apply: () => Promise<unknown>) => apply() },
-      "./codexMcpOwnership.js": { updateOwnedCodexRegistration: async () => { await maybeFail("registration"); return true; } },
+      "./codexMcpOwnership.js": { existingTagPolicy: async () => undefined, updateOwnedCodexRegistration: async () => { await maybeFail("registration"); return true; } },
       "./codexMcpConfig.js": { legacyEditorLmBridgeRegistryPaths: () => [], hasCompleteEditorLmMcpRegistration: () => stage !== "verification" },
     };
     runInNewContext(source, { module, exports: module.exports, Error, process: { env: { CODEX_HOME: resolve("fixture") } },
