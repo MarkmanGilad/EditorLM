@@ -11,6 +11,7 @@ import * as fs from "node:fs/promises";
 import * as net from "node:net";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { issueQuestion } from "../shared/issueReport.js";
 
 import { EditorLmAccountService } from "../gateway/accountService.js";
 import { allowanceWarningLevel, type AllowanceWarningLevel } from "../core/allowanceWarnings.js";
@@ -161,17 +162,16 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
     if (request.method === "confirm_issue_report") {
       // No account query or project content access. This is a local prompt only.
       const text = request.params?.summary;
-      if (!isAgentHost(request.host) || typeof text !== "string" || !text.trim() || text.length > 1850
-          || Object.keys(request.params ?? {}).join() !== "summary" || /[\u0000-\u0008\u000b-\u001f\u202a-\u202e\u2066-\u2069]/.test(text)) {
+      if (!isAgentHost(request.host) || (text !== issueQuestion.he && text !== issueQuestion.en)
+          || Object.keys(request.params ?? {}).join() !== "summary") {
         throw codedError("invalid_tool_request", "Invalid report summary.");
       }
       const selection = await readProjectCapabilitiesOptional(workspace);
       if (selection && !selection.hosts.includes(request.host)) throw codedError("capability_provider_not_enabled", "This agent is not enabled for this project.");
-      const he = context.globalState.get("editorlm.interfaceLocale") === "he" || /[\u0590-\u05ff]/.test(text);
-      const action = he ? "שליחת הדיווח" : "Send report";
-      const answer = await vscode.window.showInformationMessage(he ? "האם לשלוח דיווח לצוות EditorLM?" : "Send a report to EditorLM support?",
-        { modal: true, detail: text + "\n\n" + (he ? "יש לוודא שאין בדיווח מידע אישי. הדיווח יישמר עד 90 יום."
-          : "Check for personal data before sending. Reports are kept for up to 90 days.") }, action);
+      const he = context.globalState.get("editorlm.interfaceLocale") === "he" || text === issueQuestion.he;
+      const action = he ? "שליחת הדוח" : "Send report";
+      const answer = await vscode.window.showInformationMessage(he ? issueQuestion.he : issueQuestion.en,
+        { modal: true }, action);
       return answer === action ? "accept" : "decline";
     }
     if (request.method === "project_capabilities") {

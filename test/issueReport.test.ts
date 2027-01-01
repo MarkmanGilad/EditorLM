@@ -1,11 +1,18 @@
 import test from "node:test";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
+import { secureSecretMatch } from "../src/integrations/bridgeSecurity.js";
+import { isAgentHost } from "../src/core/agentHosts.js";
 import assert from "node:assert/strict";
 import { IssueApproval } from "../src/mcp/issueApproval.js";
-import { approvedSupportOrigin, buildIssueReport, IssueReports, issueReportEnvironment, redactIssueText, type IssueConsent, type IssueFetch } from "../src/shared/issueReport.js";
+import { issueQuestion, issueCategories, issueErrorCodes, approvedSupportOrigin, buildIssueReport, IssueReports, issueReportEnvironment, redactIssueText, type IssueConsent, type IssueFetch } from "../src/shared/issueReport.js";
 import { editorLmMcpTools } from "../src/integrations/codexMcpConfig.js";
 
 const env = { appVersion: "2.7.49", agentHost: "codex", osFamily: "windows" as const, osVersion: "10.0.26000", arch: "x64" };
-const context = { title: "שמירת קובץ", description: "העורך נסגר באמצע שמירה", failedAction: "Save", errorCode: "EPERM" };
+const context = { category: "save", language: "he", errorCode: "EPERM" };
+const savedReport = { title: "Saving a file failed", description: "EditorLM could not complete the operation.",
+  failedAction: "Saving a file", errorCode: "EPERM", ...env };
 const origin = "https://test-account.editorlm.com";
 const ok = () => Response.json({ status: "received", supportNumber: "ELM-ABCD-2345", delivery: "pending" }, { status: 201 });
 
@@ -17,22 +24,38 @@ test("support URLs allow only installed, explicit account origins and reports ha
   assert.ok(!editorLmMcpTools.some(tool => tool.endsWith("_issue_report")));
 });
 
-test("redact Hebrew and Latin paths, contact details and credentials without attaching project data", () => {
+test("closed reporting rejects free text, including names, paths, contact details and credentials", () => {
   const raw = ["בC:\\Users\\Private User\\My case.pdf", "ב/Users/private/Documents/a.txt", "work/Private document.pptx",
     "\\\\files\\private\\case.docx", "secret@example.org", "token=supersecret", "Bearer ghp_" + "z".repeat(30),
     "https://private.invalid/?token=xyz", "קוד אימות 0000-0000", "סיסמה: פלא", "192.168.10.1", "050-0000000",
     "Authorization: Basic data", "Cookie: private=1; extra=another", "סודי.docx", "טקסט\u202e עברי"].join("\n");
   const safe = redactIssueText(raw);
   assert.doesNotMatch(safe, /private|secret@|supersecret|ghp_|xyz|0000|פלא|192|Basic|another|סודי|\u202e/i);
-  assert.match(safe, /טקסט עברי/);
-  assert.deepEqual(buildIssueReport(context, env), { ...context, ...env });
+  assert.equal(safe, "");
+  for (const key of ["title", "description", "category", "language", "errorCode", "failedAction", "OS", "arch", "agentHost", "appVersion", "osFamily", "osVersion"]) {
+    for (const value of [raw, "PrivatePerson", "הערת משתמש", "123456789", "__proto__", "constructor", null, {}, false, ["save"]]) {
+      assert.throws(() => buildIssueReport({ ...context, [key]: value }, env), { code: "invalid_tool_request" });
+    }
+  }
+  const hostile = { appVersion: "2.8.0-privateOwner", agentHost: "codex-privateOwner",
+    osFamily: "privateOwner", osVersion: "6.8.4-privateOwner", arch: "x64-privateOwner", title: "privateOwner", cookie: raw };
+  const report = buildIssueReport(context, hostile as typeof env);
+  assert.deepEqual(report, { ...savedReport, appVersion: "unknown", agentHost: "unknown", arch: "unknown", osFamily: "unknown", osVersion: "unknown" });
+  for (const code of ["source_index_failed", "source_ocr_failed", "account_unavailable", "update_failed"]) {
+    assert.equal(buildIssueReport({ category: "other", errorCode: code }, env).errorCode, code);
+  }
+  for (const category of issueCategories) for (const errorCode of issueErrorCodes) {
+    const { title, description, failedAction } = buildIssueReport({ category, errorCode }, env);
+    assert.ok(title && title.length <= 140 && description && description.length <= 600 && failedAction && failedAction.length <= 100);
+  }
+  assert.deepEqual(buildIssueReport(context, env), savedReport);
   for (const extra of [{ url: origin }, { credentials: "none" }, { errorCode: "x=y" }, { errorCode: "f".repeat(48) }, { rawLog: "x" }]) {
     assert.throws(() => buildIssueReport({ ...context, ...extra }, env), { code: "invalid_tool_request" });
   }
 });
 
 test("restricted-mode bridge explains the block in the report language without sending or disclosing the error", async () => {
-  for (const report of [context, { title: "Editor stopped", description: "Unable to save" }]) {
+  for (const report of [context, { category: "save", language: "en" }]) {
     let posts = 0;
     const fallback = new IssueApproval(() => assert.fail("unexpected host request"), async () => {
       throw Object.assign(Error("private workspace path"), { code: "workspace_trust_required" });
@@ -43,7 +66,7 @@ test("restricted-mode bridge explains the block in the report language without s
     const result = await reports.submit(draft.report_id, draft.content_sha256);
     assert.equal(result.status, "not_sent");
     assert.equal(result.reason, "workspace_trust_required");
-    assert.equal(result.formUrl, origin + "/support/report");
+    assert.doesNotMatch(JSON.stringify(result), /formUrl|טופס|support form|https?:/);
     assert.match(result.message ?? "", report === context ? /מצב מוגבל/ : /Restricted Mode/);
     assert.doesNotMatch(JSON.stringify(result), /private workspace path/);
     assert.equal(posts, 0);
@@ -79,8 +102,9 @@ test("decline, cancelled requests, broken or missing confirmation cannot send", 
     const d = reports.prepare(context);
     const reply = await reports.submit(d.report_id, d.content_sha256, false, stop.signal);
     assert.equal(calls, 0);
+    await assert.rejects(reports.submit(d.report_id, d.content_sha256), { code: "issue_report_not_found" });
     if (mode === "decline" || mode === "cancel") assert.equal(reply.status, "cancelled");
-    else { assert.equal(reply.status, "not_sent"); assert.equal(reply.formUrl, origin + "/support/report"); }
+    else { assert.equal(reply.status, "not_sent"); assert.equal(reply.reason, "approval_unavailable"); }
   }
 });
 
@@ -96,17 +120,34 @@ test("the first successful receipt clears the draft and a lost response retries 
     if (requests.length === 1) throw Error("lost reply");
     return ok();
   };
-  const reports = new IssueReports(env, async summary => { assert.match(summary, /EPERM/);
-    assert.match(summary, /EditorLM 2\.7\.49 · codex · windows 10\.0\.26000 · x64/); approvals++; return "accept"; }, send, Date.now, origin);
+  const reports = new IssueReports(env, async summary => {
+    assert.equal(summary, issueQuestion.he);
+    approvals++;
+    return "accept";
+  }, send, Date.now, origin);
   const d = reports.prepare(context);
+  assert.equal(d.summary, issueQuestion.he);
+  const inspect = () => reports.submit(d.report_id, d.content_sha256, false, undefined, true);
+  await assert.rejects(reports.submit(d.report_id, d.content_sha256, true, undefined, true), { code: "invalid_tool_request" });
+  const details = await inspect();
+  assert.equal(details.status, "details");
+  assert.match(details.notice, /אקראי.*אינו מזהה משתמש/);
+  assert.equal(createHash("sha256").update(JSON.stringify(details.payload)).digest("hex"), d.content_sha256);
+  assert.deepEqual(details.payload.report, savedReport);
+  assert.match(details.payload.attemptId, /^[0-9a-f]{64}$/);
+  const snapshot = JSON.stringify(details.payload);
+  details.payload.report.title = "private local mutation";
+  assert.equal(approvals, 0);
+  assert.deepEqual(requests, []);
   const submit = () => reports.submit(d.report_id, d.content_sha256);
   assert.equal((await submit()).status, "unconfirmed");
   assert.deepEqual(await submit(), { status: "received", supportNumber: "ELM-ABCD-2345", delivery: "pending" });
   assert.equal(approvals, 1);
   assert.equal(requests[0], requests[1]);
+  assert.equal(requests[0], snapshot);
   const payload = JSON.parse(requests[0]);
   assert.deepEqual(Object.keys(payload).sort(), ["attemptId", "channel", "report"]);
-  assert.deepEqual(payload.report, { ...context, ...env });
+  assert.deepEqual(payload.report, savedReport);
   await assert.rejects(submit(), { code: "issue_report_not_found" });
 });
 
@@ -130,13 +171,14 @@ test("host confirmation accepts only a matching form response with a deliberate 
   assert.equal(await approval.request("test"), "unavailable");
   approval.initialize({ capabilities: { elicitation: { form: {} } } });
   for (const value of [undefined, false, "true", true]) {
-    const waiting = approval.request("תקלת ניסיון");
+    const waiting = approval.request(issueQuestion.he);
+    assert.equal(last.params.message, issueQuestion.he);
     assert.equal(last.params.requestedSchema.properties.send.default, false);
     approval.respond({ id: "different", result: { action: "accept", content: { send: true } } });
     approval.respond({ id: last.id, result: { action: "accept", content: { send: value } } });
     assert.equal(await waiting, value === true ? "accept" : "decline");
   }
-  const waiting = approval.request("retry");
+  const waiting = approval.request(issueQuestion.en);
   approval.cancel();
   assert.equal(await waiting, "decline");
 });
@@ -151,4 +193,136 @@ test("a report exposes only the issue to the agent and restricts automatic metad
   const draft = session.prepare(context);
   assert.doesNotMatch(draft.summary, /2\.7\.49|10\.0\.26000|windows|codex|x64/);
   session.clear();
+});
+
+test("both approval paths show one line only and never turn silence or stale responses into consent", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const language of ["he", "en"] as const) {
+    const question = issueQuestion[language];
+    assert.match(question, language === "en" ? /technical information only.*personal details.*documents or chats/ : /מידע טכני בלבד.*פרטים אישיים.*מהמסמכים ומהשיחה/);
+    assert.doesNotMatch(question, /\n|EPERM|codex|Windows|attempt|מזהה/);
+    let last: any, requests = 0, sent = 0;
+    const approval = new IssueApproval(request => { last = request; }, async text => {
+      requests++;
+      assert.equal(text, question);
+      return "decline";
+    });
+    assert.equal(await approval.request("private stale summary"), "unavailable");
+    assert.equal(await approval.request(question), "decline");
+    assert.equal(requests, 1);
+    approval.initialize({ capabilities: { elicitation: {} } });
+    const reports = new IssueReports(env, text => approval.request(text), async () => { sent++; return ok(); }, Date.now, origin);
+    const d = reports.prepare({ category: "other", language });
+    const result = reports.submit(d.report_id, d.content_sha256);
+    assert.equal(last.params.message, question);
+    t.mock.timers.tick(90_000);
+    approval.respond({ id: last.id, result: { action: "accept", content: { send: true } } });
+    assert.equal((await result).status, "cancelled");
+    await assert.rejects(reports.submit(d.report_id, d.content_sha256), { code: "issue_report_not_found" });
+    assert.equal(sent, 0);
+    reports.clear();
+  }
+});
+
+test("compiled native bridge prompts only for the two fixed questions in the selected trusted project", async () => {
+  const compiled = await readFile("out/src/integrations/editorLmBridge.js", "utf8");
+  const start = compiled.indexOf("async function handleBridgeLine(");
+  const end = compiled.indexOf("async function handleWorkspaceBridgeRequest(", start);
+  assert.ok(start >= 0 && end > start);
+  const workspace = { isTrusted: true, workspaceFolders: [{ uri: { fsPath: "fixture" } }] };
+  let locale = "en", allow = false, prompts = 0;
+  const handle = runInNewContext(`${compiled.slice(start, end)}; handleBridgeLine`, {
+    vscode: { workspace, window: { showInformationMessage: async (message: string, options: {modal: boolean}, action: string) => {
+      assert.equal(message, locale === "he" ? issueQuestion.he : issueQuestion.en);
+      assert.equal(options.modal, true);
+      assert.deepEqual(Object.keys(options), ["modal"]);
+      assert.equal(action, locale === "he" ? "שליחת הדוח" : "Send report");
+      prompts++;
+      return allow ? action : undefined;
+    } } },
+    cloudIdleSession_js_1: { cloudIdleSession: () => undefined },
+    bridgeSecurity_js_1: { secureSecretMatch }, codedError: (code: string) => Error(code),
+    workspaceIdentity_js_1: { sameWorkspace: (a: string, b: string) => a === b },
+    projectState_js_1: { readProjectCapabilitiesOptional: async () => ({ hosts: ["codex", "claude-code", "github-copilot"] }) },
+    issueReport_js_1: { issueQuestion }, agentHosts_js_1: { isAgentHost },
+  });
+  const request = (host: string, summary: string) => handle(JSON.stringify({
+    method: "confirm_issue_report", secret: "fixture-key", projectRoot: "fixture", host, params: { summary },
+  }), "fixture-key", {}, { globalState: { get: () => locale } });
+  await assert.rejects(request("codex", "legacy free text"), /invalid_tool_request/);
+  await assert.rejects(request("unknown", issueQuestion.en), /invalid_tool_request/);
+  workspace.isTrusted = false;
+  await assert.rejects(request("codex", issueQuestion.en), /workspace_trust_required/);
+  assert.equal(prompts, 0);
+  workspace.isTrusted = true;
+  for (const host of ["codex", "claude-code", "github-copilot"]) {
+    for (locale of ["en", "he"]) {
+      allow = false;
+      assert.equal(await request(host, issueQuestion.en), "decline");
+      allow = true;
+      assert.equal(await request(host, issueQuestion.en), "accept");
+    }
+  }
+  assert.equal(prompts, 12);
+});
+
+test("a definitive refusal retires the attempt even after a lost receipt", async () => {
+  for (let status = 400; status < 500; status++) {
+    if (status === 408) continue;
+    for (const lost of [false, true]) {
+      const sent: string[] = [];
+      let approvals = 0;
+      const client = new IssueReports(env, async () => { approvals++; return "accept"; }, async (_url, init) => {
+        sent.push(String(init.body));
+        if (lost && sent.length === 1) throw Error("missing response");
+        return new Response(null, { status });
+      }, Date.now, origin);
+      const first = client.prepare(context);
+      const submit = () => client.submit(first.report_id, first.content_sha256);
+      if (lost) assert.equal((await submit()).status, "unconfirmed");
+      assert.equal((await submit()).status, "not_sent");
+      await assert.rejects(submit(), { code: "issue_report_not_found" });
+      assert.equal(approvals, 1);
+      assert.equal(sent.length, lost ? 2 : 1);
+      assert.equal(new Set(sent).size, 1);
+      const next = client.prepare(context);
+      assert.equal((await client.submit(next.report_id, next.content_sha256)).status, "not_sent");
+      assert.equal(approvals, 2);
+      assert.notEqual(JSON.parse(sent[0]).attemptId, JSON.parse(sent.at(-1)!).attemptId);
+    }
+  }
+});
+
+test("ambiguity after one identical retry requires new consent for the same ID, including HTTP 408", async () => {
+  for (const status of [408, 503, 0]) {
+    let approvals = 0;
+    const sent: string[] = [];
+    const client = new IssueReports(env, async () => { approvals++; return "accept"; }, async (_url, init) => {
+      sent.push(String(init.body));
+      if (!status) throw Error("connection lost");
+      return new Response(null, { status });
+    }, Date.now, origin);
+    const draft = client.prepare(context);
+    const submit = () => client.submit(draft.report_id, draft.content_sha256);
+    const first = await submit();
+    assert.equal(first.status, "unconfirmed");
+    assert.equal(first.requiresApproval, false);
+    const details = await client.submit(draft.report_id, draft.content_sha256, false, undefined, true);
+    assert.equal(details.status, "details");
+    assert.equal(sent.length, 1);
+    const second = await submit();
+    assert.equal(second.status, "unconfirmed");
+    assert.equal(second.requiresApproval, true);
+    assert.equal(approvals, 1);
+    assert.deepEqual(sent, [JSON.stringify(details.payload), JSON.stringify(details.payload)]);
+    const third = await submit();
+    assert.equal(third.status, "unconfirmed");
+    assert.equal(third.requiresApproval, true);
+    assert.equal(approvals, 2);
+    assert.equal(sent.length, 3);
+    assert.equal(new Set(sent).size, 1);
+    const cancelled = await client.submit(draft.report_id, draft.content_sha256, true);
+    assert.deepEqual(cancelled, { status: "cancelled", previouslyAttempted: true });
+    await assert.rejects(submit(), { code: "issue_report_not_found" });
+  }
 });

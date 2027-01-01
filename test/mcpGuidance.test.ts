@@ -114,7 +114,11 @@ for (const host of ['codex', 'claude-code', 'github-copilot'] as const) {
         replies.set(id, { resolve, reject, timer });
         child!.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
       });
-      assert.equal((await call('initialize', {})).result.serverInfo.name, 'editorlm');
+      const initialized = (await call("initialize", {})).result;
+      assert.equal(initialized.serverInfo.name, "editorlm");
+      assert.match(initialized.instructions, /once for each new EditorLM failure.*even without a user request/);
+      assert.match(initialized.instructions, /refusal or silence.*מידע טכני בלבד.*explicit native approval/);
+      assert.match(initialized.instructions, /Never fill an older text form/);
       for (const method of Object.keys(bodies)) {
         for (const withDrop of method === 'get_skill' ? [false] : [false, true]) {
           dropped = withDrop ? [{ id: 'optional.fixture', version: '1.0.0', reason: 'access unavailable' }] : [];
@@ -180,6 +184,15 @@ for (const host of ['codex', 'claude-code', 'github-copilot'] as const) {
           ["editorlm_list_tags", "editorlm_find_tagged"]);
         assert.deepEqual(listed.result.tools.filter((item: { name: string }) => item.name.endsWith("_issue_report")).map((item: { name: string }) => item.name),
           ["editorlm_prepare_issue_report", "editorlm_submit_issue_report"]);
+        const prepareReport = listed.result.tools.find((tool: any) => tool.name === "editorlm_prepare_issue_report");
+        assert.ok(prepareReport.description.startsWith(initialized.instructions));
+        assert.equal(prepareReport.inputSchema.additionalProperties, false);
+        assert.deepEqual(prepareReport.inputSchema.required, ["category"]);
+        assert.deepEqual(Object.keys(prepareReport.inputSchema.properties), ["category", "error_code", "language"]);
+        assert.ok(prepareReport.inputSchema.properties.category.enum.includes("other"));
+        assert.ok(prepareReport.inputSchema.properties.error_code.enum.includes("EPERM"));
+        const submitReport = listed.result.tools.find((tool: any) => tool.name === "editorlm_submit_issue_report");
+        assert.equal(submitReport.inputSchema.properties.show_details.const, true);
         const plan = await readFile(join(process.cwd(), 'Docs/Archive/Corrections/08A_Tool_Description_Revision.md'), 'utf8');
         const openings = new Map([...plan.matchAll(/^\| `([^`]+)` \| ([^|]+) \|$/gm)].map(match => [match[1], match[2]]));
         openings.set('editorlm_list_tags', 'List project tags and counts only when the user asks about saved tags.');
@@ -200,7 +213,7 @@ for (const host of ['codex', 'claude-code', 'github-copilot'] as const) {
         openings.set('editorlm_set_transcription_provider', "Set the project's default transcription provider for new recordings, only when the user asks.");
         openings.set('editorlm_transcribe_source', 'Transcribe one registered audio or video source (audio track only).');
         openings.set('editorlm_select_active_transcript', "Make another provider's finished comparison transcript the searched and cited one, only when the user chooses it.");
-        openings.set('editorlm_prepare_issue_report', 'When the user wants to report an EditorLM failure, prepare a local, session-only summary.');
+        openings.set('editorlm_prepare_issue_report', 'Offer a technical report once for each new EditorLM failure you observe, even without a user request.');
         openings.set('editorlm_submit_issue_report', 'Request native user confirmation to send a prepared report to EditorLM support.');
         for (const tool of listed.result.tools) {
           if (!['get_skill', 'get_project_workflow', 'get_skill_reference'].includes(tool.name)) assert.equal(tool.description.match(/^.*?[.!?](?:\s|$)/s)?.[0].trim(), openings.get(tool.name), tool.name);

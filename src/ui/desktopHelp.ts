@@ -118,7 +118,7 @@ export function desktopHelpHtml(locale: string, hosts: readonly AgentHost[], ima
       <button type="button" class="plain" data-guide="topics">${t("All help topics","כל נושאי העזרה")}</button></div>
     </section>${guide.panels}
     <details><summary>${t("Report a problem", "דיווח על תקלה")}</summary>
-      <p>${t("Ask your assistant to report the problem. Review the summary and confirm before sending. Keep the receipt number.", "אפשר לבקש מהסוכן לדווח על תקלה. לפני השליחה בדקו את התיאור ואשרו אותו. כדאי לשמור את מספר הדיווח.")}</p>
+      <p>${t("Your assistant offers a technical report for each new problem it detects in EditorLM. It excludes personal details and document or chat content. Ask for details before approving. Keep the receipt number after sending.", "הסוכן מציע לדווח על כל תקלה חדשה שהוא מזהה ב־EditorLM. הדוח טכני בלבד, בלי פרטים אישיים או תוכן מהמסמכים ומהשיחה. אפשר לבקש פירוט לפני אישור השליחה. לאחר השליחה כדאי לשמור את מספר הדיווח.")}</p>
       <p>${t("If the assistant is unavailable, use the form. Leave out personal data, document content and passwords.", "אם הסוכן אינו זמין, אפשר לדווח בטופס. אין לכלול מידע אישי, תוכן מסמכים או סיסמאות.")}</p>
       <button type="button" class="plain" data-command="report-issue">${t("Open the support form", "פתיחת טופס הדיווח")}</button>
     </details></main>
