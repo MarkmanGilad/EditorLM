@@ -3,7 +3,10 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 
-const version = value => typeof value === 'string' && /^\d{1,8}(?:\.\d{1,8}){1,3}$/.test(value) ? value : 'unknown';
+// Application and extension metadata use the updater's three-part version
+// format. Only the OS release may have a fourth component.
+const version = value => typeof value === 'string' && /^(?:0|[1-9]\d{0,7})(?:\.(?:0|[1-9]\d{0,7})){2}$/.test(value) ? value : 'unknown';
+const systemVersion = value => typeof value === 'string' && /^\d{1,8}(?:\.\d{1,8}){1,3}$/.test(value) ? value : 'unknown';
 const agentIds = {codex:'openai.chatgpt', claude:'anthropic.claude-code'};
 const issues = Object.freeze({
   source_locked:'קובץ נעול או בשמירה', source_registry_failed:'תקלה ברישום מסמכים',
@@ -60,7 +63,7 @@ function technicalReport({schema,platform,arch,osVersion,base,components,access,
     recent.push({code:sentCode,time});
     if (recent.length>12) recent.shift();
   }
-  return {schema,platform,arch,osVersion:version(osVersion),base:version(base),components:version(components),
+  return {schema,platform,arch,osVersion:systemVersion(osVersion),base:version(base),components:version(components),
     agents:{codex:status(agents.codex),claude:status(agents.claude)},
     tools:{python,node,pandoc,office},access,events:recent,time};
 }
