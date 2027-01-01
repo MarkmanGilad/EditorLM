@@ -1,5 +1,5 @@
 'use strict';
-// Execute the actual controller up to its first component request. Electron,
+// Execute the actual controller up to its first component request by default. Electron,
 // the OS event source and local credential storage are in-memory test doubles.
 // The caller supplies only a loopback POST transport owned by this test.
 const assert = require('node:assert/strict');
@@ -8,8 +8,8 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { randomUUID } = require('node:crypto');
 const { runInNewContext } = require('node:vm');
-const lease = require('../desktop/access/lease.cjs');
 
+const profiles = new WeakSet();
 function profile() {
   const files = new Map(), vault = new Map();
   const safeStorage = {
@@ -31,13 +31,23 @@ function profile() {
     renameSync(from, to) { files.set(to, files.get(from)); files.delete(from); },
     rmSync: key => files.delete(key),
   };
-  return { io, safeStorage, saved: () => JSON.parse(safeStorage.decryptString(io.readFileSync(file))),
+  const fixture = { io, safeStorage, saved: () => JSON.parse(safeStorage.decryptString(io.readFileSync(file))),
     close() { files.delete('/fixture/components-owner.json'); },
     clear() { files.clear(); vault.clear(); } };
+  profiles.add(fixture);
+  return fixture;
 }
 
-function controller(storage, { origin, publicKey, post }) {
-  const root = path.resolve(__dirname, '../desktop/access');
+function controller(storage, {origin, publicKey, post, client, version, baseline = false}) {
+  assert.ok(profiles.has(storage) && typeof baseline === 'boolean');
+  if (version !== undefined || baseline || client) {
+    const current = require('../package-lock.json').version;
+    const derive = offset => current.replace(/\d+$/, value => String(Number(value)+offset));
+    assert.ok(baseline ? version === derive(-1) :
+      version === current || (client && version === derive(60000)), 'wrong QA source version');
+  }
+  const root = path.resolve(__dirname, baseline ? '../baseline/desktop/access' : '../desktop/access');
+  const lease = require(path.join(root,'lease.cjs'));
   const app = Object.assign(new EventEmitter(), {
     getPath: () => '/fixture', getAppPath: () => '/app', requestSingleInstanceLock: () => true,
   });
@@ -50,7 +60,7 @@ function controller(storage, { origin, publicKey, post }) {
   const browser = Promise.withResolvers();
   class BrowserWindow extends EventEmitter {
     webContents = Object.assign(new EventEmitter(), { mainFrame:{}, setWindowOpenHandler(){},
-      send: (_name,_text,phase) => { events.push(phase); if (phase === 'failed' || phase === 'loginFailed') fail(); } });
+      send: (_name,_text,phase) => { events.push(phase); if (['failed','loginFailed','prepareFailed','subscription','signIn','unavailable'].includes(phase)) fail(); } });
     show() {}
     isDestroyed() { return false; }
     isMinimized() { return false; }
@@ -58,14 +68,17 @@ function controller(storage, { origin, publicKey, post }) {
     setAlwaysOnTop(value) { this.pinned = value; }
     async loadFile() { this.webContents.emit('did-finish-load'); }
   }
+  const io = version ? {...storage.io, readFileSync(name) {
+    return name.endsWith('/product-version.json') ? JSON.stringify({version}) : storage.io.readFileSync(name);
+  }} : storage.io;
   const modules = {
     electron: { app, BrowserWindow, safeStorage:storage.safeStorage, ipcMain:new EventEmitter(), powerMonitor:new EventEmitter(),
       shell:{ openExternal(url) { opened.push(url); browser.resolve(url); } } },
-    'node:fs':storage.io, 'node:crypto':require('node:crypto'), 'node:path':path,
+    'node:fs':io, 'node:crypto':require('node:crypto'), 'node:path':path.posix,
     './deployment.json': { origin, publicKey }, './lease.cjs':lease,
     './diagnostics.cjs': { diagnosticAction: () => () => {} },
     './inherited-git-config.cjs': {clearIncompleteGitConfig(){}},
-    './agent-selection.cjs': require('../desktop/access/agent-selection.cjs'),
+    './agent-selection.cjs': require(path.join(root,'agent-selection.cjs')),
     './startup-timing.cjs': {startupTiming: () => ({ mark(event) { events.push(event); }, own() {} })},
     './updates.cjs': { components() {
       // No component, installer, provider or external program may start here.
@@ -90,14 +103,17 @@ function controller(storage, { origin, publicKey, post }) {
     if (route.endsWith('/entitlement')) grants.push(response.status);
     return response;
   };
+  // Only the additional QA case continues through the controller's broker.
+  // Preserve the normal stopping point of the standalone registration probe.
+  if (client) client.attach({app, proc, modules, BrowserWindow, root});
   const box = {exports:{}};
   const timers = new Set();
   const schedule = (handler, delay) => { const timer = setTimeout(handler, delay); timers.add(timer); return timer; };
   runInNewContext(fs.readFileSync(path.join(root, 'gate.cjs'), 'utf8'), {
-    module:box, __dirname:root, process:proc, fetch, URL, AbortSignal, AbortController,
+    module:box, __dirname:root, process:proc, fetch, URL, AbortSignal, AbortController, global:{},
     setTimeout:schedule, clearTimeout, require:id => modules[id] || {},
   });
-  void box.exports.unlock().catch(fail);
+  void box.exports.unlock().then(() => { if (client) authorized.resolve(); }, fail);
   async function wait(promise) {
     let timer;
     try {
@@ -114,7 +130,7 @@ function controller(storage, { origin, publicKey, post }) {
       assert.ok(events.includes('authorized'));
       assert.deepEqual(grants, [200]);
       const saved = storage.saved();
-      assert.equal(saved.userId, userId);
+      assert.ok(saved.userId === userId);
       assert.equal(saved.agentSelection, 'openai.chatgpt');
       assert.ok(saved.accessToken && saved.refreshToken && lease.leaseExpiry(saved.lease, publicKey, userId) > Date.now());
       assert.equal(lease.leaseExpiry(saved.lease, publicKey, randomUUID()), 0);
