@@ -832,7 +832,7 @@ async function unlock() {
         }
         if (action === '/diagnostics') {
           if (downloadProgress()?.phase === 'waitingWindows') record('update_windows_waiting');
-          void showDiagnostics();
+          void showDiagnostics(app.getLocale());
           return {opened:true};
         }
         const issue = diagnostics.issueCode(action);
