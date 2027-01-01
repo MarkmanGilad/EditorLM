@@ -48,11 +48,13 @@ function clean(revision) {
     git(['status', '--porcelain', '--untracked-files=all']).length === 0;
 }
 
-function material(revision, diagnostic) {
+function material(revision, diagnostic, journey = false) {
   // A release proof always runs the assertion file from the archive. Local
   // assertions under development are allowed only when no proof is issued.
-  const zip = git(['archive', '--format=zip', revision, '--', ...source]);
-  const header = JSON.stringify({ revision });
+  const extra = journey ? ['desktop/access/gate.cjs', 'desktop/access/agent-selection.cjs',
+    'scripts/test-desktop-registration-journey-flow.cjs', 'scripts/test-desktop-registration-controller.cjs'] : [];
+  const zip = git(['archive', '--format=zip', revision, '--', ...source, ...extra]);
+  const header = JSON.stringify({ revision, ...(journey && { bytes: zip.length }) });
   if (diagnostic) {
     const test = path.join(__dirname, 'test-desktop-registration.cjs');
     if (!fs.lstatSync(test).isFile()) throw Error('fixture');

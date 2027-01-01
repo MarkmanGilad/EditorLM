@@ -112,9 +112,16 @@ def ensure(test):
         raise ValueError("verification")
 
 
-def execute(args, env, cwd, timeout=120):
-    proc = subprocess.Popen(args, cwd=cwd, env=env, start_new_session=True,
-                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+def execute(args, env, cwd, timeout=120, forms=False):
+    # Only the interactive test fixture inherits the private pipe to the
+    # renderer. Keep ordinary test output and provider errors off that pipe.
+    with os.fdopen(os.dup(sys.stdout.fileno()), "wb") as channel:
+        if forms:
+            env = dict(env, EDITORLM_TEST_FORM_FD=str(channel.fileno()))
+        proc = subprocess.Popen(args, cwd=cwd, env=env, start_new_session=True,
+                                pass_fds=(channel.fileno(),) if forms else (),
+                                stdin=sys.stdin if forms else subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         out, err = proc.communicate(timeout=timeout)
     except BaseException:
@@ -126,7 +133,7 @@ def execute(args, env, cwd, timeout=120):
         proc.wait()
         raise
     if proc.returncode:
-        match = re.search(rb"test-(?:accounts-auth|desktop-registration)\.cjs:\d{1,5}:\d{1,4}", err)
+        match = re.search(rb"test-(?:accounts-auth|desktop-registration(?:-journey-flow|-controller)?)\.cjs:\d{1,5}:\d{1,4}", err)
         if match:
             STATE["location"] = match[0].decode()
         frames = re.findall(rb'File "[^"\n]*/([a-zA-Z_][a-zA-Z0-9_]{0,60}\.py)", line (\d{1,5})', err)
@@ -209,9 +216,12 @@ def validate_cache(path, local):
     ensure(not wanted)
 
 
-def stage_source(target, diagnostic):
+def stage_source(target, diagnostic, journey=False):
     header = json.loads(sys.stdin.buffer.readline(64000))
-    raw = sys.stdin.buffer.read(80_000_000)
+    size = header.pop("bytes") if journey else 80_000_000
+    ensure(type(size) is int and 0 < size <= 80_000_000)
+    raw = sys.stdin.buffer.read(size)
+    ensure(not journey or len(raw) == size)
     ensure(re.fullmatch("[0-9a-f]{40}", header["revision"]))
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         ensure(archive.comment == header["revision"].encode())
@@ -294,7 +304,7 @@ def unpack(scratch, folder, env, repo):
     return pg_bin, py, tools/"node"
 
 
-def registration(scratch, repo, env, pg_bin, py, node):
+def registration(scratch, repo, env, pg_bin, py, node, journey=False):
     STATE["stage"] = "service"
     passed, _ = execute([py, "-B", "-c", SERVICE_TESTS, "test_desktop_signin", "test_desktop_lease",
                          "test_desktop_public_trial", "test_desktop_signup_download"],
@@ -317,7 +327,9 @@ def registration(scratch, repo, env, pg_bin, py, node):
         marker = (data/"postmaster.pid").read_text().splitlines()
         ensure(marker[1] == str(data) and marker[3] == port and marker[5] == "127.0.0.1")
         STATE["stage"] = "registration"
-        out, _ = execute([node, "scripts/test-accounts-auth.cjs", "--desktop"], env, repo, timeout=270)
+        route = "--desktop-journey" if journey else "--desktop"
+        out, _ = execute([node, "scripts/test-accounts-auth.cjs", route], env, repo,
+                         timeout=1200 if journey else 270, forms=journey)
         names = re.findall(rb"^ok \d+ - (.+)$", out, flags=re.M)
         [measurement] = re.findall(rb"^editorlm-auth-qa-v1 (.+)$", out, flags=re.M)
         STATE.update(auth=[name.decode() for name in names], observed=json.loads(measurement))
@@ -338,7 +350,7 @@ def work(mode, location, scratch):
     env = {"PATH": "/usr/bin:/bin", "HOME": str(scratch/"home"), "TMPDIR": str(scratch),
            "LC_ALL": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1"}
     (scratch/"wheels.txt").write_text(WHEELS)
-    if mode in {"prepare-and-run", "prepare-tools"}:
+    if mode in {"prepare-and-run", "prepare-tools", "journey"}:
         STATE["stage"] = "preparation"
         download_files(folder, scratch, env)
         validate_cache(folder, folder)
@@ -371,14 +383,14 @@ def work(mode, location, scratch):
     if mode == "check":
         return
     STATE["stage"] = "source"
-    stage_source(repo, mode == "diagnose")
+    stage_source(repo, mode == "diagnose", mode == "journey")
     STATE["stage"] = "preparation"
-    registration(scratch, repo, env, *unpack(scratch, folder, env, repo))
+    registration(scratch, repo, env, *unpack(scratch, folder, env, repo), journey=mode == "journey")
 
 
 def main():
     mode, location = sys.argv[1:]
-    ensure(mode in {"offline", "prepare-and-run", "prepare-tools", "check", "diagnose"})
+    ensure(mode in {"offline", "prepare-and-run", "prepare-tools", "check", "diagnose", "journey"})
     ensure(sys.version_info[:2] == (3, 10) and platform.machine() == "x86_64" and os.getuid() > 0)
     ensure(Path("/tmp").resolve() == Path("/tmp") and shutil.rmtree.avoids_symlink_attacks)
     os.umask(0o077)
