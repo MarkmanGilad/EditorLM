@@ -13,7 +13,8 @@ param(
  [Parameter(Mandatory)][string]$Installer,
  [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$InstallerSha256,
  [Parameter(Mandatory)][string]$Agents,
- [string]$RegistrationContract, [string]$RegistrationSha256, [switch]$StageOnly
+ [string]$RegistrationContract, [string]$RegistrationSha256, [switch]$StageOnly,
+ [object]$PreviousAccess, [switch]$NativeRelaunch, [string]$HostDigest, [switch]$MeasureStartup
 )
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
@@ -48,12 +49,18 @@ function Get-LabSha([string]$file) {
 }
 $labSession=$null
 try {
+ if($NativeRelaunch -and ($StageOnly -or $RegistrationContract -or $RegistrationSha256)){
+   throw 'Installer-only checks never use a registration receipt or a staged guest'
+ }
  if($RegistrationContract -or $RegistrationSha256){
    $summary.registrationEvidence='invalid'
    if(!$RegistrationContract -or !$RegistrationSha256){throw 'Incomplete independent evidence'}
    $verified=node (Join-Path $PSScriptRoot 'offline-update-contract.cjs') $RegistrationContract $RegistrationSha256 $revision
    if($LASTEXITCODE -ne 0 -or $verified -cne 'verified-independent'){throw 'Invalid or unrelated independent evidence'}
    $summary.registrationEvidence='verified-independent'
+ }
+ if($MeasureStartup -and ($NativeRelaunch -or $StageOnly -or $summary.registrationEvidence -cne 'verified-independent')){
+   throw 'Startup diagnostics require independent registration and a new full offline run'
  }
  $versionRx='^(0|[1-9][0-9]{0,7})(\.(0|[1-9][0-9]{0,7})){2}$'
  if($Base -notmatch $versionRx -or $Target -notmatch $versionRx -or [version]$Base -ge [version]$Target){throw 'Expected a forward version pair'}
@@ -85,6 +92,19 @@ try {
     (Get-Item -LiteralPath $record.disk).LinkType -or (Get-Item -LiteralPath $expectedRoot).LinkType){throw 'Not a dedicated isolated update guest'}
  Assert-LabUpdateVM
  $candidate=Get-Item -LiteralPath $Installer
+ if($NativeRelaunch){
+  $entry=Get-Item -LiteralPath (Join-Path $report.FullName 'unattended-host.json')
+  if($entry.LinkType -or $entry.Length -gt 256KB -or $HostDigest -cnotmatch '^[a-f0-9]{64}$' -or
+     (Get-LabSha $entry.FullName) -cne $HostDigest){throw 'Unverified installer-only operator'}
+  $review=Get-Content -Raw -LiteralPath $entry.FullName -Encoding UTF8|ConvertFrom-Json
+  $after=$review.inputs.after
+  $relative="EditorLM\Development\Candidates\$Target-$($after.source.Substring(0,8))\windows\EditorLM-Setup-$Target.exe"
+  if($review.mode -cne 'relaunch' -or $review.runId -cne $runId -or $review.revision -cne $revision -or
+     $review.cleanSource -ne $true -or $review.artifacts -cne 'passed' -or $review.registration.state -cne 'not-run' -or
+     $review.inputs.before.version -cne $Base -or $review.inputs.before.sha256 -cne $record.setupSha256 -or
+     $after.version -cne $Target -or $after.sha256 -cne $InstallerSha256 -or
+     $candidate.FullName -cne (Join-Path $env:LOCALAPPDATA $relative)){throw 'Unmatched installer-only inputs'}
+ }
  if($candidate.Name -cne ('EditorLM-Setup-'+$Target+'.exe') -or $candidate.LinkType -or
     $candidate.PSIsContainer -or $candidate.Length -lt 1MB -or $candidate.Length -gt 4GB -or
     $candidate.FullName -match '\\(Downloads|EditorLM Updates)\\' -or
@@ -96,8 +116,10 @@ try {
  if($agent.version -notmatch $versionRx -or $audio.version -notmatch $versionRx){throw 'Invalid agent pins'}
  $media=[ordered]@{}
  $media[$candidate.Name]=$InstallerSha256.ToLowerInvariant()
- $media['openai.chatgpt-'+$agent.version+'@win32-x64.vsix']=$agent.windows
- $media['openai.codex-audio-'+$audio.version+'.vsix']=$audio.sha256
+ if(!$NativeRelaunch){
+  $media['openai.chatgpt-'+$agent.version+'@win32-x64.vsix']=$agent.windows
+  $media['openai.codex-audio-'+$audio.version+'.vsix']=$audio.sha256
+ }
  $labSession=New-PSSession -VMId $VMId -Credential $Credential
  $lab=Invoke-Command -Session $labSession -ArgumentList $record.guest,$Base,([bool]$StageOnly),$runId,$VMId.Guid,$record.diskId -ScriptBlock {
   param($folder,$base,$preflight,$run,$identity,$disk)
@@ -147,6 +169,14 @@ try {
   finally{$hash.Dispose()}
  }
  $config=[ordered]@{runId=$runId;vmId=$VMId.Guid;diskId=$record.diskId;base=$Base;target=$Target;sha256=$InstallerSha256.ToLowerInvariant();source=$pins;revision=$revision}
+ if($NativeRelaunch){$config.nativeRelaunch=$true}
+ if($MeasureStartup){$config.measureStartup=$true}
+ if($PreviousAccess){
+  foreach($prop in $PreviousAccess.PSObject.Properties) {
+   if($prop.Name -cnotmatch '^[a-z0-9.-]+[.](js|cjs|html|json|css)$' -or $prop.Value -cnotmatch '^[a-f0-9]{64}$'){throw 'Invalid previous source pin'}
+  }
+  $config.baseAccess=$PreviousAccess
+ }
  $inputs=$config|ConvertTo-Json -Depth 5 -Compress
  $runner=Invoke-Command -Session $labSession -ArgumentList $lab.dir,$inputs -ScriptBlock {
   param($where,$text)
@@ -161,7 +191,7 @@ try {
   [IO.File]::WriteAllText((Join-Path $where 'input.json'),$text,[Text.UTF8Encoding]::new($false))
   $node
  }
- $support=@('windows-update-lab.cjs','windows-update-lab-main.cjs','windows-update-lab-readiness.cjs','windows-update-lab-provider.cjs','windows-update-lab-probe.cjs','scripts\test-report.cjs')
+ $support=@('windows-update-lab.cjs','windows-update-lab-main.cjs','windows-update-lab-readiness.cjs','windows-update-lab-startup.cjs','windows-update-lab-native.cjs','windows-update-lab-provider.cjs','windows-update-lab-probe.cjs','scripts\test-report.cjs')
  foreach($name in $support){
   $src=if($name.StartsWith('scripts\')){Join-Path $repo $name}else{Join-Path $PSScriptRoot $name}
   $dest=Join-Path $lab.dir $name
@@ -191,13 +221,81 @@ try {
  Copy-Item -FromSession $labSession -LiteralPath $result.path -Destination $evidence
  if((Get-LabSha $evidence) -ne $result.digest){throw 'Evidence copy mismatch'}
  $summary.details=Get-Content -Raw -LiteralPath $evidence|ConvertFrom-Json
+ if($MeasureStartup){
+  Assert-LabUpdateVM
+  $trace=Invoke-Command -Session $labSession -ArgumentList $result.path,$lab.dir -ScriptBlock {
+   param($receipt,$where)
+   $ErrorActionPreference='Stop'
+   $root=Join-Path $where 'test-reports'
+   $folder=Get-Item -LiteralPath (Split-Path -Parent $receipt)
+   if($folder.LinkType -or $folder.Parent.LinkType -or $folder.Parent.Parent.FullName -cne $root -or
+      $folder.Name -cnotmatch '^\d{6}-offline-update-[\w-]{6}$'){throw 'Unexpected startup proof location'}
+   $f=Get-Item -LiteralPath (Join-Path $folder.FullName 'startup-observations.json')
+   if($f.LinkType -or $f.Length -gt 2MB -or $f.PSIsContainer){throw 'Unsafe startup proof'}
+   [pscustomobject]@{path=$f.FullName;sha256=(Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash}
+  }
+  $copy=Join-Path $report.FullName 'startup-observations.json'
+  if(Test-Path -LiteralPath $copy){throw 'Existing startup observations'}
+  Copy-Item -FromSession $labSession -LiteralPath $trace.path -Destination $copy
+  $stamp=Get-LabSha $copy
+  if($stamp -ne $trace.sha256){throw 'Startup proof changed in transit'}
+  $data=Get-Content -Raw -LiteralPath $copy -Encoding UTF8|ConvertFrom-Json
+  if($data.schema -cne 'editorlm.qa.startup.v1' -or $data.revision -cne $revision -or
+     $data.runId -cne $runId -or $data.base -cne $Base -or $data.target -cne $Target -or
+     $data.releaseEligible -isnot [bool] -or $data.releaseEligible){throw 'Unrelated startup observations'}
+  $summary['startupObservationsSha256']=$stamp
+ }
  if(!(Test-LabExitSuccess $result.status) -or $summary.details.passed -ne $true -or $summary.details.revision -ne $revision -or $summary.details.runId -cne $runId -or $summary.details.installerSha256 -ne $InstallerSha256){throw 'Guest test failed. Inspect lab-result.json'}
- foreach($step in @('baseVerified','browserCallback','editorReady','cancel','corruptionRejected','verifiedDownload','deferred','saved','handoffStopped','fullInstall','targetVerified','reopened','savedContentAfterExplicitOpen','agentReused')){
+ $steps=@('baseVerified','browserCallback','editorReady','cancel','corruptionRejected','verifiedDownload','deferred','saved','handoffStopped','gateQuit','fullInstall','targetVerified','reopened','savedContentAfterExplicitOpen','agentReused','automaticRestore')
+ if($NativeRelaunch){$steps=@('baseVerified','nativeLauncher','targetVerified','installerTitleSignal','installerRelaunch')}
+ foreach($step in $steps){
    if($summary.details.checks.$step -isnot [bool] -or !$summary.details.checks.$step){throw 'Incomplete guest results'}
  }
  Assert-LabUpdateVM
+ if($NativeRelaunch){
+  # Only the successful installer-only trial leaves an account window open.
+  # Recheck its installer log in the same guest before normal OS shutdown.
+  $witness=$summary.details.native.titleWitness
+  if($witness.logSha256 -cnotmatch '^[0-9a-f]{64}$' -or $witness.version -cne $Target -or
+     $summary.details.native.timedOut -isnot [bool] -or $summary.details.native.timedOut){throw 'Missing title witness'}
+  Invoke-Command -Session $labSession -ArgumentList $record.guest,$runId,$record.diskId,$VMId.Guid,$witness.logSha256,$Target -ScriptBlock {
+   param($folder,$run,$disk,$identity,$pin,$targetVersion)
+   $ErrorActionPreference='Stop'
+   $tmp=Join-Path $folder 'relaunch-temp'
+   if($env:USERNAME -cne 'Tester' -or $env:USERPROFILE -ne 'C:\Users\Tester' -or
+      (Get-Item -LiteralPath $folder).LinkType -or (Get-Item -LiteralPath $tmp).LinkType -or
+      (Test-Path -LiteralPath (Join-Path $env:APPDATA 'EditorLM\desktop-account.bin')) -or
+      @([Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object { $_.OperationalStatus -eq 'Up' -and $_.NetworkInterfaceType -ne 'Loopback'}).Count){throw 'Unexpected guest status'}
+   $marker=Get-Item -LiteralPath (Join-Path $folder 'new-lab.json')
+   if($marker.LinkType -or $marker.Length -gt 1024){throw 'Unverified guest marker'}
+   $m=Get-Content -Raw -LiteralPath $marker.FullName|ConvertFrom-Json
+   if($m.id -cne $identity -or $m.diskId -cne $disk -or $m.runId -cne $run){throw 'Guest identity changed'}
+   $log=@(Get-ChildItem -LiteralPath $tmp -Filter 'Setup Log*.txt' -File -Force)
+   if($log.Count -ne 1 -or $log[0].LinkType -or (Get-FileHash -LiteralPath $log[0].FullName).Hash -ne $pin){throw 'Setup log changed'}
+   $app=Join-Path $env:LOCALAPPDATA 'Programs\EditorLM Desktop'
+   $editor=Join-Path $app 'EditorLM.exe'
+   $product=Join-Path $app 'resources\app\out\editorlm-access\product-version.json'
+   if((Get-Content -LiteralPath $product -Raw|ConvertFrom-Json).version -cne $targetVersion -or
+      @(Get-Process -Name EditorLM -ErrorAction SilentlyContinue|Where-Object {$_.Path -ne $editor -or $_.SessionId -ne 0}).Count -or
+      @(Get-Process -Name 'EditorLM-Setup*',setup,VSCodium,node -ErrorAction SilentlyContinue).Count){throw 'Unexpected guest process'}
+   & (Join-Path $env:WINDIR 'System32\shutdown.exe') /s /t 0
+   if($LASTEXITCODE){throw 'Guest declined orderly shutdown'}
+  }
+  Remove-PSSession -Session $labSession
+  $labSession=$null
+  $end=[datetime]::UtcNow.AddSeconds(90)
+  do{Start-Sleep -Seconds 1;$vm=Get-VM -Id $VMId}while($vm.State -ne 'Off' -and [datetime]::UtcNow -lt $end)
+  if($vm.State -ne 'Off' -or $vm.Name -cne $record.Name -or $vm.Id -ne $VMId -or
+     (Get-VHD -Path $record.disk).Attached){throw 'Normal guest shutdown not confirmed'}
+  $summary['orderlyShutdown']=$true
+ }
  $summary.result='passed'
 } finally {
- if($labSession){Remove-PSSession -Session $labSession}
+ if($labSession){
+  Remove-PSSession -Session $labSession
+  # Allow the transient PowerShell Direct session to finish. Cleanup still
+  # refuses to stop the VM if any editor or installer remains active.
+  if($NativeRelaunch){Start-Sleep -Seconds 4}
+ }
  [IO.File]::WriteAllText($outFile,($summary|ConvertTo-Json -Depth 15),[Text.UTF8Encoding]::new($false))
 }

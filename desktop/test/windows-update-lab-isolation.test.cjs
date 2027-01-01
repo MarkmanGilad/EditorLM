@@ -8,6 +8,162 @@ const path = require('node:path');
 const {randomUUID} = require('node:crypto');
 const {spawnSync} = require('node:child_process');
 
+test('native timing separates the lab digest from the installed launcher without starting a process',async()=>{
+  // Exercise the observer block alone with test doubles for the media, clock,
+  // environment and installed launcher's two public progress callbacks.
+  const source=fs.readFileSync(path.join(__dirname,'windows-update-lab.cjs'),'utf8');
+  const body=source.match(/start=\(async\(\)=>\{([\s\S]*?)\}\)\(\)\.catch\(\(\)=>\{n\.launcherError=true;/);
+  assert.ok(body);
+  const run=require('node:vm').runInNewContext(
+    '(async({n,process,verifyScope,check,digest,media,cfg,tmp,stage,openWindowsUpdate,save,Date})=>{'+body[1]+'})');
+  async function observe({corrupt=false,waiting=false,decline=false}={}){
+    let tick=0, launches=0;
+    const n={}, env={}, media='local-qa.exe', cfg={sha256:'4'.repeat(64)};
+    const exercise=run({
+      n,process:{env,hrtime:{bigint:()=>BigInt(tick)*1000000n}},Date:{now:()=>50000+tick},
+      verifyScope:()=>{tick+=3;},check:(ok,code)=>assert.ok(ok,code),
+      digest:async file=>{assert.equal(file,media);tick+=1024;return corrupt?'wrong':cfg.sha256;},
+      media,cfg,tmp:'guest',stage:phase=>{assert.equal(phase,'native-handoff');tick+=2;},
+      openWindowsUpdate:async(file,hash,callbacks)=>{
+        launches++;
+        assert.equal(file,media);
+        assert.equal(hash,cfg.sha256);
+        assert.deepEqual(Object.keys(callbacks).sort(),['onOpening','onWaiting']);
+        tick+=2048;
+        callbacks.onOpening();
+        if(waiting){tick+=10000;callbacks.onWaiting();}
+        tick+=300;
+        return !decline;
+      },save:()=>{}
+    });
+    if(corrupt){
+      await assert.rejects(exercise,/media-changed/);
+      assert.equal(launches,0);
+      assert.equal(n.launchTiming.launcherCalled,undefined);
+      return;
+    }
+    await exercise;
+    assert.equal(launches,1);
+    assert.equal(n.launcherVerified,true);
+    assert.equal(n.launcherStarted,!decline);
+    const t=n.launchTiming;
+    const expected={armedReceived:0,digestStart:3,digestEnd:1027,launcherCalled:1029,verifiedReceived:3077,
+      ...(waiting?{waitingHint:13077}:{}),launcherReturned:waiting?13377:3377};
+    assert.deepEqual(Object.keys(t),Object.keys(expected));
+    for(const [step,ms] of Object.entries(expected)){
+      assert.equal(t[step].at,50000+ms);
+      assert.equal(t[step].elapsedMs,ms);
+    }
+  }
+  await observe();
+  await observe({waiting:true});
+  await observe({decline:true});
+  await observe({corrupt:true});
+});
+
+test('only the anticipated application shutdown after transfer ends an in-flight observation',async()=>{
+  const {observeLifetime,observeWorkbench}=require('./windows-update-lab-readiness.cjs');
+  const {EventEmitter}=require('node:events');
+  const trial=expected=>{
+    const app=new EventEmitter(), win=new EventEmitter(), log=[];
+    const note=(event,data)=>log.push({event,...data});
+    let lost=false;
+    Object.assign(win,{isDestroyed:()=>lost,isVisible:()=>true,isMinimized:()=>false});
+    const closing=observeLifetime(app,win,note,()=>expected);
+    const close=()=>{lost=true;win.emit('closed');};
+    const observe=()=>observeWorkbench(win,note,()=>{},'before',closing);
+    return {app,win,log,closing,close,observe};
+  };
+  for(const expected of [false,true]) {
+    const t=trial(expected);
+    const main={
+      executeJavaScript:async()=>{t.app.emit('before-quit');t.close();return false;},
+      get framesInSubtree(){throw Error('Access to destroyed renderer');}
+    };
+    t.win.webContents={mainFrame:main};
+    if(expected){
+      await t.observe();
+      assert.deepEqual(t.log.map(e=>e.event),['observed-quit-request','observed-window-closed']);
+    } else {
+      await assert.rejects(t.observe(),/Unplanned window loss/);
+      assert.deepEqual(t.log.map(e=>e.reason),['early-quit','early-window-loss']);
+    }
+  }
+  // Even after the transfer, disappearing without before-quit is a failure.
+  const lost=trial(true);
+  lost.close();
+  assert.throws(lost.closing,/Unplanned window loss/);
+  assert.deepEqual(lost.log,[{event:'error',reason:'early-window-loss'}]);
+  const active=trial(true);
+  active.win.webContents={mainFrame:{executeJavaScript:async()=>false,
+    get framesInSubtree(){throw Error('Observation failed');}}};
+  await assert.rejects(active.observe(),/Observation failed/);
+});
+
+test('two open tabs do not establish visibility if the source is behind a setup tab, hidden or covered',()=>{
+  const {paneGeometry,visiblePair}=require('./windows-update-lab-readiness.cjs');
+  const box=(left,top,width,height)=>({left,top,width,height,right:left+width,bottom:top+height});
+  const node=(...args)=>({checkVisibility:()=>true,getBoundingClientRect:()=>box(...args)});
+  const line={...node(5,45,130,14),textContent:'# QA draft\n\nSaved\u00a0text. Preserved after update.\n'};
+  const editor={...node(0,30,140,120),querySelectorAll:()=>[line],contains:x=>x===line};
+  const tab={...node(0,0,140,30),innerText:'sample.md'};
+  const first={...node(0,0,140,150),querySelectorAll:q=>q==='.monaco-editor'?[editor]:[tab]};
+  const second={...node(141,0,140,150),querySelectorAll:()=>[]};
+  const frame={...node(141,30,140,120),offsetWidth:140,offsetHeight:120,clientLeft:0,clientTop:0,src:'fixture'};
+  let cover=false;
+  const doc={querySelectorAll:q=>q==='iframe'?[frame]:[second,first],
+    elementFromPoint:x=>x>140?frame:cover?tab:line};
+  const tabs={source:1,preview:1,displayed:1,custom:0,groups:[
+    {column:1,focused:true,active:'source-text',tabs:['source-text','welcome']},
+    {column:2,focused:false,active:'preview',tabs:['preview']}]};
+  const panes=()=>require('node:vm').runInNewContext('('+paneGeometry.toString()+')(doc,"fixture",{x:45,y:60})',{doc});
+  assert(visiblePair(tabs,panes()));
+  tabs.groups[0].active='welcome';
+  assert(!visiblePair(tabs,panes()));
+  tabs.groups[0].active='source-text';
+  tab.innerText='EditorLM Setup';
+  assert(!visiblePair(tabs,panes()));
+  tab.innerText='sample.md';
+  cover=true;
+  assert(!visiblePair(tabs,panes()));
+  cover=false;
+  editor.checkVisibility=()=>false;
+  assert(!visiblePair(tabs,panes()));
+  editor.checkVisibility=()=>true;
+  line.textContent='Different text';
+  assert(!visiblePair(tabs,panes()));
+  assert(!JSON.stringify(panes()).includes('Different text'));
+});
+
+test('observations require the visible synthetic Markdown text, with independent notice detection',()=>{
+  const {markdownFrame,previewPoint,reloadVisible}=require('./windows-update-lab-readiness.cjs');
+  const url='vscode-webview://qa/index.html?id=qa&extensionId=vscode.markdown-language-features';
+  assert(markdownFrame(url));
+  for (const invalid of [url.replace('vscode-webview','file'),url.replace('markdown','another'),url.replace('id=qa','x=qa')])
+    assert.equal(markdownFrame(invalid),false);
+  let visible=true;
+  const box=()=>({left:10,top:20,width:60,height:100});
+  const paragraph={textContent:'Saved text.\nPreserved after update.',getBoundingClientRect:box,contains:p=>p===paragraph};
+  const notice={innerText:'Reload',checkVisibility:()=>visible,getBoundingClientRect:box};
+  const lines=[paragraph];
+  const body={querySelectorAll:q=>q==='p'?lines:[notice],elementFromPoint:()=>paragraph};
+  const frame={contentDocument:body,checkVisibility:()=>true,getBoundingClientRect:box};
+  const doc={getElementById:()=>frame,elementFromPoint:()=>frame,querySelectorAll:()=>[]};
+  assert.deepEqual(previewPoint(doc),{x:50,y:90});
+  assert.equal(reloadVisible(doc),false);
+  assert.equal(reloadVisible(doc,true),true);
+  visible=false;
+  assert.equal(reloadVisible(doc,true),false);
+  lines.push(paragraph);
+  assert.equal(previewPoint(doc),null);
+  lines.pop();
+  doc.elementFromPoint=()=>null;
+  assert.equal(previewPoint(doc),null);
+  doc.elementFromPoint=()=>frame;
+  paragraph.textContent='Saved text.';
+  assert.equal(previewPoint(doc),null);
+});
+
 test('cleanup handles a lost Direct session, a locked disk after removal and a claimed name without ready.json',
   {skip:process.platform !== 'win32'}, t => {
   const tmp = fs.realpathSync.native(require('node:os').tmpdir());

@@ -23,14 +23,18 @@ const settings = JSON.parse(fs.readFileSync(join(root,'lab.json'),'utf8'));
 const {origin} = require('./editorlm-access/deployment.json');
 if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || origin !== settings.origin ||
     require.cache[require.resolve('./editorlm-access/gate.cjs')]) throw Error('Unexpected lab configuration');
-const events = join(root,stage+'.events');
+const {repeatId,watchPreparation}=require('./lab-startup.cjs');
+const ordinal=process.env.EDITORLM_LAB_REPEAT;
+const name=repeatId(stage,ordinal);
+if (ordinal && !settings.measureStartup) throw Error('Unexpected repeat');
+const events = join(root,name+'.events');
 const note = (event, fields={}) => fs.appendFileSync(events,JSON.stringify({event,at:Date.now(),...fields})+'\n');
 const invalid = reason => {note('error',{reason}); app.exit(2);};
 const file = join(home,'Downloads','EditorLM Updates',settings.offer.file);
-const marker = name => fs.writeFileSync(join(root,stage+'-'+name),'1',{flag:'wx'});
+const marker = markerName => fs.writeFileSync(join(root,name+'-'+markerName),'1',{flag:'wx'});
 // Intercept the application boundary, not any OS prompt. Neither this adapter
 // nor the simulated confirmation calls a shell, installer or Windows launcher.
-const {observeCodex,isolateProtocol} = require('./lab-observer.cjs');
+const {observeCodex,isolateProtocol,observeWorkbench,observeLifetime} = require('./lab-observer.cjs');
 isolateProtocol(app,process.execPath,copy,note);
 const updates = require('./editorlm-access/updates.cjs');
 const originalPrepare = updates.prepareInstaller;
@@ -49,20 +53,49 @@ updates.prepareInstaller = async (destination, options) => {
   }
 };
 const handoff = require('./editorlm-access/windows-update.cjs');
-let offers = 0;
-handoff.openWindowsUpdate = async (candidate, sha256) => {
-  if (offers !== 2 || candidate !== file || sha256 !== settings.offer.sha256) throw Error('Unexpected lab handoff');
-  note('inert-handoff');
-  return false;
+let offers = 0, stopped = false, accepted = false;
+const originalHandoff=handoff.openWindowsUpdate;
+handoff.openWindowsUpdate = async (candidate, sha256, options) => {
+  if (ordinal || stage!=='before' || candidate !== file || sha256 !== settings.offer.sha256) throw Error('Unexpected lab handoff');
+  if (offers===2 && !stopped) {
+    // The extension-host onDidSave notification can arrive after the IPC
+    // response. Independently verify the persisted bytes before handoff.
+    const source=join(home,'Documents/sample/work/sample.md');
+    if (!fs.lstatSync(source).isFile() || path.relative(source,fs.realpathSync.native(source)) ||
+        fs.readFileSync(source,'utf8')!=='# QA draft\n\nSaved text.\nPreserved after update.\n')
+      throw Error('Expected edit not on disk');
+    note('edit-on-disk');
+    stopped=true;
+    note('inert-handoff');
+    return false;
+  }
+  if (offers!==3 || !stopped || accepted) throw Error('Unexpected handoff order');
+  // Exercise the real post-save update state machine with its test executor.
+  // No PowerShell, shell or installer is run by the editor or this adapter.
+  return originalHandoff(candidate,sha256,options,async (exe,args,context,verified)=>{
+    if (path.basename(exe).toLowerCase()!=='powershell.exe' || args[2]!=='-Command' ||
+        context.env.EDITORLM_APPROVED_INSTALLER!==file || context.env.EDITORLM_APPROVED_DIGEST!==sha256 ||
+        !args[3].includes('/EDITORLMUPDATE=1')) throw Error('Wrong launcher parameters');
+    marker('handoff-request');
+    const deadline=Date.now()+100000;
+    while (!fs.existsSync(join(root,'before-handoff-accepted'))) {
+      context.signal.throwIfAborted();
+      if (Date.now()>deadline) throw Error('Lab supervisor timeout');
+      await wait(100);
+    }
+    verified();
+    accepted=true;
+    note('lab-transfer-accepted');
+  });
 };
 dialog.showMessageBox = async (parent, options) => {
   const fromProgress = /\/update\.html(?:[?#]|$)/.test(parent?.webContents?.getURL() || '');
   if (!fromProgress || options?.buttons?.[0] !== 'שמירה, יציאה והתקנה' ||
-      options?.buttons?.[1] !== 'מאוחר יותר' || options.cancelId !== 1 || ++offers > 2 ||
+      options?.buttons?.[1] !== 'מאוחר יותר' || options.cancelId !== 1 || ++offers > 3 ||
       handoff.openWindowsUpdate !== inert || !/^ZoneId=3\s*$/mi.test(fs.readFileSync(file+':Zone.Identifier','utf8'))) {
     invalid('unexpected-dialog');return {response:1};
   }
-  note(offers === 1 ? 'fixture-later' : 'fixture-save');
+  note(offers === 1 ? 'fixture-later' : offers === 2 ? 'fixture-save' : 'fixture-retry');
   if (offers === 1) marker('later');
   return {response: offers === 1 ? 1 : 0};
 };
@@ -80,7 +113,7 @@ globalThis.fetch = (input, init) => {
 };
 shell.openExternal = async value => {
   const url = new URL(value);
-  if (stage !== 'before' || url.origin !== origin || url.pathname !== '/auth/connect' ||
+  if (ordinal || stage !== 'before' || url.origin !== origin || url.pathname !== '/auth/connect' ||
       !/^\?state=[a-f0-9]{64}$/.test(url.search)) throw Error('Only local test provider supported');
   const browser = new BrowserWindow({show:false, webPreferences:{sandbox:true,contextIsolation:true,
     nodeIntegration:false,partition:'editorlm-isolated-registration'}});
@@ -102,6 +135,11 @@ shell.openExternal = async value => {
 if (!process.argv.includes('--open-url')) observe();
 
 function observe() {
+  if (settings.measureStartup) app.once('before-quit',()=>{
+    const peakKiB=process.resourceUsage?.().maxRSS;
+    if (Number.isSafeInteger(peakKiB) && peakKiB>0) note('main-peak',{peakKiB});
+  });
+  app.once('will-quit',()=>{if (accepted) note('gate-quit');});
   const watched = /^\/(?:ready|workspace-(?:ready|failed|trust|consent|preparing|chat|agent-recovery)|update|download-update)$/;
   let core = false, workspace = false, ready = false;
   const markReady = () => {
@@ -121,10 +159,18 @@ function observe() {
     }
   });
   app.on('browser-window-created', (_,win) => {
+    if (settings.measureStartup) watchPreparation(win,note);
     win.on('show',() => {
       if (/\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL()) && win.isVisible()) {
         note('editor-visible');
-        if (!inspection) inspection=observeCodex(win,note,marker).catch(()=>invalid('unusable-editor'));
+        if (!inspection) {
+          inspection=observeCodex(win,note,marker).catch(()=>invalid('unusable-editor'));
+          const closing=observeLifetime(app,win,note,()=>!ordinal && stage==='before'?
+            accepted && !fs.existsSync(join(root,'before-quit')):
+            fs.existsSync(join(root,name+'-confirmed')) && fs.existsSync(join(root,name+'-quit')));
+          const panesRequested=()=>fs.existsSync(join(root,name+'-request-panes'));
+          observeWorkbench(win,note,marker,ordinal?'after':stage,closing,panesRequested).catch(()=>invalid('workbench-observer'));
+        }
       }
     });
     win.webContents.on('did-finish-load', () => {
@@ -138,7 +184,7 @@ function observe() {
     app.setPath('documents',join(home,'Documents'));
     app.setPath('downloads',join(home,'Downloads'));
     const timer = setInterval(() => {
-      if (fs.existsSync(join(root,stage+'-quit'))) {clearInterval(timer);app.quit();}
+      if (fs.existsSync(join(root,name+'-quit'))) {clearInterval(timer);app.quit();}
     },180);
     timer.unref();
   });

@@ -34,7 +34,11 @@ const oauthCallback = `${origin}/auth/browser-complete`;
 let base, child, webChild, restChild, smtp, created = false, webRoleCreated = false, restRoleCreated = false, assertions = 0;
 let startupLog = '';
 const mail = [];
-const desktopOnly = process.argv.length === 3 && process.argv[2] === '--desktop';
+const journey = process.argv.length === 3 && process.argv[2] === '--desktop-journey' && /^\d+$/.test(process.env.EDITORLM_TEST_FORM_FD || '');
+const desktopOnly = journey || (process.argv.length === 3 && process.argv[2] === '--desktop');
+const recipients = [];
+const linkedClient = journey && process.env.EDITORLM_TEST_LINKED_CLIENT === '1';
+const recipientCounts = [];
 if (process.argv.length > 2 && !desktopOnly) throw new Error('Only --desktop is supported');
 let templates;
 const sockets = new Set();
@@ -84,17 +88,25 @@ async function startSmtp() {
     socket.on('close', () => sockets.delete(socket));
     socket.on('error', () => {});
     socket.write('220 localhost ESMTP test sink\r\n');
-    let buffer = '', reading = false, message = '';
+    let buffer = '', reading = false, message = '', recipient, rcpts = 0;
     socket.on('data', data => {
       buffer += data.toString();
       while (buffer.includes('\r\n')) {
         const end = buffer.indexOf('\r\n'), line = buffer.slice(0, end);
         buffer = buffer.slice(end + 2);
         if (reading) {
-          if (line === '.') { mail.push(message); message = ''; reading = false; socket.write('250 accepted\r\n'); }
+          if (line === '.') {
+            recipients.push(recipient); recipientCounts.push(rcpts);
+            recipient = undefined; rcpts = 0;
+            mail.push(message); message = ''; reading = false; socket.write('250 accepted\r\n');
+          }
           else message += `${line.replace(/^\.\./, '.')}\r\n`;
         } else if (/^EHLO|^HELO/i.test(line)) socket.write('250-localhost\r\n250 8BITMIME\r\n');
-        else if (/^DATA$/i.test(line)) { reading = true; socket.write('354 send message\r\n'); }
+        else if (/^RCPT TO:/i.test(line)) {
+          rcpts++;
+          recipient = /^RCPT TO:\s*<([^>]+)>/i.exec(line)?.[1];
+          socket.write('250 ok\r\n');
+        } else if (/^DATA$/i.test(line)) { reading = true; socket.write('354 send message\r\n'); }
         else if (/^QUIT$/i.test(line)) socket.end('221 bye\r\n');
         else socket.write('250 ok\r\n');
       }
@@ -220,7 +232,9 @@ async function startWebsite(restBase, client, input) {
   assert.ok(existsSync(python), 'Configure EDITORLM_TEST_PYTHON with account-service dependencies');
   const webPort = await freePort();
   await new Promise((accept, reject) => {
-    const probe = spawn(python, ['gateway/account-service/live_auth_probe.py'], { cwd: root, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const executable = linkedClient ? ['-I','-B','scripts/test-desktop-registration-offer.py']
+      : ['gateway/account-service/live_auth_probe.py'];
+    const probe = spawn(python, executable, { cwd: root, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     webChild = probe;
     let output = '', error = '';
     const timer = setTimeout(() => probe.kill(), 30000);
@@ -255,8 +269,11 @@ async function desktopRegistration() {
   const site_origin = 'https://editorlm.com'; // Form Origin header only. Requests never leave localhost.
   await withInstaller(async (catalog, folder) => {
     const website = await startWebsite(restBase, client, { desktop_lease_key, site_origin, catalog });
-    await testRegistration({ sql, check, origin: site_origin, website, pkce, receivedMail, folder,
-      mailCount: () => mail.length, publicKey: publicKey.export({ format: 'pem', type: 'spki' }) });
+    const scenario = journey ? require('./test-desktop-registration-journey-flow.cjs').enroll : testRegistration;
+    await scenario({ sql, check, origin: site_origin, website, pkce, receivedMail, folder,
+      recipient: index => recipients[index], mailCount: () => mail.length,
+      linkedClient, recipientCount: index => recipientCounts[index],
+      publicKey: publicKey.export({ format: 'pem', type: 'spki' }) });
   });
   console.log(`Fresh desktop credit checks passed: ${assertions}; synthetic users, local Auth and storage fixture.`);
 }
@@ -1001,6 +1018,12 @@ async function main() {
   console.log(`Supabase Auth contract checks passed: ${assertions}; synthetic users only; no Docker or external mail.`);
 }
 main().catch(error => {
+  if (journey) {
+    // Provider messages and assertion values may hold test credentials.
+    console.error(error.stack?.match(/(?:test-desktop-registration-(?:journey-flow|controller|client-flow)|registration-client)\.cjs:\d+:\d+/)?.[0] || 'journey');
+    process.exitCode = 1;
+    return;
+  }
   console.error(error.message);
   const location = error.stack?.match(/test-(?:accounts-auth|desktop-registration)\.cjs:\d+:\d+/)?.[0];
   if (location) console.error(location); // Source location only; never request/secret values.

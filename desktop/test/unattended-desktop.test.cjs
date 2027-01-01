@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {
-  checkedHost, release, verifySource, summarize, registration, registrationEvidence, gateSteps, installSteps
+  checkedHost, release, verifySource, summarize, registration, registrationEvidence, gateSteps, installSteps, validatePair
 } = require('./unattended-desktop.cjs');
 const source = '1'.repeat(40), revision = '2'.repeat(40);
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -178,18 +178,33 @@ function pair() {
   for (const name of fs.readdirSync(access).filter(n => /\.(?:js|cjs|html|css|json)$/.test(n))) {
     sourceDigests[name] = hash(fs.readFileSync(path.join(access,name),'utf8').replace(/^\uFEFF/,'').replace(/\r\n/g,'\n'));
   }
+  const tabs=event=>({event,source:1,preview:1,displayed:1,custom:0,groups:[
+    {column:1,focused:true,active:'source-text',tabs:['welcome','source-text']},
+    {column:2,focused:false,active:'preview',tabs:['preview']}]});
+  const geometry=()=>({event:'pane-geometry',panes:[
+    {width:140,height:120,welcome:false,sourceText:true,sourceHit:true,sourceWidth:140,sourceHeight:100},
+    {width:140,height:120,welcome:false,previewText:true,previewHit:true,previewWidth:140,previewHeight:100}]});
   const runs = ['before','after'].map((phase,i) => ({
-    phase, version:host.inputs[phase].version, exitCode:0, startup:{ready:502,core:480},
+    panesVisible:true,windowKind:'no-workspace',
+    phase, version:host.inputs[phase].version, exitCode:0, startup:{ready:502,core:480},closedAt:i?1900:300,
     events:[{event:'protocol-registration-isolated',exactArguments:true},
       {event:'present-request'},{event:'editor-visible'},{event:'editor-usable',login:true,
         assistant:true,extensionId:'openai.chatgpt',activeFrame:true,unobscured:true,width:410,height:320},
       {event:'/ready',status:200},{event:'/workspace-ready',status:200},{event:'active-core-agent'},
-      ...(i ? [{event:'verified-saved-document'}] : [
+      {event:'profile-settings'},{event:'reload-sample',samples:10,seen:false},{event:'codex-reload-sample',samples:5,seen:false},
+      {event:i?'restored-preview-rendered':'dirty-preview-rendered',width:140,height:120},
+      ...(i ? [tabs('tabs-at-measurement'),geometry(),tabs('tabs-before-explicit-open'),
+        ...['restored-source','restored-preview','restored-content','explicit-open','verified-saved-document',
+          'observed-quit-request','observed-window-closed'].map(event=>({event}))] : [
         {event:'checksum-rejected',bytes:after.bytes,expectedSha256:after.sha256},
         {event:'callback-child-exit',ok:true},{event:'progress',number:1,phase:'downloading'},
         {event:'progress',number:2,phase:'failed'},{event:'progress',number:4,phase:'windowsStopped'},
-        ...['qa-browser-return','dirty-markdown-with-preview','verified-cancel','verified-bad','fixture-later',
-          'verified-later','fixture-save','verified-stopped','inert-handoff'].map(event=>({event}))
+        {event:'qa-browser-return'},{event:'dirty-markdown-with-preview'},
+        tabs('tabs-at-measurement'),geometry(),tabs('dirty-tab-counts'),
+        ...['verified-cancel','verified-bad','fixture-later','verified-later','fixture-save','sample-saved','edit-on-disk',
+          'inert-handoff','verified-stopped','request-retry','fixture-retry'].map(event=>({event})),
+        {event:'lab-transfer-accepted',at:110},{event:'observed-quit-request'},
+        {event:'observed-window-closed'},{event:'gate-quit',at:120}
       ])]
   }));
   const ids = [require('../access/agents.json').find(a=>a.id === 'openai.chatgpt'),require('../access/codex-audio.json')];
@@ -199,7 +214,10 @@ function pair() {
     protocolRegistration:'validated-inert-copy',relaunch:'explicit-copy',urlDelivery:'second-instance',protocol:'quoted-exe --open-url -- quoted-uri',
     protocolChecks:['before-base','before-install','after-install','after-reopen'],sourceDigests,runs,
     passed:true,registration:'loopback-test-double',confirmation:'application-test-double',
-    handoff:'inert',installSource:'independent-local-media',privateValue:'do-not-emit',
+    handoff:'isolated-supervisor',installSource:'independent-local-media',privateValue:'do-not-emit',
+    windowRestore:'observed',previewRestore:'observed',baseSourceDigests:sourceDigests,installStartedAt:400,
+    transfer:{mediaSha256:after.sha256,downloadSha256:after.sha256,bytes:after.bytes,zone:3,
+      acceptedAt:100,downloadLaunched:false},
     checks:Object.fromEntries([...gateSteps,...installSteps].map(k => [k,true])),
     provider:{fixtureRejectedByInstalledKey:true,browserReturns:1,redemptions:1,challenges:1,
       grants:3,downloads:3,disconnections:1,corruption:{complete:true,bytes:after.bytes,sha256:hash('bad')},
@@ -213,7 +231,7 @@ function pair() {
   return {host,guest,evidence,lab,result:() => summarize(host,'returned',guest,revision,evidence)};
 }
 
-test('local success never counts as live acceptance, implicit restoration or OS permission', () => {
+test('automatic restore is verified separately from explicit open and OS permission', () => {
   const {lab,result} = pair(), report = result();
   assert.equal(report.result,'passed-local');
   assert.equal(report.releaseEligible,false);
@@ -224,15 +242,107 @@ test('local success never counts as live acceptance, implicit restoration or OS 
   assert.deepEqual(report.labTimingMs,{beforeReady:502,afterReady:502,freshInstaller:473,
     separateInstaller:579,separateInstallerWithChecks:600});
   assert.equal(report.stages.savedContentAfterExplicitOpen,'passed');
-  for (const key of ['windowRestore','previewRestore','liveRegistration','liveUpdate','onlineDownload','windowsPrompt']) {
+  for (const key of ['markedInstallerLaunch','installerRelaunch','liveRegistration','liveUpdate','onlineDownload','windowsPrompt']) {
     assert.equal(report.stages[key],'not-run');
   }
   assert(!JSON.stringify(report).includes('do-not-emit'));
-  lab.windowRestore = 'observed'; lab.previewRestore = 'observed';
-  assert.equal(result().stages.windowRestore,'not-run');
-  lab.runs[1].events.push({event:'restored-source'});
   assert.equal(result().stages.windowRestore,'observed');
-  assert.equal(result().stages.previewRestore,'not-run');
+  assert.equal(result().stages.previewRestore,'observed');
+  assert.equal(result().stages.workbenchReloadNotice,'not-observed');
+  lab.runs[0].events.push({event:'reload-visible'});
+  assert.equal(result().stages.workbenchReloadNotice,'observed');
+});
+
+test('only an ordered build pair, with both VSIX and installers distinct, may proceed', () => {
+  const {before,after}=pair().host.inputs;
+  const next={...after,source:revision,version:'2.7.66'};
+  const run=([op,arg])=>{
+    if(op==='merge-base') return source;
+    if(op==='diff') return '';
+    const version=arg.startsWith(source)?before.version:next.version;
+    return JSON.stringify({name:'editorlm',version,packages:{'':{version}}});
+  };
+  validatePair(before,after);
+  validatePair(before,next,before.version,run);
+  for(const [a,b,prior,read] of [
+    [after,before],[before,{...after,sha256:before.sha256}],[before,{...after,vsixSha256:undefined}],
+    [before,{...after,version:'2.7.60066'}],[before,{...after,source:revision}],
+    [before,next],[before,next,'2.7.64'],[before,next,before.version,() => revision],
+    [before,next,before.version,args=>args[0]==='diff'?'agents.json':run(args)],
+    [before,next,before.version,args=>args[1]?.endsWith('package-lock.json')?'{}':run(args)]
+  ]) assert.throws(()=>validatePair(a,b,prior,read||run));
+});
+
+test('the approved Windows QA jump preserves release identity checks and the separate forward build', () => {
+  const {before,after} = pair().host.inputs;
+  const check = (base, target, change = {}) => {
+    const from = {...before, version:base};
+    const to = {...after, source:revision, version:target, ...change.target};
+    const read = ([op,arg]) => {
+      if (op === 'merge-base') return change.ancestor ?? from.source;
+      if (op === 'diff') return change.catalog ?? '';
+      const version = arg.startsWith(from.source) ? base : target;
+      const value = change.lock && arg.endsWith('package-lock.json') ? change.lock : version;
+      return JSON.stringify({name:'editorlm',version:value,packages:{'':{version:value}}});
+    };
+    validatePair(from,to,base,read);
+  };
+  check('2.7.65','2.7.66');
+  check('2.7.66','2.7.70');
+  check('2.7.65','2.7.70');
+  check('2.7.70','2.7.71');
+  for (const [from,to] of [['2.7.64','2.7.70'],['2.7.65','2.7.69'],['2.7.65','2.7.71'],['2.7.66','2.7.67'],['2.7.66','2.7.69'],
+    ['2.7.66','2.7.71'],['2.8.66','2.8.70'],['2.7.70','2.7.66'],['2.7.70','2.7.73']])
+    assert.throws(() => check(from,to), /wrong-release-pair/);
+  for (const changes of [{ancestor:revision},{lock:'2.7.69'},{catalog:'desktop/access/agents.json'},
+    {target:{source:before.source}},{target:{sha256:before.sha256}},{target:{vsixSha256:before.vsixSha256}}])
+    for (const base of ['2.7.65','2.7.66']) assert.throws(() => check(base,'2.7.70',changes));
+  const current = {...before,version:'2.7.66'};
+  const forward = {...after,version:'2.7.60066'};
+  validatePair(current,forward);
+  assert.throws(() => validatePair(current,{...forward,version:'2.7.60070'}), /wrong-forward-pair/);
+  assert.throws(() => validatePair(current,{...forward,source:revision}), /wrong-forward-pair/);
+  assert.throws(() => validatePair(current,forward,current.version), /wrong-release-pair/);
+});
+
+test('rejects substituted media, repeated saves, synthetic reopen, duplicate tabs and missing observations', () => {
+  for (const change of [
+    l=>delete l.transfer,l=>l.transfer.mediaSha256=hash('bad'),l=>l.transfer.downloadSha256=hash('bad'),
+    l=>l.transfer.zone=0,l=>l.transfer.bytes--,l=>l.transfer.downloadLaunched=true,
+    l=>l.transfer.acceptedAt=200,l=>l.installStartedAt=240,l=>l.baseSourceDigests={},
+    l=>l.runs[0].events.push({event:'sample-saved'}),l=>l.runs[1].events.push({event:'sample-saved'}),
+    l=>l.runs[1].events.find(e=>e.event==='tabs-before-explicit-open').preview++,
+    l=>l.runs[1].events.find(e=>e.event==='tabs-before-explicit-open').displayed=0,
+    l=>l.runs[1].events.find(e=>e.event==='tabs-at-measurement').groups[0].active='welcome',
+    l=>l.runs[1].events.find(e=>e.event==='tabs-before-explicit-open').custom++,
+    l=>l.runs[1].events.find(e=>e.event==='pane-geometry').panes[0].sourceHit=false,
+    l=>l.runs[1].events.find(e=>e.event==='pane-geometry').panes[1].previewWidth=0,
+    l=>l.runs[0].events.find(e=>e.event==='pane-geometry').panes[0].sourceText=false,
+    l=>l.runs[0].events.find(e=>e.event==='pane-geometry').panes[0].welcome=true,
+    l=>l.runs[1].events.find(e=>e.event==='restored-preview-rendered').width=0,
+    l=>l.runs[1].events.unshift(...l.runs[1].events.splice(-4,1)),
+    l=>l.runs[0].events.unshift({event:'error',reason:'early-window-loss'}),
+    l=>l.runs[1].events.unshift({event:'source-open'}),
+    l=>l.runs[0].events.unshift(...l.runs[0].events.splice(-3,1)),
+    l=>l.windowRestore='not-run', l=>l.previewRestore='not-run',
+    ...['gate-quit','observed-quit-request','observed-window-closed','restored-source','restored-preview','edit-on-disk','sample-saved','pane-geometry',
+      'restored-content','reload-sample','codex-reload-sample','profile-settings']
+      .map(name=>l=>l.runs.forEach(r=>r.events=r.events.filter(e=>e.event!==name)))
+  ]) {
+    const {lab,result}=pair();
+    change(lab);
+    assert.equal(result().result,'failed',String(change));
+  }
+});
+
+test('one save notice may lag the disk check but the file must be persisted before handoff',()=>{
+  const {lab,result}=pair(), events=lab.runs[0].events;
+  const save=events.splice(events.findIndex(e=>e.event==='sample-saved'),1)[0];
+  events.splice(events.findIndex(e=>e.event==='inert-handoff')+1,0,save);
+  assert.equal(result().result,'passed-local');
+  const bytes=events.splice(events.findIndex(e=>e.event==='edit-on-disk'),1)[0];
+  events.splice(events.findIndex(e=>e.event==='inert-handoff')+1,0,bytes);
+  assert.equal(result().result,'failed');
 });
 
 test('no success with aggregate booleans alone or missing setup / teardown proof', () => {
@@ -250,6 +360,104 @@ test('no success with aggregate booleans alone or missing setup / teardown proof
     const {result,lab} = pair(); delete lab.checks[key];
     assert.equal(result().result,'failed');
   }
+});
+
+test('the installer title witness is unique, locally timed and hash-bound to the fresh setup log',t=>{
+  const {windowWitness}=require('./windows-update-lab-native.cjs');
+  const dir=tmp(t), name=path.join(dir,'Setup Log 2027-01-01 #001.txt');
+  const log='EditorLM-Setup-2.7.60065.exe /EDITORLMUPDATE=1\r\nPrograms\\EditorLM Desktop\\EditorLM.exe\r\n'+
+    '2027-01-01 09:14:48.864   EditorLM startup window detected.\r\n';
+  const title='<title>חשבון EditorLM Desktop</title>';
+  const capture=()=>windowWitness(dir,'2.7.60065',title);
+  assert.equal(capture(),null);
+  for (const bad of [log.replace('detected','delayed'),log+log,log.replace('60065','60066'),
+    log.replace('Programs','copy'),log.replace('09:14:48','invalid'),log.replace('UPDATE=1','UPDATE=0'),
+    log+'EditorLM startup display unavailable.',log+'EditorLM startup display ended without a window signal.']) {
+    fs.writeFileSync(name,bad);
+    assert.equal(capture(),null);
+  }
+  for(const encoding of ['utf8','utf16le']) {
+    const bytes=Buffer.from('\uFEFF'+log,encoding);
+    fs.writeFileSync(name,bytes);
+    const w=capture();
+    assert.equal(w.logSha256,hash(bytes));
+    assert.equal(w.logBytes,bytes.length);
+    assert.equal(w.detectedAt,new Date(2027,0,1,9,14,48,864).getTime());
+    assert.equal(windowWitness(dir,'2.7.60065','<title>Other</title>'),null);
+  }
+  fs.writeFileSync(path.join(dir,'Setup Log old.txt'),log);
+  assert.equal(capture(),null);
+});
+
+test('the original launcher trial requires both process and window, never registration, app update or OS consent',()=>{
+  function trial(){
+    const fixture=pair(), {host,guest,lab}=fixture;
+    host.mode='relaunch';
+    host.registration={state:'not-run'};
+    guest.registrationEvidence='missing';
+    guest.orderlyShutdown=true;
+    Object.assign(lab,{handoff:'installed-openWindowsUpdate',registration:'not-run',relaunch:'installer',
+      checks:{baseVerified:true,nativeLauncher:true,targetVerified:true,installerTitleSignal:true,installerRelaunch:true},
+      native:{profileClean:true,protocolVerified:true,processObserved:true,accountWindow:true,
+        launcherStarted:true,launcherVerified:true,exactSetupCommand:true,exitCode:0,timedOut:false,
+        priorFiles:0,priorEditors:0,armedAt:10000,setupAt:10072,editorAt:11050,exitedAt:11095,finishedAt:11156,
+        titleWitness:{version:guest.target,marker:'EditorLM startup window detected.',logSha256:hash('setup'),logBytes:5000,
+          logCreatedAt:10251,detectedAt:11075,lastWriteAt:11089,uniqueSignal:true,titleMatches:true,updateFlag:true},
+        setupMs:101,processMs:1098,exitMs:1100,windowMs:1120,totalMs:1156}});
+    return fixture;
+  }
+  const {result}=trial(), row=result();
+  assert.equal(row.result,'passed-local');
+  assert.equal(row.releaseEligible,false);
+  for (const name of ['liveUpdate','localRegistration','isolatedGate','codexSignInView','windowsPrompt','windowRestore'])
+    assert.equal(row.stages[name],'not-run');
+  for (const name of ['mainWindowTitle','installerRelaunch']) assert.equal(row.stages[name],'observed');
+  assert.equal(row.stages.accountWindow,'detected-by-installer');
+  assert.equal(row.stages.accountWindowForeground,'not-run');
+  const session0=trial();
+  Object.assign(session0.lab.native,{accountWindow:false,windowMs:null});
+  const summary=session0.result();
+  assert.equal(summary.result,'passed-local');
+  assert.equal(summary.stages.mainWindowTitle,'not-observed');
+  assert.equal(summary.stages.accountWindow,'detected-by-installer');
+  assert.equal(summary.stages.accountWindowForeground,'not-run');
+  assert.equal(summary.labTimingMs.afterEditorStart,25);
+  delete session0.lab.native.titleWitness;
+  assert.equal(session0.result().result,'failed');
+  for(const edit of [{logCreatedAt:9980},{detectedAt:10998},{lastWriteAt:11096},{lastWriteAt:11072},
+    {logSha256:'x'},{logBytes:0},{version:'2.7.65'},{titleMatches:false},{updateFlag:false},{uniqueSignal:false},
+    {marker:'EditorLM startup display ended without a window signal.'}]) {
+    const {lab,result}=trial();
+    Object.assign(lab.native.titleWitness,edit);
+    assert.equal(result().result,'failed');
+  }
+  for (const item of [{accountWindow:false},{processObserved:false},{windowMs:0},{windowMs:100},
+      {priorEditors:1},{priorFiles:1},{priorEditors:undefined},{priorFiles:undefined},{titleWitness:null},
+      {editorAt:11076},{finishedAt:11091},{setupAt:9999},{exitedAt:11085},{finishedAt:610001},
+      {exitCode:1},{exactSetupCommand:false},{launcherVerified:false},{launcherStarted:false},
+      {timedOut:true},{totalMs:600001},{exitMs:0},{exitMs:1234},{profileClean:false},{protocolVerified:false}]) {
+    const {lab,result}=trial();
+    Object.assign(lab.native,item);
+    assert.equal(result().result,'failed');
+  }
+  for (const change of [
+    t=>t.host.registration.state='passed', t=>t.lab.handoff='isolated-supervisor',
+    t=>t.lab.relaunch='explicit-copy',t=>t.guest.registrationEvidence='verified-independent',
+    t=>t.evidence.cleanup.removedTemporaryFiles=false,t=>t.lab.runId='other',t=>t.guest.liveUpdate=true,
+    t=>t.lab.sourceDigests={},t=>t.lab.baseSourceDigests={},t=>t.guest.orderlyShutdown=false,
+    t=>delete t.lab.checks.installerTitleSignal
+  ]) {
+    const t=trial();
+    change(t);
+    assert.equal(t.result().result,'failed');
+  }
+  const {lab,host,guest,evidence}=trial();
+  lab.passed=false;
+  lab.native.accountWindow=false;
+  const partial=summarize(host,'failed',guest,revision,evidence);
+  assert.equal(partial.result,'failed');
+  assert.equal(partial.stages.installerRelaunch,'process-only');
+  assert.notEqual(partial.stages.accountWindow,'detected-by-installer');
 });
 
 test('both installer processes must exit successfully within ten minutes', () => {
