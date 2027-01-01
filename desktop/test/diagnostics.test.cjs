@@ -237,6 +237,37 @@ test('issue routes accept only fixed classifications without filenames, messages
   assert.doesNotMatch(text,/sensitive/);
 });
 
+test('the local extension inventory accepts three version segments only, including zero', async t => {
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-versions-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const read=async(entries,base,componentVersion)=>{
+    await fs.writeFile(path.join(dir,'extensions.json'),JSON.stringify(entries));
+    return collect({base,componentVersion,extensionsRoot:dir,appRoot:dir,accessState:'locked',events:[]});
+  };
+  const codex=version=>({identifier:{id:'openai.chatgpt'},version});
+  const claude=version=>({identifier:{id:'anthropic.claude-code'},version});
+  const address='192.0.2.14';
+  const report=await read([codex(address),claude('0.0.0')],'0.0.0',address);
+  assert.deepEqual(report.agents,{codex:'unknown',claude:'0.0.0'});
+  assert.equal(report.base,'0.0.0');
+  assert.equal(report.components,'unknown');
+  assert.ok(!JSON.stringify(report).includes(address));
+  const absent=await read([codex()]);
+  assert.deepEqual(absent.agents,{codex:'unknown',claude:'missing'});
+  assert.equal(absent.base,'unknown');
+  assert.equal(absent.components,'unknown');
+});
+
+test('delivery rejects address-shaped app and agent versions and preserves OS release formats',async()=>{
+  const {sendReport}=require('../access/diagnostics.cjs');
+  for(const [value,osVersion] of [['192.0.2.14','10.0.26100.1234'],['1.2','24.3'],['01.2.3','24.3.0']]){
+    let sent;
+    await sendReport(fixture({base:value,components:value,osVersion,agents:{codex:'0.0.0',claude:value}}),
+      async body=>{sent=body;});
+    assert.deepEqual(sent,fixture({base:'unknown',components:'unknown',osVersion,agents:{codex:'0.0.0',claude:'unknown'}}));
+  }
+});
+
 test('preview, confirmed send and local fallback use identical minimized data', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-diagnostics-'));
   t.after(()=>fs.rm(dir,{recursive:true,force:true}));
