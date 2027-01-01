@@ -64,6 +64,22 @@ test('workspace may be presented before core. Keep actual visible wait and indep
   assert.equal(row.previewVisible,true);
 });
 
+test('a late restoration sample never extends the actual wait and a focus sample is independent of visibility',()=>{
+  const run=sample(0);
+  const event=name=>run.events.find(e=>e.event===name);
+  event('editor-visible').focused=false;
+  event('editor-usable').focused=true;
+  run.events.push({event:'restore-watch-start',at:11000},{event:'tabs-at-measurement',at:16020});
+  const row=timings(run);
+  assert.equal(row.openingWaitMs,600);
+  assert.equal(row.processToUsableMs,700);
+  assert.equal(row.restoreWatchMs,5020);
+  assert.equal(row.focusedAtShow,false);
+  assert.equal(row.focusedAtUsable,true);
+  assert.equal(timings(sample(1)).focusedAtShow,null);
+  assert.equal(timings(sample(1)).restoreWatchMs,null);
+});
+
 test('late sampling never replaces a missing label or a hidden, covered or failed frame',()=>{
   for(const missing of ['editor-visible','editor-usable','/ready','/workspace-ready','preparation-closed','present-request']) {
     const run=sample();

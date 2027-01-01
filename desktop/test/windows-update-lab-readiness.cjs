@@ -50,6 +50,10 @@ function inspectLayer(doc, expected, point, mode) {
     const matches=[...doc.querySelectorAll('iframe')].filter(item=>item.src===expected && visible(item));
     if (matches.length!==1) return null;
     const hit=project(matches[0],point.x,point.y);
+    if (hit && mode==='usage-review' && ![...doc.querySelectorAll('.part.sidebar')].some(side=>{
+      const box=side.getBoundingClientRect();
+      return visible(side) && hit.x>=box.left && hit.x<box.right && hit.y>=box.top && hit.y<box.bottom;
+    })) return null;
     return hit && {width:Math.floor(hit.width),height:Math.floor(hit.height)};
   }
   if (doc.location.href!==expected) return null;
@@ -102,13 +106,82 @@ async function observeCodex(win, note, marker) {
       if (!size || size.width<=0 || size.height<=0 || (frame.detached || frame.isDestroyed?.()) || frame.url!==url ||
           win.isDestroyed() || !win.isVisible() || win.isMinimized()) continue;
       note('editor-usable',{extensionId:'openai.chatgpt',assistant:true,activeFrame:true,unobscured:true,
-        login:true,editable:false,width:size.width,height:size.height});
+        login:true,editable:false,focused:win.isFocused(),width:size.width,height:size.height});
       marker('usable');
       return;
     }
     await wait(220);
   }
 }
+// A visible source tab alone does not prove the mandatory review was
+// presented. Only inspect EditorLM's isolated webview. No text or account
+// state leaves the frame. The last controls can be below the fold.
+function usageFrame(href) {
+  try {
+    const url=new URL(href);
+    return url.protocol==='vscode-webview:' && url.pathname.endsWith('/index.html') &&
+      url.searchParams.get('extensionId')?.toLowerCase()==='editorlm.editorlm' && !!url.searchParams.get('id');
+  } catch {return false;}
+}
+function usagePoint(doc,expected) {
+  const frame=doc.getElementById('active-frame'), body=frame?.contentDocument;
+  const visible=node=>node?.isConnected && node.checkVisibility({opacityProperty:true,visibilityProperty:true}) &&
+    !node.closest('[hidden],[inert],[aria-hidden="true"]');
+  if (doc.location.href!==expected || doc.visibilityState!=='visible' || !visible(frame) ||
+      body?.visibilityState!=='visible') return null;
+  const single=selector=>{
+    const items=body.querySelectorAll(selector);
+    return items.length===1?items[0]:null;
+  };
+  const review=single('#usage-review'),heading=single('#usage-heading');
+  const boxes=[single('#local-tools-consent'),single('#editorlm-token-consent')];
+  const button=single('button[data-command="accept-usage-consent"]');
+  const width=body.defaultView.innerWidth, root=body.documentElement;
+  const scroll=body.scrollingElement || root;
+  const canScroll=![root,body.body].some(el=>['hidden','clip'].includes(body.defaultView.getComputedStyle(el).overflowY));
+  if (!visible(review) || review.getAttribute('aria-labelledby')!=='usage-heading' ||
+      !['Before you continue','לפני שממשיכים'].includes(heading?.textContent.trim()) ||
+      root.scrollWidth>width+1 || body.querySelectorAll('#usage-review input').length!==2 ||
+      !boxes.every(box=>box?.type==='checkbox' && box.checked===false && box.disabled===false) ||
+      button?.disabled!==true || ![heading,...boxes,button].every(el=>{
+        if (!visible(el) || !review.contains(el)) return false;
+        const r=el.getBoundingClientRect();
+        return r.width>0 && r.height>0 && r.left>=0 && r.right<=width &&
+          r.top+scroll.scrollTop>=-0.5 && r.bottom+scroll.scrollTop<=scroll.scrollHeight+0.5 &&
+          (canScroll || (r.top>=0 && r.bottom<=body.defaultView.innerHeight));
+      })) return null;
+  const r=heading.getBoundingClientRect(), box=frame.getBoundingClientRect();
+  const x=r.left+r.width/2,y=r.top+r.height/2;
+  if (!heading.contains(body.elementFromPoint(x,y))) return null;
+  const at={x:box.left+(frame.clientLeft+x)*box.width/frame.offsetWidth,
+    y:box.top+(frame.clientTop+y)*box.height/frame.offsetHeight};
+  return doc.elementFromPoint(at.x,at.y)===frame?at:null;
+}
+
+const restoreWatchMs=5000;
+function requiresReview(version) {
+  const [major,minor]=version.split('.').map(Number);
+  return major>2 || (major===2 && minor>=8);
+}
+// Called by both guest and host. Only a delayed observation in the original
+// window, before any explicit open, qualifies for a new-series pass.
+function stableReview(run) {
+  if (!Array.isArray(run?.events)) return false;
+  const one=key=>{
+    const hits=run.events.filter(e=>e.event===key);
+    return hits.length===1?hits[0]:undefined;
+  };
+  const start=one('restore-watch-start'),final=one('tabs-at-measurement'),geometry=one('pane-geometry');
+  const at=e=>Number.isSafeInteger(e?.at) && e.at>0;
+  const follows=(a,b)=>at(a) && at(b) && b.at>=a.at && run.events.indexOf(a)<run.events.indexOf(b);
+  return ['editor-usable','/workspace-ready','/ready','restored-preview-rendered'].every(k=>follows(one(k),start)) &&
+    follows(start,final) && final.at-start.at>=restoreWatchMs && follows(final,geometry) &&
+    follows(geometry,one('tabs-before-explicit-open')) && follows(one('tabs-before-explicit-open'),one('explicit-open')) &&
+    geometry.review===true && visiblePair(start,geometry.panes) && visiblePair(final,geometry.panes) &&
+    visiblePair(one('tabs-before-explicit-open'),geometry.panes) &&
+    !run.events.some(e=>e.event==='restore-interrupted');
+}
+
 function markdownFrame(href) {
   try {
     const url = new URL(href);
@@ -147,7 +220,7 @@ function paneGeometry(doc,previewUrl,point) {
     const inside=(x,y)=>x>=box.left && x<box.right && y>=box.top && y<box.bottom;
     const entry={width:Math.floor(box.width),height:Math.floor(box.height),
       welcome:[...group.querySelectorAll('.tab.active,[role=tab][aria-selected=true]')]
-        .some(tab=>shown(tab) && tab.innerText.trim()==='EditorLM Setup'),
+        .some(tab=>shown(tab) && /^EditorLM (?:Setup|· (?:Setup|הגדרה))$/.test(tab.innerText.trim())),
       sourceText:false,sourceHit:false,previewText:false,previewHit:false};
     for(const editor of group.querySelectorAll('.monaco-editor')) {
       if(!shown(editor)) continue;
@@ -229,7 +302,7 @@ function observeLifetime(app,win,note,expected) {
     return false;
   };
 }
-async function observeWorkbench(win,note,marker,stage,closing,panesRequested=()=>false) {
+async function observeWorkbench(win,note,marker,stage,closing,panesRequested=()=>false,checkReview=false) {
   const evaluate=async (frame,fn,...args)=>{
     const params=['document',...args.map(x=>JSON.stringify(x))].join(',');
     try {return await Promise.race([frame.executeJavaScript('('+fn.toString()+')('+params+')'),wait(600,null)]);}
@@ -266,10 +339,24 @@ async function observeWorkbench(win,note,marker,stage,closing,panesRequested=()=
           if (point && !frame.detached && frame.url===url) break;
           point=null;
         }
+        let review;
+        if (checkReview) {
+          let hits=0;
+          for(const frame of main.framesInSubtree) {
+            if(frame.detached || frame.isDestroyed?.() || !usageFrame(frame.url)) continue;
+            const href=frame.url,at=await evaluate(frame,usagePoint,href);
+            if (closing()) return;
+            if (!at || !Number.isFinite(at.x) || !Number.isFinite(at.y)) continue;
+            const size=await evaluate(main,inspectLayer,href,at,'usage-review');
+            if (closing()) return;
+            if (size?.width>0 && size.height>0 && !frame.detached && frame.url===href) hits++;
+          }
+          review=hits===1 && win.isVisible() && !win.isMinimized();
+        }
         const panes=await evaluate(main,paneGeometry,url,point);
         if (closing()) return;
         if (panes) {
-          note('pane-geometry',{panes});
+          note('pane-geometry',{panes,review});
           marker('panes');
           measured=true;
         }
@@ -293,4 +380,4 @@ async function observeWorkbench(win,note,marker,stage,closing,panesRequested=()=
     await wait(320);
   }
 }
-module.exports={codexFrame,inspectLayer,observeCodex,isolateProtocol,observeWorkbench,observeLifetime,markdownFrame,previewPoint,reloadVisible,paneGeometry,visiblePair};
+module.exports={usageFrame,usagePoint,restoreWatchMs,requiresReview,stableReview,codexFrame,inspectLayer,observeCodex,isolateProtocol,observeWorkbench,observeLifetime,markdownFrame,previewPoint,reloadVisible,paneGeometry,visiblePair};

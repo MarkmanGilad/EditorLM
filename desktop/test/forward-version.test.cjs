@@ -20,6 +20,20 @@ test('a private next update changes only the app and root lock versions', () => 
   assert.throws(() => forwardVersion(pkg, lock));
 });
 
+test('the first patch in a new series and its successor keep independent private targets', () => {
+  const {pairVersions,privateTarget} = require('./registration-versions.cjs');
+  for (const [base,target] of [['2.7.66','2.7.60066'],['2.8.0','2.8.60000'],['2.8.1','2.8.60001']]) {
+    const {pkg,lock}=fixture(base);
+    assert.equal(forwardVersion(pkg,lock),target);
+    assert.equal(privateTarget(base),target);
+    assert.deepEqual(pairVersions(base,true),{base,target});
+    assert.deepEqual([pkg.version,lock.version,lock.packages[''].version],[target,target,target]);
+    assert.equal(lock.packages['node_modules/example'].version,base);
+    assert.throws(()=>forwardVersion(pkg,lock));
+    assert.throws(()=>pairVersions(target,false));
+  }
+});
+
 test('a malformed or inconsistent next update fails before either manifest changes', () => {
   for (const version of ['2.7.5536', '2.7.01', '2.7.34-test', '2.7.34.1', 'v2.7.34']) {
     const {pkg, lock} = fixture(version);

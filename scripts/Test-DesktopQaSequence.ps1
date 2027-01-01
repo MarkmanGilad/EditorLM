@@ -1,8 +1,8 @@
 # Local QA only. Supply the already authorized, process-local Tester PSCredential.
 # -PrepareAndRun explicitly requests the existing verified
 # preparation flows (journey and one-use guest cache). No GUI is started here.
-# -Forward selects a private pair. The default tests the preceding public base.
-# -PreviousBase 2.7.65 is exclusively for the direct 2.7.65 to 2.7.70 test.
+# -Forward selects a same-source private pair. The default uses the previous build.
+# -PreviousBase 2.7.65 is exclusively for the direct 2.7.65 to 2.8.0 test.
 # ExpectedTarget and ProductRevision identify the intended installer version
 # and complete product build commit. Both are required, even for a dry run.
 # GuestCheckout must be a separate clean, exact QA worktree of this repository.
@@ -21,8 +21,8 @@ if(!$ExpectedTarget -or $ExpectedTarget -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -o
   throw 'Specify ExpectedTarget and the exact ProductRevision from the release receipt'
 }
 $direct=$PSBoundParameters.ContainsKey('PreviousBase')
-if($direct -and ($Forward -or $PreviousBase -cne '2.7.65' -or $ExpectedTarget -cne '2.7.70')){
-  throw 'PreviousBase only selects the direct 2.7.65 to 2.7.70 test and cannot be combined with Forward'
+if($direct -and ($Forward -or $PreviousBase -cne '2.7.65' -or $ExpectedTarget -cne '2.8.0')){
+  throw 'PreviousBase only selects the direct 2.7.65 to 2.8.0 test and cannot be combined with Forward'
 }
 $repo=Split-Path -Parent $PSScriptRoot
 $node=(Get-Command -Name node.exe -CommandType Application -ErrorAction Stop|Select-Object -First 1).Source

@@ -11,8 +11,8 @@ const {spawn, spawnSync} = require('node:child_process');
 const {setTimeout:wait} = require('node:timers/promises');
 const {startLab,integrityRejected} = require('./windows-update-lab-provider.cjs');
 const {windowWitness,verifiedWindow} = require('./windows-update-lab-native.cjs');
-const {visiblePair} = require('./windows-update-lab-readiness.cjs');
-const {repeatId,repetitions,aggregate}=require('./windows-update-lab-startup.cjs');
+const {visiblePair,requiresReview,stableReview} = require('./windows-update-lab-readiness.cjs');
+const {repeatId,repetitions,aggregate,timings}=require('./windows-update-lab-startup.cjs');
 const join = path.join, real = fs.realpathSync.native;
 const text = f => fs.readFileSync(f,'utf8').replace(/^\ufeff/,'');
 const json = f => JSON.parse(text(f));
@@ -256,7 +256,7 @@ async function launch(phase, version, deployment, stats, repeat=0) {
   const clock = join(profile,'startup-timing.json');
   const previous = fs.existsSync(clock) ? fs.statSync(clock).mtimeMs : 0;
   const start = Date.now();
-  if (cfg.measureStartup) run.startedAt=start;
+  run.startedAt=start;
   const child = spawn(join(copyPath(phase),'EditorLM.exe'),[
     '--user-data-dir='+profile,'--extensions-dir='+extensions,
     '--locale=en',...(initial?['--new-window']:[]),'--skip-welcome','--skip-release-notes','--disable-telemetry','--disable-updates','--disable-gpu'
@@ -348,6 +348,7 @@ async function launch(phase, version, deployment, stats, repeat=0) {
   const panes=run.events.find(e=>e.event==='pane-geometry')?.panes;
   run.panesVisible=visiblePair(tabs,panes);
   run.windowKind='no-workspace';
+  run.opening=timings(run);
   save();
   if (phase === 'before') {
     check(has('qa-browser-return') && run.events.some(e=>e.event==='callback-child-exit' && e.ok),'no-second-instance');
@@ -603,6 +604,7 @@ async function exercise() {
     check(result.runs.every(r=>r.panesVisible) && result.windowRestore==='observed' &&
       result.previewRestore==='observed' && after.some(e=>e.event==='restored-content') &&
       !after.some(e=>e.event==='sample-saved'),'automatic-restore');
+    if (requiresReview(target)) check(stableReview(result.runs[1]),'sidebar-restore-unverified');
     passed('automaticRestore');
   } finally {await lab.close();}
   result.passed=true;

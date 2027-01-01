@@ -107,26 +107,26 @@ test('other failures, missing observations or a different active pane cannot cou
   }
 });
 
-test('preflight binds the intended receipt revision and target, including the explicit 66 to 70 step',()=>{
+test('preflight binds the intended receipt revision and target, including both paths across the 2.8 boundary',()=>{
   for(const [current,base,target,forward,previousBase] of [
     ['2.7.66','2.7.65','2.7.66',false],['2.7.66','2.7.66','2.7.60066',true],
-    ['2.7.70','2.7.66','2.7.70',false],['2.7.70','2.7.65','2.7.70',false,'2.7.65'],
-    ['2.7.70','2.7.70','2.7.60070',true]]) {
+    ['2.8.0','2.7.66','2.8.0',false],['2.8.0','2.7.65','2.8.0',false,'2.7.65'],
+    ['2.8.0','2.8.0','2.8.60000',true],['2.8.1','2.8.0','2.8.1',false],['2.8.1','2.8.1','2.8.60001',true]]) {
     const expected={expectedTarget:target,productRevision:rev,forward,previousBase};
     const actual={base,target,productRevision:rev};
     verifyIntendedPair(expected,current,actual);
-    if(current==='2.7.70'&&!forward){
+    if(current==='2.8.0'&&!forward){
       const other=previousBase?'2.7.66':'2.7.65';
       assert.throws(()=>verifyIntendedPair(expected,current,{...actual,base:other}));
       assert.throws(()=>verifyIntendedPair({...expected,previousBase:previousBase?undefined:'2.7.65'},current,actual));
     }
-    for(const wrong of [{previousBase:''},{previousBase:'2.7.64'},{expectedTarget:'2.7.67'},{productRevision:pair.baseRevision},{expectedTarget:null},
+    for(const wrong of [{previousBase:''},{previousBase:'2.7.64'},{expectedTarget:'2.7.67'},{expectedTarget:'2.7.70'},{expectedTarget:'2.7.60070'},{productRevision:pair.baseRevision},{expectedTarget:null},
       {forward:!forward},{expectedTarget:undefined},{productRevision:'short'}]){
       assert.throws(()=>verifyIntendedPair({...expected,...wrong},current,actual));
     }
     assert.throws(()=>verifyIntendedPair(expected,current,{...actual,base:'2.7.69'}));
     assert.throws(()=>verifyIntendedPair(expected,current,{...actual,productRevision:pair.baseRevision}));
-    assert.throws(()=>verifyIntendedPair(expected,current==='2.7.70'?'2.7.66':'2.7.70',actual));
+    assert.throws(()=>verifyIntendedPair(expected,current==='2.8.0'?'2.7.66':'2.8.0',actual));
   }
 });
 
@@ -142,7 +142,7 @@ for(const [executable,major] of [['powershell.exe',5],['pwsh.exe',7]]) {
       $root=(Get-Location).Path
       $script=Join-Path $root 'scripts\Test-DesktopQaSequence.ps1'
       if(!$env:EDITORLM_TEST_REPORT){throw 'test report required'}
-      $common=@{GuestCheckout=$root;GuestRevision=('1'*40);ExpectedTarget='2.7.70';ProductRevision=('2'*40)}
+      $common=@{GuestCheckout=$root;GuestRevision=('1'*40);ExpectedTarget='2.8.0';ProductRevision=('2'*40)}
       function Confirm-Guard([hashtable]$Flags,[string]$Expected) {
         try { & $script @common @Flags }
         catch { if($_.Exception.Message -clike $Expected){return};throw }
@@ -157,10 +157,10 @@ for(const [executable,major] of [['powershell.exe',5],['pwsh.exe',7]]) {
       }
       try { & $script @common -PreviousBase;throw 'missing value accepted' }
       catch {if($_.FullyQualifiedErrorId -notlike 'MissingArgument*'){throw}}
-      foreach($target in '2.7.66','2.7.60066','2.7.71') {
+      foreach($target in '2.7.66','2.7.60066','2.7.70','2.8.60000','2.8.1') {
         $common.ExpectedTarget=$target
         Confirm-Guard @{PreviousBase='2.7.65'} 'PreviousBase only*'
-        Confirm-Guard @{Forward=($target -eq '2.7.60066')} 'Dedicated run required'
+        Confirm-Guard @{Forward=($target -in '2.7.60066','2.8.60000')} 'Dedicated run required'
       }
       [Console]::WriteLine($PSVersionTable.PSVersion.Major)
     `;
@@ -189,8 +189,9 @@ test('a specific clean report, revision, launch time and exit status are mandato
     [ref,'desktop-qa-summary',rev,0,0],['../../'+ref,label,rev,0,0]])assert.throws(()=>batch(root,...args,[]));
 });
 
-// Synthetic comparison: both candidate QA paths end at exactly the same .70.
-for(const selected of [pair,...['2.7.65','2.7.66'].map(base=>({...pair,base,target:'2.7.70'}))]) {
+// Both supported bases must bind to the very same target. Also exercise the next ordinary patch.
+for(const selected of [pair,...['2.7.65','2.7.66'].map(base=>({...pair,base,target:'2.8.0'})),
+  {...pair,base:'2.8.0',target:'2.8.1'}]) {
 test('guest evidence pins the selected base and its access sources: '+selected.base,()=>{
   const pair=selected, basePins={'gate.cjs':setup};
   const host={schema:'editorlm.qa.unattended.v1',revision:rev,runId:id,cleanSource:true,mode:'check',
@@ -207,7 +208,9 @@ test('guest evidence pins the selected base and its access sources: '+selected.b
   const other=pair.base==='2.7.65'?'2.7.66':'2.7.65';
   const saved=host.inputs;
   for(const wrong of [{previous:other},{previous:undefined},{baseAccess:{}},{baseAccess:{'gate.cjs':sha}},
-    {before:{...saved.before,version:other}},{before:{...saved.before,source:pair.productRevision}}]) {
+    {before:{...saved.before,version:other}},{before:{...saved.before,source:pair.productRevision}},
+    {after:{...saved.after,version:'2.7.70'}},{after:{...saved.after,source:pair.baseRevision}},
+    {after:{...saved.after,sha256:setup}},{after:{...saved.after,vsixSha256:setup}}]) {
     host.inputs={...saved,...wrong};
     assert.throws(()=>check({}));
   }
@@ -282,8 +285,9 @@ test('registration, delivery and both receipts must belong together: '+selected.
 
 }
 
-test('private forward guest evidence omits both baseline keys instead of using null',()=>{
-  const forward={...pair,base:'2.7.66',target:'2.7.60066',baseRevision:pair.productRevision,
+for(const [base,target] of [['2.7.66','2.7.60066'],['2.8.0','2.8.60000'],['2.8.1','2.8.60001']])
+test('private forward guest evidence omits both baseline keys instead of using null: '+target,()=>{
+  const forward={...pair,base,target,baseRevision:pair.productRevision,
     baseInstallerBytes:512,baseInstallerSha256:setup,baseVsixSha256:setup};
   const host={schema:'editorlm.qa.unattended.v1',revision:rev,runId:id,cleanSource:true,mode:'check',
     artifacts:'passed',inputs:{before:{version:forward.base,source:forward.baseRevision,bytes:512,sha256:setup,vsixSha256:setup},

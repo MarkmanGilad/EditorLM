@@ -121,8 +121,10 @@ test('two open tabs do not establish visibility if the source is behind a setup 
   tabs.groups[0].active='welcome';
   assert(!visiblePair(tabs,panes()));
   tabs.groups[0].active='source-text';
-  tab.innerText='EditorLM Setup';
-  assert(!visiblePair(tabs,panes()));
+  for(const title of ['EditorLM Setup','EditorLM · Setup','EditorLM · הגדרה']){
+    tab.innerText=title;
+    assert(!visiblePair(tabs,panes()));
+  }
   tab.innerText='sample.md';
   cover=true;
   assert(!visiblePair(tabs,panes()));
@@ -306,6 +308,77 @@ test('a test-copy registration is observed but cannot overwrite the installed pr
   assert.ok(events.every(e=>e.key==='protocol-registration-isolated'));
 });
 
+test('the passive review sample proves both empty controls in the sidebar without interaction',async()=>{
+  const {usageFrame,usagePoint,observeWorkbench}=require('./windows-update-lab-readiness.cjs');
+  const url='vscode-webview://lab/index.html?id=lab&extensionId=editorlm.editorlm';
+  for(const other of [url.replace('=editorlm.','=other.'),url.replace('vscode-webview','https'),
+      url.replace('/index','/login'),url.replace('id=lab','id=')])assert.equal(usageFrame(other),false);
+  assert.equal(usageFrame(url),true);
+  const node=(id,top=0)=>({id,isConnected:true,checkVisibility:()=>true,closest:()=>null,
+    clientTop:0,clientLeft:0,offsetWidth:230,offsetHeight:24,
+    getBoundingClientRect(){return {left:0,right:this.offsetWidth,top,bottom:top+this.offsetHeight,
+      width:this.offsetWidth,height:this.offsetHeight};},
+    contains(item){return item===this;},click(){assert.fail('interaction');},focus(){assert.fail('interaction');}});
+  const heading=node('usage-heading'), local=node('local-tools-consent',180), costs=node('editorlm-token-consent',310),
+    accept=node('accept',650), review=node('usage-review');
+  for (const box of [local,costs]) Object.assign(box,{type:'checkbox',checked:false,disabled:false});
+  accept.disabled=true;
+  review.contains=item=>[heading,local,costs,accept].includes(item);
+  review.getAttribute=k=>k==='aria-labelledby'?'usage-heading':null;
+  heading.textContent='Before you continue';
+  const elements=[review,heading,local,costs];
+  const body={visibilityState:'visible',documentElement:{scrollWidth:240,scrollHeight:700,scrollTop:0},
+    defaultView:{innerWidth:240,innerHeight:600,getComputedStyle:()=>({overflowY:'auto'})},elementFromPoint:()=>heading,
+    querySelectorAll:s=>s==='button[data-command="accept-usage-consent"]'?[accept]:
+      s==='#usage-review input'?[local,costs]:elements.filter(el=>'#'+el.id===s)};
+  const inner=Object.assign(node('inner'),{contentDocument:body,offsetHeight:600,offsetWidth:240});
+  const wrapper={location:{href:url},visibilityState:'visible',getElementById:id=>id==='active-frame'?inner:null,
+    elementFromPoint:()=>inner};
+  const outer=Object.assign(node('outer'),{src:url,offsetHeight:600,offsetWidth:240});
+  const sidebar=Object.assign(node('side'),{offsetHeight:620,offsetWidth:240});
+  const workbench={querySelectorAll:s=>s==='iframe'?[outer]:s==='.part.sidebar'?[sidebar]:[],elementFromPoint:()=>outer};
+  const verify=()=>usagePoint(wrapper,url);
+  assert.deepEqual(verify(),{x:115,y:12});
+  for(const [obj,key,value] of [[local,'checked',true],[costs,'checked',true],[costs,'disabled',true],
+      [accept,'disabled',false],[body,'visibilityState','hidden'],[body,'elementFromPoint',()=>null],
+      [wrapper,'elementFromPoint',()=>null],[inner,'checkVisibility',()=>false],[local,'offsetWidth',255],
+      [body.documentElement,'scrollHeight',400],[body.documentElement,'scrollWidth',460]]) {
+    const saved=obj[key];obj[key]=value;assert.equal(verify(),null,key);obj[key]=saved;
+  }
+  elements.push(heading);assert.equal(verify(),null);elements.pop();
+  const run=async(duplicates=false)=>{
+    const execute=doc=>async source=>require('node:vm').runInNewContext(source,{document:doc});
+    const frame={url,executeJavaScript:execute(wrapper)};
+    const main={framesInSubtree:duplicates?[frame,frame]:[frame],executeJavaScript:execute(workbench)};
+    const win={webContents:{mainFrame:main},isDestroyed:()=>false,isMinimized:()=>false,isVisible:()=>true};
+    let done=false,observed;
+    await observeWorkbench(win,(event,data)=>{if(event==='pane-geometry') observed=data;},
+      name=>{if(name==='panes')done=true;},'after',()=>done,()=>true,true);
+    return observed.review;
+  };
+  for (const title of ['Before you continue','לפני שממשיכים']){
+    heading.textContent=title;
+    assert.equal(await run(),true);
+    body.defaultView.getComputedStyle=()=>({overflowY:'hidden'});
+    assert.equal(verify(),null);
+    body.defaultView.getComputedStyle=()=>({overflowY:'auto'});
+    body.documentElement.scrollTop=4;
+    const rect=heading.getBoundingClientRect.bind(heading);
+    heading.getBoundingClientRect=()=>({...rect(),top:-4,bottom:20});
+    assert.deepEqual(verify(),{x:115,y:8});
+    body.documentElement.scrollTop=0;
+    heading.getBoundingClientRect=rect;
+  }
+  heading.textContent='Unknown';
+  assert.equal(verify(),null);
+  heading.textContent='Before you continue';
+  assert.equal(await run(true),false);
+  sidebar.offsetWidth=105;
+  assert.equal(await run(),false);
+  sidebar.offsetWidth=240;workbench.elementFromPoint=()=>null;
+  assert.equal(await run(),false);
+});
+
 test('only an unobstructed signed-out Codex sidebar qualifies, never a text editor or a covered frame',async()=>{
   const url='vscode-webview://lab/index.html?id=lab&extensionId=openai.chatgpt&editorlmAssistant=1';
   for(const invalid of [url.replace('chatgpt','other'),url.replace('=1','=0'),url.replace('vscode-webview','https'),
@@ -344,9 +417,9 @@ test('only an unobstructed signed-out Codex sidebar qualifies, never a text edit
   const execute=doc=>async source=>require('node:vm').runInNewContext(source,{document:doc});
   const frame={url,executeJavaScript:execute(wrapper)};
   const main={framesInSubtree:[frame],executeJavaScript:execute(workbench)};
-  const win={webContents:{mainFrame:main},isDestroyed:()=>false,isMinimized:()=>false,isVisible:()=>true};
+  const win={webContents:{mainFrame:main},isDestroyed:()=>false,isMinimized:()=>false,isVisible:()=>true,isFocused:()=>false};
   const seen=[];
   await observeCodex(win,(event,data)=>seen.push({event,...data}),marker=>seen.push({marker}));
   assert.deepEqual(seen,[{event:'editor-usable',extensionId:'openai.chatgpt',assistant:true,
-    activeFrame:true,unobscured:true,login:true,editable:false,width:320,height:200},{marker:'usable'}]);
+    activeFrame:true,unobscured:true,login:true,editable:false,focused:false,width:320,height:200},{marker:'usable'}]);
 });
