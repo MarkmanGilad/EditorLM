@@ -932,7 +932,24 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     )),
     vscode.commands.registerCommand("editorlm.openPdfEvidenceLink", async (link: string) => {
       const uri = new URL(link);
-      if (uri.pathname === "/open-slide") return vscode.commands.executeCommand("editorlm.openSlideEvidenceLink", link);
+      if (uri.pathname === "/open-slide") {
+        // Native Markdown and PDF annotations route slides through this command.
+        // Rich Markdown and Office call the slide command directly and own their feedback.
+        try {
+          return await vscode.commands.executeCommand("editorlm.openSlideEvidenceLink", link);
+        } catch (error) {
+          const detail = error instanceof Error && typeof error.message === "string" ? error.message : "";
+          const count = /^No slide ([1-9]\d{0,15})\. This presentation has ([1-9]\d{0,15}) slides\.$/.exec(detail)
+            ?? /^שקף ([1-9]\d{0,15}) לא קיים\. במצגת יש ([1-9]\d{0,15}) שקפים\.$/.exec(detail);
+          const he = getInterfaceLocale() === "he";
+          // Never expose a path, raw link or diagnostics from another command.
+          const message = count
+            ? he ? `שקף ${count[1]} לא קיים. במצגת יש ${count[2]} שקפים.` : `No slide ${count[1]}. This presentation has ${count[2]} slides.`
+            : he ? "לא ניתן לפתוח את השקף. יש לבדוק את ההפניה." : "Could not open the slide. Check the reference.";
+          void vscode.window.showErrorMessage(message);
+          throw error;
+        }
+      }
       if (uri.pathname === "/open-media") return vscode.commands.executeCommand("editorlm.openMediaRangeLink", link);
       if (uri.username || uri.password || uri.hash || !["editorlm:", "vscode:", "vscode-insiders:"].includes(uri.protocol) || uri.host !== "editorlm.editorlm" || uri.pathname !== "/open-pdf") {
         throw new Error("Invalid PDF evidence link.");
