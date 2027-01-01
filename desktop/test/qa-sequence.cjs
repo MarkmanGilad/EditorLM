@@ -1,0 +1,244 @@
+'use strict';
+// Receipt cross-checks for the local sequence. This module never starts a VM,
+// imports a prior run for a new test or turns a failed restore into a pass.
+const fs = require('node:fs');
+const path = require('node:path');
+const {createHash} = require('node:crypto');
+const {isDeepStrictEqual: same} = require('node:util');
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const hash = /^[a-f0-9]{64}$/;
+const commit = /^[a-f0-9]{40}$/;
+const guid = /^(?![0-]+$)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const run = /^\d{4}-\d\d-\d\d\/\d{6}-[A-Za-z0-9-]+-[A-Za-z0-9_-]{6}$/;
+const steps = ['journey','check','offline','relaunch'];
+const ensure = (ok, code) => { if (!ok) throw new Error(code); };
+function expect(value,fields) {
+  ensure(value && Object.entries(fields).every(([k,v]) => same(value[k],v)), 'mismatch');
+}
+function batch(root, id, label, revision, since, exit, links) {
+  ensure(run.test(id) && id.slice(18,-7)===label && commit.test(revision),'report-id');
+  const folder=path.resolve(root,'test-reports',id);
+  for (const dir of [root,path.join(root,'test-reports'),path.dirname(folder),folder])
+    ensure(fs.realpathSync.native(dir)===dir && !fs.lstatSync(dir).isSymbolicLink(),'report-directory');
+  const digests={};
+  function read(name) {
+    const file=path.join(folder,name), st=fs.lstatSync(file);
+    ensure(st.isFile() && st.nlink===1 && st.size>0 && st.size<4*1024*1024,'file');
+    const bytes=fs.readFileSync(file);
+    digests[name]=sha(bytes);
+    return JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/,''));
+  }
+  const result=read('result.json');
+  expect(result,{test:label,revision,exitCode:exit,outcome:exit?'failed':'passed',signal:null});
+  const start=Date.parse(result.started), end=Date.parse(result.ended);
+  ensure(start>=since && end>=start && end<=Date.now() &&
+    result.started.replace(/[:T]/g, c=>c==='T'?'/':'').slice(0,17)===id.slice(0,17),'report-order');
+  links.push({id,revision,digests});
+  return {read,digests,folder,start,end};
+}
+
+function registration(stage,revision,forward) {
+  const j=stage.read('registration-journey.json'), r=stage.read('offline-registration.json');
+  const d=stage.read('offline-delivery.json');
+  const runId=path.basename(path.dirname(stage.folder))+'/'+path.basename(stage.folder);
+  expect(j,{schema:'editorlm.qa.desktop.registration.journey.v1',revision,runId,localOnly:true,
+    stage:'complete',result:'passed',delivery:'passed-local',externalMail:false,productionAccount:false,
+    releaseProof:false,nativeOsDispatch:false,workerSucceeded:true,reset:true,browserNetworkResponses:0});
+  expect(j.renderer,{profileRemoved:true,browserNetworkResponses:0});
+  expect(j.observed,{expiredCode:410,assignments:1,afterRepeat:1,afterReturn:1});
+  const {base,target,baseRevision,productRevision,installerBytes,installerSha256,vsixSha256}=r;
+  const pair={base,target,baseRevision,productRevision,installerBytes,installerSha256,vsixSha256};
+  ensure([baseRevision,productRevision].every(s=>commit.test(s)) && [installerSha256,vsixSha256].every(s=>hash.test(s)) &&
+    [base,target].every(s=>/^\d+\.\d+\.\d+$/.test(s)) && base!==target &&
+    Number.isSafeInteger(installerBytes) && installerBytes>0 && forward===(baseRevision===productRevision),'pair');
+  const fields={runId,revision,localOnly:true,releaseEligible:false,liveRegistration:false,liveUpdate:false,result:'passed-local'};
+  expect(r,{...fields,schema:'editorlm.qa.desktop.offline-registration.v1',nativeOsDispatch:false,externalMail:false});
+  expect(r.checks,{reset:true,client:j.observed.client,delivery:j.observed.delivery});
+  expect(r.checks.delivery.offer,{version:target,bytes:installerBytes,sha256:installerSha256});
+  expect(r.checks.client,{base,target,controller:'gate.cjs',ui:'fixture',savedProfile:true,
+    project:'initialized-retained-removed',offerShownOnce:true,currentAtTarget:true,downloadRedirect:303,
+    baseGate:forward?'desktop/access':'baseline/desktop/access',targetGate:'desktop/access'});
+  expect(d,{...fields,...pair,schema:'editorlm.qa.desktop.delivery.v1',installerExecuted:false,
+    productionStorageContacted:false,approvalCreated:false,windowsPrompt:false});
+  expect(d.checks,{cleanup:true,rechecked:true,rangeResume:true,fullDownload:true,originMarked:true,digest:true});
+  expect(d.transfer,{transferred:installerBytes,downloadSha256:installerSha256});
+  return pair;
+}
+
+function machineEvidence(local,runId,baseSha) {
+  const machine=local.read('machine.json'), ready=local.read('ready.json');
+  ensure(guid.test(machine.Id) && guid.test(machine.diskId) && /^EditorLM-UpdateQA-[a-f0-9]{12}$/.test(machine.Name),'vm-id');
+  expect(machine,{runId,setupSha256:baseSha});
+  expect(ready,machine);
+  expect(local.read('guest-unregistered.json'),{schema:'editorlm.qa.windows.unregistered.v1',runId,
+    vmId:machine.Id,machineSha256:local.digests['machine.json']});
+  expect(local.read('guest-setup.json'),{schema:'editorlm.qa.windows.setup.v1',runId,
+    fresh:true,isolated:true,exitCode:0,timedOut:false,installerSha256:baseSha});
+  expect(local.read('guest-cleanup.json'),{schema:'editorlm.qa.windows.cleanup.v1',runId,
+    attempted:true,removedVM:true,removedDisk:true,removedTemporaryFiles:true});
+  return machine;
+}
+
+function restoreOnly(s,lab) {
+  expect(s,{mode:'offline',result:'failed',reason:'guest-run-failed',guestCheckpoint:'assert-after'});
+  expect(lab,{stage:'assert-after',failure:'automatic-restore',passed:false,windowRestore:'unverified',
+    previewRestore:'observed',installSource:'independent-local-media',relaunch:'explicit-copy'});
+  const keys='baseVerified browserCallback editorReady cancel corruptionRejected verifiedDownload deferred saved '+
+    'handoffStopped gateQuit fullInstall targetVerified reopened savedContentAfterExplicitOpen agentReused';
+  ensure(same(lab.checks,Object.fromEntries(keys.split(' ').map(k=>[k,true]))),'other-failure');
+  expect(lab.installation,{exitCode:0,timedOut:false});
+  expect(lab.transfer,{zone:3,mediaSha256:s.installerSha256,downloadSha256:s.installerSha256,downloadLaunched:false});
+  ensure(lab.runs.length===2 && lab.agentBefore?.['openai.chatgpt'] && same(lab.agentBefore,lab.agentAfter),'reopen');
+  function event(row,name) {
+    const matches=row.events.filter(e=>e.event===name);
+    ensure(matches.length===1 && Number.isSafeInteger(matches[0].at),'event');
+    return matches[0];
+  }
+  const [a,b]=lab.runs;
+  for (const row of [a,b]) {
+    expect(row,{phase:row===a?'before':'after',version:row===a?s.base:s.target,exitCode:0,errors:[]});
+    ensure(!row.events.some(e=>e.event==='error') && Number.isSafeInteger(row.closedAt) &&
+      row.closedAt>=event(row,'observed-window-closed').at,'guest-process');
+    expect(event(row,'editor-usable'),{extensionId:'openai.chatgpt',activeFrame:true,unobscured:true,login:true});
+  }
+  event(a,'sample-saved');event(a,'gate-quit');event(b,'verified-saved-document');
+  const view=event(b,'tabs-before-explicit-open');
+  expect(view,{source:1,preview:1,displayed:0});
+  ensure(view.groups.length===2 && view.groups.some(g=>g.active==='welcome' && g.tabs.includes('source-text')) &&
+    view.groups.some(g=>g.active==='preview') && b.panesVisible===false &&
+    event(b,'restored-preview-rendered').at<=view.at && view.at<=event(b,'explicit-open').at,'not-setup');
+}
+
+function guestRun(mode,local,report,id,revision,pair,failed) {
+  const {base,target,baseRevision,productRevision,installerSha256,installerBytes,vsixSha256}=pair;
+  const h=local.read('unattended-host.json'), s=report.read('unattended-desktop.json');
+  const common={schema:'editorlm.qa.unattended.v1',revision,mode,runId:id,cleanSource:true};
+  expect(h,{...common,artifacts:'passed'});
+  expect(h.inputs.before,{version:base,source:baseRevision});
+  expect(h.inputs.after,{version:target,source:productRevision,bytes:installerBytes,sha256:installerSha256,vsixSha256});
+  const {sha256:baseInstallerSha256,vsixSha256:baseVsixSha256}=h.inputs.before;
+  ensure(hash.test(baseInstallerSha256) && hash.test(baseVsixSha256),'base-hash');
+  expect(s,{...common,base,target,productRevision,baseRevision,baseInstallerSha256,baseVsixSha256,
+    targetVsixSha256:vsixSha256,installerSha256,evidence:id,localOnly:true,releaseEligible:false,
+    result:failed?'failed':mode==='check'?'ready':'passed-local',hostRecordSha256:local.digests['unattended-host.json']});
+  expect(s.stages,{installerInputs:'passed',liveRegistration:'not-run',liveUpdate:'not-run',windowsPrompt:'not-run'});
+  if (mode==='check') {
+    expect(s.stages,{registrationTools:'ready',guestTools:'ready',freshGuest:'not-run'});
+    return {result:s.result};
+  }
+  const machine=machineEvidence(local,id,baseInstallerSha256);
+  expect(s.stages,{freshGuest:'passed',guestCleanup:'passed'});
+  const lab=local.read('lab-result.json'), record=local.read('windows-isolated-update.json');
+  expect(record,{runId:id,revision,base,target,installerSha256,localOnly:true,liveRegistration:false,
+    liveUpdate:false,windowsPromptTested:false,result:failed?'failed':'passed',details:lab});
+  expect(lab,{runId:id,revision,installerSha256,passed:!failed});
+  if (mode==='offline') {
+    expect(s.stages,{localRegistration:'passed'});
+    expect(record,{registrationEvidence:'verified-independent'});
+    const proof=local.read('registration-contract.json'), evidence=local.read('registration-evidence.json');
+    expect(proof,{revision,result:'passed',localOnly:true,registration:true,pkce:true,
+      oneTimeRedeem:true,entitlement:true,emailVerified:true});
+    expect(evidence,{runId:id,revision,cleanSource:true,result:'passed',disposableDatabaseRemoved:true,
+      localMail:true,localAuthChecks:4,initialCredits:200,repeatedLoginCredits:200});
+    expect(h.registration,{state:'passed',sha256:local.digests['registration-contract.json'],
+      evidenceSha256:local.digests['registration-evidence.json']});
+    expect(s,{registrationSha256:h.registration.sha256});
+    if (failed) restoreOnly(s,lab);
+    else expect(s.stages,{isolatedGate:'passed',separateInstaller:'passed',windowRestore:'observed',previewRestore:'observed'});
+  } else {
+    expect(record,{orderlyShutdown:true});
+    expect(s.stages,{installerRelaunch:'observed',accountWindow:'detected-by-installer',separateInstaller:'passed'});
+  }
+  return {result:s.result,machine};
+}
+
+function verifiedSource(folder,revision,pair) {
+  // Check the operator's exact guest tree independently before it runs. Use
+  // the existing guest-side allowlist, including its clean-checkout rule.
+  const {execFileSync}=require('node:child_process');
+  const git=args=>execFileSync('git',args,{cwd:folder,windowsHide:true,encoding:'utf8',stdio:['ignore','pipe','pipe']});
+  const qa=require('./unattended-desktop.cjs');
+  qa.verifySource(pair.productRevision,revision,git);
+  // Before using any guest credential, recheck current input bytes and the
+  // independent Windows and same-version macOS VSIX receipts from disk.
+  const dir=path.resolve(process.env.LOCALAPPDATA,'EditorLM','Development','Candidates');
+  ensure(fs.realpathSync.native(dir)===dir,'input-root');
+  const before=qa.release(dir,pair.base), after=qa.release(dir,pair.target);
+  qa.validatePair(before,after,pair.productRevision===pair.baseRevision?undefined:pair.base);
+  expect(before,{source:pair.baseRevision});
+  expect(after,{source:pair.productRevision,sha256:pair.installerSha256,bytes:pair.installerBytes,vsixSha256:pair.vsixSha256});
+}
+function nextStep(previous,links) {
+  ensure(hash.test(previous) && previous===sha(JSON.stringify(links)),'previous-evidence');
+}
+function checkDistinct(one,two) {
+  ensure(['Id','Name','root','disk','diskId'].every(k=>one[k].toLowerCase()!==two[k].toLowerCase()),'reused-guest');
+}
+function combinedResult(output) {
+  return output.restore || output.offline==='failed'?'failed':output.phase==='relaunch'?'passed-local':'in-progress';
+}
+
+function attest(state, output, root) {
+  const {phase,revision,guestRevision,guestRoot,started,forward}=state;
+  const index=steps.indexOf(phase);
+  ensure(index>=0 && typeof forward==='boolean' && Number.isSafeInteger(started) && started>0 &&
+    path.isAbsolute(guestRoot) && commit.test(guestRevision) && commit.test(revision),'scope');
+  const links=output.links;
+  const first=batch(root,state.journey,'desktop-qa-linked',revision,started,0,links);
+  const pair=registration(first,revision,forward);
+  verifiedSource(guestRoot,guestRevision,pair);
+  Object.assign(output,{revision,guestRevision,...pair,journey:'passed-local'});
+  let since=first.end, previousGuest;
+  const prior=state.confirmed||[];
+  for (let i=1; i<=index; ++i) {
+    // Append-only hashes tie every new decision to what was already checked
+    // in this invocation. A disappearing or rewritten report stops the chain.
+    nextStep(prior[i-1],links);
+    const mode=steps[i], info=state[mode];
+    ensure(info && (info.status==='ok'||(mode==='offline' && info.status==='restore-candidate')),'guest-command');
+    const failed=info.status!=='ok';
+    const local=batch(guestRoot,info.local,'desktop-qa-local',guestRevision,since,0,links);
+    const report=batch(guestRoot,info.summary,'desktop-qa-summary',guestRevision,local.end,failed?1:0,links);
+    const {result,machine}=guestRun(mode,local,report,info.local,guestRevision,pair,failed);
+    if (i===2) {
+      const holder=batch(guestRoot,state.cache,'desktop-qa-cache',guestRevision,first.end,0,links);
+      ensure(holder.start<=local.start && holder.end<=report.start,'cache-order');
+      expect(holder.read('registration-tools.json'),{cacheReady:true,consumed:true,removed:true});
+      previousGuest=machine;
+      if (failed) output.restore='failed-setup-over-source';
+    }
+    if (i===3) checkDistinct(previousGuest,machine);
+    since=report.end;
+    output[mode]=result;
+  }
+  output.digest=sha(JSON.stringify(links));
+  output.phase=phase;
+  output.result=combinedResult(output);
+}
+
+if (require.main===module) {
+  const folder=process.env.EDITORLM_TEST_REPORT;
+  const runId=path.basename(path.dirname(folder))+'/'+path.basename(folder);
+  const out={runId,schema:'editorlm.qa.desktop.sequence.v1',localOnly:true,releaseEligible:false,liveRegistration:false,
+    liveUpdate:false,sharedProfile:false,links:[],result:'failed'};
+  try {
+    const state=JSON.parse(process.env.EDITORLM_QA_SEQUENCE);
+    if (steps.includes(state.phase)) out.phase=state.phase;
+    out.runs=[state.journey,state.cache,...steps.slice(1).flatMap(k=>[state[k]?.local,state[k]?.summary])]
+      .filter(s=>typeof s==='string' && run.test(s));
+    if (state.interrupted===true) {
+      out.reason='interrupted-or-blocked';
+      process.exitCode=1;
+    } else {
+      attest(state,out,path.resolve(__dirname,'../..'));
+      // Failure of restoration always fails the final result. The intermediate
+      // command only checks whether a separate Relaunch measurement is safe.
+      if (state.phase==='relaunch' && out.result!=='passed-local') process.exitCode=1;
+    }
+  } catch {
+    out.reason='incomplete-or-mismatched-evidence';
+    process.exitCode=1;
+  }
+  fs.writeFileSync(path.join(folder,'sequence.json'),JSON.stringify(out,null,2)+'\n',{flag:'wx',mode:0o600});
+}
+module.exports={batch,registration,machineEvidence,restoreOnly,guestRun,nextStep,checkDistinct,combinedResult};
