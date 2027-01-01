@@ -237,6 +237,14 @@ test("desktop guidance preserves approval boundaries, shared revisions and logic
   const core = (id: string) => read(`skills/${id}/SKILL.md`);
   const catalog = JSON.parse(await read("manifest.json"));
   const workflow = await read("workflow/WORKFLOW.md");
+  const instructions = workflow.match(/^- \*\*EditorLM failures\.\*\* .+\n/gm);
+  assert.equal(instructions?.length, 1);
+  assert.match(instructions![0], /even without a user request.*continue safe work.*silence or refusal/);
+  assert.match(instructions![0], /closed `category` enum.*show_details=true.*explicit native approval.*older tools/);
+  assert.equal(catalog.projectWorkflow.minimumClientVersion, "2.6.14");
+  assert.equal(catalog.projectWorkflow.version, "1.0.45");
+  assert.equal(createHash("sha256").update(workflow.replace(instructions![0], "")).digest("hex"),
+    "b021d794a4148bd562011c7c22f861f1f4337a0033f615c0e97a3ddfa92ae436");
   const skillFiles = (Object.values(catalog.skills) as {directory:string}[]).map(row => `skills/${row.directory}/SKILL.md`);
   const references = (Object.values(catalog.references) as {file:string}[]).map(row => row.file);
   const files = new Set([...skillFiles, ...references, "workflow/WORKFLOW.md"]);

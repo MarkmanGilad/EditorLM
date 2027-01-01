@@ -42,6 +42,15 @@ flow=EmailSignIn(store,FakeProvider(),key)
 support=support_for_desktop(flow)
 assert support is not None and not support.delivery_configured
 app = create_app(flow, origin, support=support)
+agent_requests=[]
+@app.middleware("http")
+async def capture_local_wire(request, call_next):
+    if request.method == "POST" and request.url.path == "/api/support/reports":
+        raw=(await request.body()).decode("utf-8")
+        if json.loads(raw).get("channel")=="agent":
+            agent_requests.append({"headers":dict(request.headers), "raw": raw, "query": request.url.query})
+    return await call_next(request)
+
 server = uvicorn.Server(uvicorn.Config(app, log_level="error", access_log=False, proxy_headers=False))
 thread = threading.Thread(target=server.run, kwargs={"sockets":[sock]}, daemon=True)
 thread.start()
@@ -53,6 +62,9 @@ assert server.started
 print(json.dumps(sock.getsockname()[1]), flush=True)
 for line in sys.stdin:
     if line.strip()=="stop": break
+    if json.loads(line)=="wire":
+        print(json.dumps(agent_requests),flush=True)
+        continue
     rows=support.list()
     print(json.dumps([{"number":r["number"], "report":r["report"], "state":r["state"]} for r in rows]),flush=True)
 server.should_exit=True
@@ -156,6 +168,7 @@ test("installed MCP -> consent -> real isolated HTTP account service -> encrypte
     const port = await server.read();
     assert.ok(Number.isInteger(port) && port > 0 && port < 65536);
     const rows = async () => { server.send("list"); return server.read(); };
+    const wire = async () => { server.send("wire"); return server.read(); };
     const ext = path.join(root, "installed"), project = path.join(root, "תיקייה & test");
     await mkdir(project);
     for (const sub of ["out/src","resources/runtime-dependencies/tiktoken","resources/project-shell/skills/stubs"]) {
@@ -171,7 +184,15 @@ test("installed MCP -> consent -> real isolated HTTP account service -> encrypte
     // A project-local file can neither configure nor redirect support.
     await writeFile(path.join(project,"desktop-service.json"), JSON.stringify({ origin: "https://invalid.invalid" }));
     const info = { extensionPath: ext, extension:{packageJSON: require(path.join(source,"package.json"))}, globalStorageUri:{fsPath:path.join(root,"storage")} };
+    // Keep an inert previous version. A new installation must select its own
+    // closed-schema runtime without editing or executing an earlier copy.
+    const old = path.join(info.globalStorageUri.fsPath, "mcp-runtimes", "2.7.65");
+    await mkdir(path.join(old, "mcp"), {recursive:true});
+    await writeFile(path.join(old, "complete"), "2.7.65");
+    await writeFile(path.join(old, "mcp", "server.js"), "throw Error('stale runtime')");
     const runtime = await installMcpRuntime(info);
+    assert.equal(path.basename(path.dirname(path.dirname(runtime.serverPath))), info.extension.packageJSON.version);
+    assert.equal(await readFile(path.join(old, "mcp", "server.js"),"utf8"), "throw Error('stale runtime')");
     assert.equal(runtime.changed, true);
     assert.equal((await installMcpRuntime(info)).changed, false);
     assert.equal(await readFile(path.join(path.dirname(runtime.serverPath), "..", "support-origin"), "utf8"), origin);
@@ -182,6 +203,8 @@ test("installed MCP -> consent -> real isolated HTTP account service -> encrypte
       global.fetch = async (url,init) => {
         if (url !== "https://test-account.editorlm.com/api/support/reports" || init.method !== "POST" ||
             init.credentials !== "omit" || init.redirect !== "error" || Object.keys(init.headers).length !== 3) throw Error("unexpected transport");
+        require("node:assert/strict").deepEqual(init.headers,
+          {"cache-control":"no-store","content-type":"application/json",accept:"application/json"});
         const reply = await http("http://127.0.0.1:${port}/api/support/reports", init);
         if (!lost) { lost=true; await reply.text(); throw Error("Simulated lost acknowledgement"); }
         return reply;
@@ -197,16 +220,41 @@ test("installed MCP -> consent -> real isolated HTTP account service -> encrypte
       return JSON.parse(reply.result.content[0].text);
     };
     const submit = data => tool("editorlm_submit_issue_report",data);
-    const prepare = async () => {
-      tool("editorlm_prepare_issue_report",{title:"העורך נעצר",description:"שגיאה בשמירה\nuser@example.org\nwork/private.pdf", error_code:"EPERM"});
+    const prepare = async (args = {category:"save",language:"he",error_code:"EPERM"}) => {
+      tool("editorlm_prepare_issue_report",args);
       const draft=await result();
       assert.equal(draft.status,"draft");
-      assert.doesNotMatch(draft.summary,/example|private/);
+      assert.match(draft.summary,/מידע טכני בלבד|technical information only/);
+      assert.doesNotMatch(JSON.stringify(draft),/PrivatePerson|example|private|attemptId|EPERM/);
       return {report_id:draft.report_id,content_sha256:draft.content_sha256};
     };
     call("initialize",{capabilities:{elicitation:{}},protocolVersion:"2025-06-18"});
     assert.equal((await agent.read()).result.serverInfo.version,info.extension.packageJSON.version);
+    // Cached older definitions do not make free text part of the new payload.
+    const legacy = await prepare({title:"PrivatePerson",description:"סודי\nuser@example.org\nwork/private.pdf",
+      failed_action:"private notes",error_code:"EPERM"});
+    submit({...legacy,show_details:true});
+    const discarded = await result();
+    assert.equal(discarded.status,"details");
+    assert.equal(discarded.payload.report.failedAction,"Using EditorLM");
+    assert.doesNotMatch(JSON.stringify(discarded),/PrivatePerson|example|private|סודי|EPERM/);
+    submit({...legacy,cancel:true});
+    assert.equal((await result()).status,"cancelled");
+    for (const key of ["category","error_code","language","description","title","failed_action",
+                       "host","agentHost","appVersion","osFamily","osVersion","arch","url","headers","approved"]) {
+      tool("editorlm_prepare_issue_report",{category:"save",[key]:"PrivatePerson"});
+      const reply = await agent.read();
+      assert.ok(reply.result.isError);
+      assert.doesNotMatch(JSON.stringify(reply),/PrivatePerson/);
+    }
     const denied = await prepare();
+    for (const args of [{show_details:false}, {show_details:"true"}, {show_details:true,cancel:false},
+                        {show_details:true,cancel:true}, {show_details:true,approved:true},
+                        {show_details:true,report_id:"0".repeat(32)}, {show_details:true,content_sha256:"0".repeat(64)}]) {
+      submit({...denied,...args});
+      assert.ok((await agent.read()).result.isError);
+    }
+    assert.deepEqual(await wire(),[]);
     submit({...denied,approved:true});
     assert.ok((await agent.read()).result.isError);
     submit(denied);
@@ -216,10 +264,18 @@ test("installed MCP -> consent -> real isolated HTTP account service -> encrypte
     agent.send({jsonrpc:"2.0",id:prompt.id,result:{action:"decline"}});
     assert.equal((await result()).status,"cancelled");
     const draft=await prepare();
+    submit({...draft,show_details:true});
+    const preview=await result();
+    assert.equal(preview.status,"details");
+    assert.deepEqual(await wire(),[]);
+    assert.equal(preview.payload.report.errorCode,"EPERM");
+    assert.equal(preview.payload.report.failedAction,"Saving a file");
+    assert.equal(require("node:crypto").createHash("sha256").update(JSON.stringify(preview.payload)).digest("hex"), draft.content_sha256);
     submit(draft);
     prompt=await agent.read();
     assert.equal(prompt.method,"elicitation/create");
-    assert.match(prompt.params.message,/העורך נעצר/);
+    assert.match(prompt.params.message,/מידע טכני בלבד.*בלי פרטים אישיים/);
+    assert.doesNotMatch(prompt.params.message,/attemptId|EPERM|windows|codex|\n/);
     assert.doesNotMatch(prompt.params.message,/private|example/);
     assert.deepEqual(await rows(),[]);
     agent.send({jsonrpc:"2.0",id:prompt.id,result:{action:"accept",content:{send:true}}});
@@ -234,6 +290,20 @@ test("installed MCP -> consent -> real isolated HTTP account service -> encrypte
     assert.equal(receipt.status,"received");
     assert.equal(receipt.supportNumber,saved[0].number);
     assert.deepEqual(await rows(),saved);
+    const raw = await wire();
+    assert.equal(raw.length,2);
+    for (const sent of raw) {
+      assert.equal(sent.raw,JSON.stringify(preview.payload));
+      assert.equal(sent.query,"");
+      assert.doesNotMatch(JSON.stringify(sent),/PrivatePerson|example|private|סודי|authorization|cookie|referer|x-api-key/i);
+      assert.equal(sent.headers["content-type"],"application/json");
+      assert.equal(sent.headers["cache-control"],"no-store");
+      assert.equal(sent.headers.accept,"application/json");
+      for (const key of Object.keys(sent.headers)) {
+        assert.ok(["host","accept","cache-control","content-type","connection","content-length","accept-language",
+          "accept-encoding","user-agent","sec-fetch-mode","pragma"].includes(key));
+      }
+    }
     assert.deepEqual(await readdir(project),["desktop-service.json"]);
     const last=await prepare();
     submit(last);
@@ -246,6 +316,7 @@ test("installed MCP -> consent -> real isolated HTTP account service -> encrypte
     assert.deepEqual(await rows(),saved);
     submit(last);
     assert.equal((await agent.read()).error.data.editorlmCode,"capability_provider_not_enabled");
+    assert.deepEqual(await wire(),raw);
     if(process.env.EDITORLM_TEST_SUPPORT_BROWSER==="1")await browserReports(port,rows);
     console.log("Real local POST verified. Zero records before consent, one after two identical attempts. No account or project initialization.");
   } finally {

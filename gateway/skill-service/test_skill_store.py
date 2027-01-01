@@ -207,13 +207,18 @@ class SkillStoreTests(unittest.TestCase):
 
     def test_workflow_is_host_contextual_and_optional_medical_sections_are_filtered(self):
         raw = (ROOT / "workflow/WORKFLOW.md").read_bytes().decode()
-        for host in ["codex", "claude-code"]:
+        for host in ["codex", "claude-code", "github-copilot"]:
             for capabilities in [set(), {"medical.il-disability"}]:
                 workflow = self.store.load_project_workflow(capabilities, host)
                 self.assertIn(capability_sections(raw, capabilities), workflow.body)
                 self.assertEqual(workflow.version, self.store.manifest["projectWorkflow"]["version"])
                 self.assertEqual(workflow.sha256, hashlib.sha256(workflow.body.encode()).hexdigest())
                 self.assertIn(host, workflow.body)
+                self.assertEqual(workflow.body.count("**EditorLM failures.**"), 1)
+                for phrase in ("even without a user request", "after silence or refusal",
+                               "closed `category` enum", "separate explicit native approval",
+                               "show_details=true", "suggest updating EditorLM", "מידע טכני בלבד"):
+                    self.assertIn(phrase, workflow.body)
                 self.assertNotIn("editorlm-medical-", workflow.body)
         sample = "<!-- capability:medical.il-disability:start -->\nmedical body\n<!-- capability:medical.il-disability:end -->\n"
         self.assertEqual(capability_sections(sample, set()), "")
