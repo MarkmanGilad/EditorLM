@@ -101,6 +101,9 @@ function release(dir, version) {
   pinned(child(child(candidate, 'shared', true), 'editorlm-' + version + '.vsix'), proof.vsixBytes, a.vsixSha256);
   return {version, source, bytes:record.bytes, sha256:record.sha256, vsixSha256:a.vsixSha256};
 }
+// Owner-approved release order (2027-01-01). QA only. This neither reserves
+// a build in storage nor changes the same-source, private +60000 check below.
+const releaseSuccessors = new Map([['2.7.66','2.7.70']]);
 function validatePair(before,after,previous,run=git) {
   must([before,after].every(x=>revisionPattern.test(x.source) && hex.test(x.vsixSha256) &&
     hex.test(x.sha256)) && before.sha256!==after.sha256 && before.vsixSha256!==after.vsixSha256,'mixed-builds');
@@ -111,8 +114,9 @@ function validatePair(before,after,previous,run=git) {
     must(before.source===after.source && after.version===match[1]+'.'+(60000+Number(match[2])),'wrong-forward-pair');
     return;
   }
+  const successor = releaseSuccessors.get(before.version) ?? match[1]+'.'+(1+Number(match[2]));
   must(previous===before.version && before.source!==after.source &&
-    after.version===match[1]+'.'+(1+Number(match[2])),'wrong-release-pair');
+    after.version===successor,'wrong-release-pair');
   must(run(['merge-base',before.source,after.source]).trim()===before.source, 'unrelated-base');
   for (const {source,version} of [before,after]) {
     const pkg=JSON.parse(run(['show',source+':package.json']));

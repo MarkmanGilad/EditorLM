@@ -273,6 +273,37 @@ test('only an ordered build pair, with both VSIX and installers distinct, may pr
   ]) assert.throws(()=>validatePair(a,b,prior,read||run));
 });
 
+test('the approved Windows QA jump preserves release identity checks and the separate forward build', () => {
+  const {before,after} = pair().host.inputs;
+  const check = (base, target, change = {}) => {
+    const from = {...before, version:base};
+    const to = {...after, source:revision, version:target, ...change.target};
+    const read = ([op,arg]) => {
+      if (op === 'merge-base') return change.ancestor ?? from.source;
+      if (op === 'diff') return change.catalog ?? '';
+      const version = arg.startsWith(from.source) ? base : target;
+      const value = change.lock && arg.endsWith('package-lock.json') ? change.lock : version;
+      return JSON.stringify({name:'editorlm',version:value,packages:{'':{version:value}}});
+    };
+    validatePair(from,to,base,read);
+  };
+  check('2.7.65','2.7.66');
+  check('2.7.66','2.7.70');
+  check('2.7.70','2.7.71');
+  for (const [from,to] of [['2.7.65','2.7.70'],['2.7.66','2.7.67'],['2.7.66','2.7.69'],
+    ['2.7.66','2.7.71'],['2.8.66','2.8.70'],['2.7.70','2.7.66'],['2.7.70','2.7.73']])
+    assert.throws(() => check(from,to), /wrong-release-pair/);
+  for (const changes of [{ancestor:revision},{lock:'2.7.69'},{catalog:'desktop/access/agents.json'},
+    {target:{source:before.source}},{target:{sha256:before.sha256}},{target:{vsixSha256:before.vsixSha256}}])
+    assert.throws(() => check('2.7.66','2.7.70',changes));
+  const current = {...before,version:'2.7.66'};
+  const forward = {...after,version:'2.7.60066'};
+  validatePair(current,forward);
+  assert.throws(() => validatePair(current,{...forward,version:'2.7.60070'}), /wrong-forward-pair/);
+  assert.throws(() => validatePair(current,{...forward,source:revision}), /wrong-forward-pair/);
+  assert.throws(() => validatePair(current,forward,current.version), /wrong-release-pair/);
+});
+
 test('rejects substituted media, repeated saves, synthetic reopen, duplicate tabs and missing observations', () => {
   for (const change of [
     l=>delete l.transfer,l=>l.transfer.mediaSha256=hash('bad'),l=>l.transfer.downloadSha256=hash('bad'),
