@@ -10,6 +10,7 @@ import type { EditorLmAccountState } from "../gateway/accountService.js";
 import type { EditorLmAccountDisplay } from "../gateway/accountSnapshot.js";
 import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFormState } from "./signInForm.js";
 import { missingAccountMessage } from "./signOut.js";
+import { usageReviewHtml, usageReviewScript } from "./usageReview.js";
 export type PanelAction = "connect-classroom" | "install-school" | "disable-school" | "show-source-failures" | "show-desktop-update" | "check-desktop-update" | "download-desktop-update" | "upgrade-project" | "recover-project-upgrade" | "open-setup" | "open-welcome" | "start-sign-in" | "sign-out" | "my-account" | "refresh-account" | "account-menu" | "help" | "receive-transfers" | "guide-codex" | "guide-claude" | "guide-copilot";
 
 export interface EditorLmPanelState {
@@ -21,6 +22,7 @@ export interface EditorLmPanelState {
   migration?: { state: string; reasons: string[]; running?: boolean; operationId?: string };
   initialized: boolean;
   usageConsentAccepted?: boolean;
+  reviewUsageInPlace?: boolean;
   accountState?: EditorLmAccountState;
   accountStatusError?: string;
   accountDisplay?: EditorLmAccountDisplay;
@@ -53,6 +55,12 @@ export function getPanelLoadErrorHtml(locale: string): string {
 /** Only layout/account transitions replace the document; live counters do not. */
 export function getPanelLayoutKey(state: EditorLmPanelState, signInFormRevision: number): string {
   const display = state.accountDisplay, snapshot = display?.snapshot;
+  // An uninitialized Desktop window has no balance card, source list or
+  // agent rows. Their background updates must not recreate the checkboxes.
+  if (state.reviewUsageInPlace) return JSON.stringify({
+    review: true, locale: state.interfaceLocale, pendingTransfers: state.pendingTransfers,
+    installing: state.desktopInstallation?.some(row => row.phase !== "ready"),
+  });
   return JSON.stringify({ ...state, signInForm: undefined, signInFormRevision,
     desktopUpdate: state.desktopUpdate && {...state.desktopUpdate, percent:undefined},
     sourceInventory: Boolean(state.sourceInventory), basicProcessing: undefined, sourceFeedback: Boolean(state.sourceFeedback),
@@ -144,7 +152,8 @@ export function getPanelData(state: EditorLmPanelState) {
     processing?.pendingRegistration ?? (inventory.unprocessed.length + inventory.unsupported.length), processing?.failed ?? 0,
     inventory.unsupported.length, inventory.pathCollisions.length, inventory.needsPlacementReview.length, inventory.excludedCount].map(String) : [];
   const expiry = snapshot && !display?.stale ? Date.parse(snapshot.expiresAt) : NaN;
-  return { texts, metrics, expiresAt: Number.isFinite(expiry) ? expiry : null };
+  return { texts, metrics, expiresAt: Number.isFinite(expiry) ? expiry : null,
+    ...(state.reviewUsageInPlace ? { reviewUpdate: desktopUpdatePresentation(state, he) ?? null } : {}) };
 }
 
 export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0): string {
@@ -157,7 +166,9 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
   const snapshotExpiry = state.accountDisplay?.snapshot && !state.accountDisplay.stale
     ? Date.parse(state.accountDisplay.snapshot.expiresAt) : NaN;
   const refreshDelay = Number.isFinite(snapshotExpiry) ? Math.max(1, Math.min(300_001, snapshotExpiry - Date.now() + 1)) : undefined;
-  const action = !usageConsentAccepted
+  const review = state.reviewUsageInPlace && state.usageConsentAccepted === false && state.accountState === "active"
+    && !state.initialized && !state.migration;
+  const action = review ? "" : !usageConsentAccepted
     ? `<button class="primary" data-command="open-welcome">${t("Review Usage Terms", "עיון בתנאי השימוש")}</button>`
     : state.primaryAction && setupAllowed
       ? getActionButton(state.primaryAction, he)
@@ -221,11 +232,22 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     [hidden] { display: none !important; }
     .account-time { font-size: 11px; color: var(--vscode-descriptionForeground); }
     :focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 3px; }
+    ${review ? `
+    main { overflow-wrap:anywhere; }
+    #usage-review { margin: 0 0 16px; font-size: max(13px, 1em); line-height: 1.45; }
+    #usage-heading { margin: 0; font-size: 1.25em; }
+    #usage-review p, #usage-review .consent { display:block; margin: 10px 0; }
+    #usage-review input { margin: 0; margin-inline-end: 4px; vertical-align: middle; }
+    #usage-review button { text-align: center; min-height: 32px; }
+    .desktop-update p:empty { display:none; }
+    main button { box-sizing: border-box; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+    @media (max-width: 260px) { main { padding: 10px; } }` : ""}
     ${signInFormStyles}
   </style>
 </head>
 <body>
   <main>
+    ${review ? usageReviewHtml(he) : ""}
     <header class="panel-head"><p class="status">${t("Project", "פרויקט")}: ${state.initialized ? t("initialized", "מוגדר") : t("not initialized", "טרם הוגדר")}</p>
     ${getAccountStatusHtml(accountState, state.accountStatusError, he)}</header>
     ${getDesktopUpdateHtml(state, he)}
@@ -267,7 +289,9 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
       });
     });
     ${getSignInFormScript(state.interfaceLocale)}
+    ${review ? usageReviewScript(documentId, true) : ""}
     document.querySelectorAll('button[data-command]').forEach((button) => {
+      if (button.dataset.command === 'accept-usage-consent') return;
       button.addEventListener('click', () => {
         if (button.dataset.command === 'download-desktop-update' && button.dataset.reveal !== 'true') {
           button.disabled = true;
@@ -278,10 +302,31 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     });
   </script>
   <script nonce="${nonce}">
-    // Patch text nodes only. Buttons, summaries, focus and disclosure state stay put.
+    // Patch the live fields without replacing focus, disclosures or choices.
     ${refreshDelay === undefined ? "" : `let expiryTimer;function armExpiry(expiresAt){clearTimeout(expiryTimer);if(Number.isFinite(expiresAt))expiryTimer=setTimeout(()=>vscode.postMessage({command:'refresh-account'}),Math.max(1,Math.min(300001,expiresAt-Date.now()+1)));}armExpiry(${snapshotExpiry});`}
     window.addEventListener('message', event => {
       const data=event.data;if(data?.type!=='panel-data'||data.documentId!==${documentId})return;
+      ${review ? `
+      if (data.reviewUpdate !== undefined) {
+        const box = document.querySelector('.desktop-update');
+        const update = data.reviewUpdate;
+        box.hidden = !update;
+        if (update && ['check-desktop-update','download-desktop-update','show-desktop-update'].includes(update.command)) {
+          box.classList.toggle('available', update.available === true);
+          box.querySelectorAll('[data-update]').forEach(node => {
+            const key = node.dataset.update;
+            node.textContent = (key === 'progress' ? data.texts?.updateProgress : update[key]) || '';
+          });
+          const button = box.querySelector('button');
+          button.textContent = update.label;
+          button.disabled = update.disabled;
+          button.setAttribute('aria-busy', String(update.disabled));
+          button.dataset.command = update.command;
+          button.dataset.reveal = String(update.reveal);
+          button.dataset.installerReady = String(update.installerReady);
+          button.className = update.command === 'download-desktop-update' ? 'update-download' : 'update-check';
+        }
+      }` : ""}
       document.querySelectorAll('[data-panel-text]').forEach(node=>{
         const text=data.texts?.[node.dataset.panelText];if(typeof text==='string'&&node.textContent!==text)node.textContent=text;
       });
@@ -312,17 +357,17 @@ export function updateProgressText(status: DesktopUpdateStatus, he: boolean): st
   }
 }
 
-function getDesktopUpdateHtml(state: EditorLmPanelState, he: boolean): string {
+function desktopUpdatePresentation(state: EditorLmPanelState, he: boolean, rich = false) {
   const {desktopUpdate: status, checkingDesktopUpdate, confirmedDesktopVersion} = state;
-  if (!status) return "";
+  if (!status) return;
   const t = (en: string, hebrew: string) => he ? hebrew : en;
-  const version = (value: string) => `<bdi dir="ltr">${escapeHtml(value)}</bdi>`;
+  const version = (value: string) => rich ? `<bdi dir="ltr">${escapeHtml(value)}</bdi>` : `\u2066${value}\u2069`;
   const available = status.availableVersion;
   // Without a live window only offer a status check. Do not start a second installer.
   const download = available && !status.componentReady && !status.busy;
   const restart = status.componentReady && status.componentRestart && !status.busy;
   const reveal = status.busy && status.phase;
-  const disabled = checkingDesktopUpdate;
+  const disabled = Boolean(checkingDesktopUpdate);
   const label = checkingDesktopUpdate ? t("Checking for updates…", "בודקים עדכונים…")
     : restart ? t("Show update options", "הצגת אפשרויות העדכון")
     : reveal ? t("Show update window", "הצגת חלון העדכון")
@@ -330,15 +375,32 @@ function getDesktopUpdateHtml(state: EditorLmPanelState, he: boolean): string {
     : !download ? t("Check for update", "בדיקת עדכון")
     : status.installerReady ? t("Open downloaded installer", "פתיחת המתקין שהורד")
     : t("Download update", "הורדת עדכון") + (status.sizeMB ? " · " + status.sizeMB + " MB" : "");
-  return `<section class="desktop-update${available ? " available" : ""}" aria-label="${t("EditorLM update", "עדכון EditorLM")}">
-    ${status.baseVersion ? `<p>${t("Active version", "גרסה פעילה")} ${version(status.currentVersion!)} · ${t("Base", "בסיס")} ${version(status.baseVersion)}</p>` : ""}
-    ${status.componentReady ? `<p>${t("Downloaded", "הורד")} ${version(available!)} · ${status.componentRestart ? t("Ready to restart", "מוכן להפעלה מחדש") : t("Reopen EditorLM to apply. Reload Window is not enough.", "יש לסגור את כל חלונות EditorLM ולפתוח מחדש. רענון חלון אינו מספיק.")}</p>` : available ? `<p>${status.componentUpdate ? t("Component update available", "עדכון רכיבים זמין") : t("Update available", "זמין עדכון")} <strong>${version(available)}</strong></p>`
-      : status.currentVersion && !status.baseVersion ? `<span>${t("Version", "גרסה")} ${version(status.currentVersion)} · </span>` : ""}
-    ${status.unsigned ? `<p>${t("Unsigned Windows installer. Windows may show a warning or block it.", "המתקין אינו חתום. Windows עשוי להציג אזהרה או לחסום אותו.")}</p>` : ""}
-    ${reveal ? `<p role="status" data-panel-text="updateProgress">${updateProgressText(status, he)}</p>` : ""}
-    <button type="button" class="${download ? "update-download" : "update-check"}" data-command="${reveal || restart ? "show-desktop-update" : download ? "download-desktop-update" : "check-desktop-update"}"${reveal ? ' data-reveal="true"' : download && status.installerReady ? ' data-installer-ready="true"' : ''}${disabled ? ' disabled aria-busy="true"' : ""}>${label}</button>
-    ${!checkingDesktopUpdate && !status.busy && !available && confirmedDesktopVersion && confirmedDesktopVersion === status.currentVersion
-      ? `<p role="status">${t("The editor is up to date.", "העורך מעודכן.")}</p>` : ""}
+  const base = status.baseVersion ? `${t("Active version", "גרסה פעילה")} ${version(status.currentVersion!)} · ${t("Base", "בסיס")} ${version(status.baseVersion)}` : "";
+  const offer = status.componentReady ? `${t("Downloaded", "הורד")} ${version(available!)} · ${status.componentRestart ? t("Ready to restart", "מוכן להפעלה מחדש") : t("Reopen EditorLM to apply. Reload Window is not enough.", "יש לסגור את כל חלונות EditorLM ולפתוח מחדש. רענון חלון אינו מספיק.")}`
+    : available ? `${status.componentUpdate ? t("Component update available", "עדכון רכיבים זמין") : t("Update available", "זמין עדכון")} ${rich ? `<strong>${version(available)}</strong>` : version(available)}`
+    : status.currentVersion && !status.baseVersion ? `${t("Version", "גרסה")} ${version(status.currentVersion)}` : "";
+  const warning = status.unsigned ? t("Unsigned Windows installer. Windows may show a warning or block it.", "המתקין אינו חתום. Windows עשוי להציג אזהרה או לחסום אותו.") : "";
+  const result = !checkingDesktopUpdate && !status.busy && !available && confirmedDesktopVersion && confirmedDesktopVersion === status.currentVersion
+    ? t("The editor is up to date.", "העורך מעודכן.") : "";
+  return {base, offer, warning, result, label, disabled, available: Boolean(available), reveal: Boolean(reveal),
+    installerReady: Boolean(download && status.installerReady),
+    command: reveal || restart ? "show-desktop-update" : download ? "download-desktop-update" : "check-desktop-update"};
+}
+
+function getDesktopUpdateHtml(state: EditorLmPanelState, he: boolean): string {
+  const display = desktopUpdatePresentation(state, he, true);
+  if (!display && !state.reviewUsageInPlace) return "";
+  const {base, offer, warning, result, label, disabled, available, reveal, installerReady, command} = display ?? {};
+  const live = state.reviewUsageInPlace;
+  const line = (name: string, text?: string, role = "") => live || text
+    ? `<p${live ? ` data-update="${name}"` : ""}${role}>${text ?? ""}</p>` : "";
+  return `<section class="desktop-update${available ? " available" : ""}" aria-label="${he ? "עדכון EditorLM" : "EditorLM update"}"${display ? "" : " hidden"}>
+    ${line("base", base)}
+    ${!live && offer && !available ? `<span>${offer} · </span>` : line("offer", offer)}
+    ${line("warning", warning)}
+    ${line("progress", reveal ? updateProgressText(state.desktopUpdate!, he) : "", ' role="status" data-panel-text="updateProgress"')}
+    <button type="button" class="${command === "download-desktop-update" ? "update-download" : "update-check"}" data-command="${command ?? "check-desktop-update"}"${reveal ? ' data-reveal="true"' : installerReady ? ' data-installer-ready="true"' : ''}${disabled ? ' disabled aria-busy="true"' : ""}>${label ?? ""}</button>
+    ${line("result", result, ' role="status"')}
   </section>`;
 }
 

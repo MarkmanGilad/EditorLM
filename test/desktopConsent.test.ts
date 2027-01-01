@@ -1,0 +1,370 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFile } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
+import * as panel from "../src/ui/panel.js";
+import * as welcome from "../src/ui/welcome.js";
+import { usageReviewHtml, usageReviewScript } from "../src/ui/usageReview.js";
+
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const submit = (documentId: number) => ({
+  command: "accept-usage-consent", documentId, localToolsAccepted: true, editorLmTokenCostsAccepted: true,
+});
+
+// Run the actual startup decision, Home provider and setup tab together. The
+// account, editor surface and save counter exist only in this test context.
+async function launch(options: {
+  focus?: "reject" | "hang" | "no-view" | "render-error";
+  route?: "explicit" | "installer";
+  locale?: string;
+  installed?: boolean;
+  local?: boolean;
+  account?: string;
+  stage?: string;
+  accepted?: boolean;
+} = {}) {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const section = (from: string, to: string) => {
+    const start = source.indexOf(from), end = source.indexOf(to, start);
+    assert.ok(start >= 0 && end > start, from);
+    return source.slice(start, end);
+  };
+  const actions: string[] = [], home: string[] = [], setup: string[] = [];
+  const posted: any[] = [];
+  const timers = new Map<object, {delay: number; run(): void}>();
+  let receive!: (m: unknown) => Promise<void>, center!: (m: unknown) => Promise<void>;
+  let visibility!: () => void, dispose!: () => void;
+  const view = {
+    visible: true, show() {}, onDidDispose(callback: () => void) {dispose = callback;},
+    onDidChangeVisibility(callback: () => void) {visibility = callback;},
+    webview: {
+      set html(value: string) { home.push(value); },
+      postMessage: async (message: unknown) => {posted.push(message); return true;},
+      onDidReceiveMessage(callback: typeof receive) { receive = callback; },
+    },
+  };
+  const data = {local: options.local !== false, accepted: Boolean(options.accepted), saves: 0, used: 1, percent: 2,
+    account: options.account ?? "active", epoch: 1, read: async () => {}, failWrite: false,
+    busy: true, available: "", check: async () => {}};
+  const accountService = {
+    get displaySessionRevision() { return data.epoch; },
+    state: async () => { await data.read(); return data.account; },
+    getDisplayState: async () => {
+      if (options.focus === "render-error") throw Error("unavailable");
+      return { state: data.account, stale: false, snapshot: {fetchedAt: "2027-01-01", allowanceTokens: 10,
+        usedTokens: data.used, reservedTokens: 0} };
+    },
+  };
+  const scope = {
+    accountService, pendingInitializationPanel: undefined, activeWelcomePanel: undefined,
+    welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
+    desktopStartup_js_1: {hasVisibleDesktopDocument: () => data.local},
+    panel_js_1: panel, welcome_js_1: welcome,
+    setTimeout(run: () => void, delay: number) {
+      const timer = {unref() {}}; timers.set(timer, {run, delay}); return timer;
+    },
+    clearTimeout: (id: object) => timers.delete(id), setInterval: () => ({}), clearInterval() {},
+    desktopSession_js_1: {desktopSessionFile: () => "session", desktopUpdateStatus: async () => ({
+      currentVersion: "2.7.70", availableVersion: data.available || undefined,
+      busy: data.busy, phase: data.busy ? "downloading" : undefined, percent: data.percent,
+    })},
+    checkForDesktopUpdates: async () => {await data.check(); return {state:"current", currentVersion:"2.7.70"};},
+    schoolMcp_js_1: {schoolStatus: async () => undefined},
+    projectWorkflow_js_1: {getPrimaryInitializationAction: () => undefined},
+    getWorkspaceRoot: () => undefined, getInitializationSnapshot: async () => ({initialized: false}),
+    usageConsent_js_1: {hasUsageConsent: async () => data.accepted, acceptUsageConsent: async () => {
+      if (data.failWrite) throw Error("unavailable");
+      data.saves++; data.accepted = true;
+    }},
+    process: {platform: "win32", env: {}}, setupFolder_js_1: {cloudDocumentsRoot: () => undefined},
+    node_os_1: {homedir: () => ""}, handleEditorGuideCommand: async () => false,
+    capabilityIntegration_js_1: {revealCapabilitySetup: () => false},
+    vscode: {workspace: {isTrusted: true}, ViewColumn: {Active: -1}, commands: {executeCommand: async (cmd: string) => {
+      actions.push(cmd);
+      if (cmd !== "editorlm.home.focus") return;
+      if (options.focus === "reject") throw Error("no view");
+      if (options.focus === "hang") return new Promise(() => {});
+      if (options.focus !== "no-view" && !receive) provider.resolveWebviewView(view);
+    }}, window: {
+      showErrorMessage: () => actions.push("error"),
+      createWebviewPanel: (id: string) => {
+        actions.push(id);
+        return {visible: true, reveal: () => actions.push("reveal"), onDidDispose() {}, webview: {
+          set html(value: string) { setup.push(value); },
+          onDidReceiveMessage(callback: typeof center) { center = callback; },
+        }};
+      },
+    }},
+  };
+  const {provider, automatic, explicit, installer, refresh} = runInNewContext(
+    section("async function openWelcomeIfNeeded(", "function showInitializationWait(")
+      + section("async function focusEntryNavigation(", "async function handleEditorGuideCommand(")
+      + section("async function refreshWelcomePanel(", "class EditorLmPanelProvider")
+      + "const provider = new (class { " + section("resolveWebviewView(view)", "\n}\n") + " })();"
+      + `({provider, automatic: () => openWelcomeIfNeeded(accountService, provider, "startup"),
+        explicit: () => openWelcome(accountService, provider), installer: () => openWelcomeIfNeeded(accountService, provider),
+        refresh: () => refreshWelcomePanel(accountService, provider)})`, scope);
+  Object.assign(provider, {
+    accountService, renderRevision: 0, panelDocument: 0, signInForm: {state: {}, renderRevision: 0},
+    hasSavedSetup: async () => false, locale: options.locale ?? "en", interfaceLocale: () => options.locale ?? "en",
+    desktopStartup: {stage: options.stage ?? "ready", ownsCurrent: async () => false},
+    desktopInstallation: [{name: "Codex", phase: options.installed === false ? "failed" : "ready"}],
+    onStateChanged: () => void refresh(),
+  });
+  const done = options.route === "explicit" ? explicit() : options.route === "installer" ? installer() : automatic();
+  await tick();
+  const id = () => provider.panelDocument;
+  const ready = (documentId = id()) => receive({command: "usage-review-visible", documentId});
+  const deadline = () => [...timers.values()].find(timer => timer.delay === 4_000);
+  return {actions, home, setup, posted, data, done, provider, id, ready, deadline, explicit, refresh, receive, center: (m: unknown) => center(m),
+    hide() {view.visible = false; visibility();}, dispose: () => dispose()};
+}
+
+test("mandatory usage review keeps the restored source and preview selected", async () => {
+  for (const locale of ["en", "he"]) {
+    const f = await launch({locale});
+    assert.equal(f.actions.includes("editorlm.welcome"), false, "a setup tab covers the visible source");
+    assert.deepEqual(f.actions, ["editorlm.home.focus"]);
+    const html = f.home.at(-1)!;
+    assert.ok(html.includes(usageReviewHtml(locale === "he")));
+    assert.equal(html.match(/type="checkbox"/g)?.length, 2);
+    assert.match(html, /data-command="accept-usage-consent" disabled/);
+    assert.match(html, /data-command="account-menu"/);
+    assert.match(html, /data-command="show-desktop-update"/);
+    assert.doesNotMatch(html, /data-command="open-welcome"|type="checkbox" checked/);
+    assert.ok(html.includes(locale === "he" ? 'dir="rtl"' : 'dir="ltr"'));
+    assert.ok(welcome.getWelcomeHtml({workspaceOpen: false, initialized: false, accountState: "active",
+      usageConsentAccepted: false, interfaceLocale: locale}).includes(usageReviewHtml(locale === "he")));
+    const oldTimer = f.deadline()!;
+    await f.receive({command: "panel-ready", documentId: f.id()});
+    await f.ready(f.id() - 1);
+    assert.equal(f.deadline(), oldTimer);
+    await f.ready();
+    await f.done;
+    assert.equal(f.deadline(), undefined);
+    f.data.used++; f.data.percent++;
+    await f.provider.render();
+    oldTimer.run();
+    assert.equal(f.home.length, 1, "balance and progress refreshes preserve the same controls");
+    assert.equal(f.setup.length + f.data.saves, 0);
+  }
+});
+
+test("checking, an offer, progress and completion update only the updater while one box is checked", async () => {
+  const f = await launch();
+  await f.ready(); await f.done;
+  const id = f.id(), input = {checked: true};
+  const button = {dataset: {command: ""}, disabled: false, setAttribute() {}};
+  const fields = ["base", "offer", "warning", "progress", "result"].map(update => ({dataset:{update}, textContent:""}));
+  const box = {hidden:false, classList:{toggle(){}}, querySelector: () => button, querySelectorAll: () => fields};
+  let update!: (event:any) => void;
+  const script = [...f.home.at(-1)!.matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)][1][1];
+  runInNewContext(script, {
+    document:{querySelector: (selector:string) => {
+      assert.equal(selector, ".desktop-update", "the updater must not read or replace the review");
+      return box;
+    }, querySelectorAll: () => []},
+    window:{addEventListener: (_:string, fn:typeof update) => { update = fn; }},
+    vscode:{postMessage() {}},
+  });
+  const apply = () => {
+    const data = f.posted.at(-1);
+    assert.equal(data.documentId, id);
+    assert.doesNotMatch(JSON.stringify(data), /[Cc]onsent|[Aa]ccepted|checked/);
+    update({data});
+    assert.equal(f.home.length, 1, "no replacement document");
+    assert.equal(input.checked, true);
+    assert.equal(f.setup.length + f.data.saves, 0);
+  };
+  f.data.busy = false;
+  let complete!: () => void;
+  f.data.check = () => new Promise(resolve => {complete = resolve;});
+  const checking = f.receive({command:"check-desktop-update"});
+  await tick(); apply();
+  assert.equal(button.disabled, true);
+  complete(); await checking; await tick(); apply();
+  assert.equal(button.disabled, false);
+  assert.match(fields[4].textContent, /up to date/);
+  f.data.available = "2.7.71";
+  await f.provider.render(); apply();
+  assert.equal(button.dataset.command, "download-desktop-update");
+  assert.match(fields[1].textContent, /2\.7\.71/);
+  f.data.busy = true; f.data.percent = 37;
+  await f.provider.render(); apply();
+  assert.equal(button.dataset.command, "show-desktop-update");
+  assert.match(fields[3].textContent, /37%/);
+  f.data.busy = false; f.data.available = "";
+  await f.provider.render(); apply();
+  assert.equal(button.dataset.command, "check-desktop-update");
+  assert.equal(fields[3].textContent, "");
+  update({data: {...f.posted.at(-1), reviewUpdate:{command:"accept-usage-consent"}}});
+  assert.equal(button.dataset.command, "check-desktop-update");
+});
+
+test("an identity change or hidden view during update checking retires the review without opening another tab", async () => {
+  for (const cause of ["identity", "hidden"]) {
+    const f = await launch();
+    await f.ready(); await f.done;
+    const previous = f.id();
+    let complete!: () => void;
+    f.data.check = () => new Promise(resolve => {complete = resolve;});
+    const checking = f.receive({command:"check-desktop-update"});
+    await tick();
+    if (cause === "hidden") f.hide();
+    else f.data.epoch++;
+    complete(); await checking; await tick();
+    await f.receive(submit(previous));
+    assert.equal(f.setup.length + f.data.saves, 0);
+    assert.doesNotMatch(f.home.at(-1)!, /id="usage-review"/);
+  }
+});
+
+test("missing, blocked, unconfirmed or discarded Home returns to exactly one setup tab", async () => {
+  for (const focus of ["reject", "hang", "no-view", "render-error", "silence", "hide", "dispose"] as const) {
+    const f = await launch({focus: focus === "silence" || focus === "hide" || focus === "dispose" ? undefined : focus});
+    const old = f.id();
+    if (focus === "hide") f.hide();
+    if (focus === "dispose") f.dispose();
+    f.deadline()?.run();
+    await f.done;
+    await tick();
+    assert.equal(f.actions.filter(x => x === "editorlm.welcome").length, 1, focus);
+    assert.equal(f.setup.length, 1, focus);
+    assert.match(f.setup[0], /data-command="accept-usage-consent" disabled/);
+    if (f.receive) { await f.ready(old); await f.receive(submit(old)); }
+    assert.equal(f.data.saves, 0);
+  }
+});
+
+test("explicit, installer, account, recovery and non-document cases stay on their normal route", async () => {
+  for (const options of [{route:"explicit"}, {route:"installer"}, {local:false}, {installed:false}, {stage:"consent"},
+    {stage:"trust"}, {stage:"failed"}, {account:"signed-out"}, {account:"suspended"}] as const) {
+    const f = await launch(options);
+    await f.done;
+    assert.equal(f.actions.at(-1), "editorlm.welcome", JSON.stringify(options));
+    assert.equal(f.home.some(html => html.includes('id="usage-review"')), false);
+    assert.equal(f.data.saves, 0);
+  }
+  const optional = await launch({accepted:true});
+  await optional.done;
+  assert.deepEqual(optional.actions, []);
+});
+
+test("only the current visible review accepts both explicit booleans once", async () => {
+  const f = await launch();
+  const message = submit(f.id());
+  await f.receive(message);
+  await f.ready(); await f.done;
+  for (const invalid of [{documentId: 0}, {localToolsAccepted: 1}, {editorLmTokenCostsAccepted: "true"},
+    {editorLmTokenCostsAccepted: false}, {localToolsAccepted: undefined}]) await f.receive({...message, ...invalid});
+  assert.equal(f.data.saves, 0);
+  await Promise.all([f.receive(message), f.receive(message)]);
+  await tick(); await f.receive(message);
+  assert.equal(f.data.saves, 1);
+  assert.equal(f.setup.length, 0);
+  assert.doesNotMatch(f.home.at(-1)!, /id="usage-review"/);
+});
+
+test("a changed account, host, editor or superseded review invalidates an outstanding decision", async () => {
+  for (const cause of ["identity", "account", "document", "stage", "hidden", "explicit", "accepted-elsewhere"]) {
+    const f = await launch();
+    const old = submit(f.id());
+    await f.ready(); await f.done;
+    let resume!: () => void;
+    f.data.read = () => new Promise<void>(resolve => { resume = resolve; });
+    const pending = f.receive(old);
+    await tick();
+    f.data.read = async () => {};
+    if (cause === "identity") f.data.epoch++;
+    if (cause === "account") f.data.account = "signed-out";
+    if (cause === "document") f.data.local = false;
+    if (cause === "stage") f.provider.desktopStartup.stage = "failed";
+    if (cause === "hidden") f.hide();
+    if (cause === "explicit") await f.explicit();
+    if (cause === "accepted-elsewhere") f.data.accepted = true;
+    resume(); await pending; await tick();
+    await f.receive(old);
+    assert.equal(f.data.saves, 0, cause);
+    assert.equal(f.setup.length, cause === "explicit" ? 1 : 0, cause);
+    assert.doesNotMatch(f.home.at(-1)!, /id="usage-review"/, cause);
+  }
+});
+
+test("explicit setup preempts the unconfirmed Home, invalidates stale IDs and preserves unrelated host consent", async () => {
+  const f = await launch();
+  const timer = f.deadline()!, old = submit(f.id());
+  await f.explicit(); await f.done;
+  timer.run(); await f.receive(old);
+  assert.equal(f.setup.length, 1);
+  const centerId = () => Number(/const documentId = (\d+);/.exec(f.setup.at(-1)!)?.[1]);
+  const first = centerId();
+  f.data.epoch++; await f.refresh();
+  assert.notEqual(centerId(), first);
+  await f.center(submit(first));
+  assert.equal(f.data.saves, 0);
+  f.data.accepted = true;
+  await f.center(submit(centerId()));
+  assert.equal(f.data.saves, 0, "do not overwrite an existing record");
+});
+
+test("a single explicit decision on the original tab still advances to setup", async () => {
+  const f = await launch({route:"explicit"});
+  await f.done;
+  const first = Number(/const documentId = (\d+);/.exec(f.setup[0])?.[1]);
+  await f.center(submit(first)); await tick();
+  assert.equal(f.data.saves, 1);
+  assert.doesNotMatch(f.setup.at(-1)!, /id="usage-review"/);
+  assert.match(f.setup.at(-1)!, /data-command="open-setup"/);
+  await f.center(submit(first));
+  assert.equal(f.data.saves, 1);
+});
+
+test("a failed write keeps the visible decision available for an explicit retry", async () => {
+  const f = await launch();
+  await f.ready(); await f.done;
+  f.data.failWrite = true;
+  await f.receive(submit(f.id())); await tick();
+  assert.equal(f.data.saves, 0);
+  assert.equal(f.actions.at(-1), "error");
+  f.data.failWrite = false;
+  await f.receive(submit(f.id()));
+  assert.equal(f.data.saves, 1);
+});
+
+test("keyboard-accessible native inputs require two choices, a trusted click and a visible frame", () => {
+  const messages: any[] = [], listeners: Record<string, () => void> = {};
+  const control = () => ({
+    checked: false, disabled: false, handlers: {} as Record<string, (event?: unknown) => void>,
+    addEventListener(name: string, callback: () => void) { this.handlers[name] = callback; },
+    getBoundingClientRect: () => ({width: 20, height: 20, left: 4, right: 24, top: 5, bottom: 25}),
+  });
+  const local = control(), costs = control(), accept = control();
+  accept.disabled = true;
+  let focused = false;
+  const heading = {...control(), focus() {focused = true;}};
+  const document = { visibilityState:"hidden", documentElement: {scrollWidth:180, scrollHeight:900},
+    getElementById: (id:string) => id === "usage-heading" ? heading : id === "local-tools-consent" ? local : costs,
+    querySelector: () => accept,
+    addEventListener: (name:string, callback:()=>void) => {listeners[name] = callback;}, removeEventListener() {},
+  };
+  runInNewContext(usageReviewScript(41, true), {
+    document, window: {addEventListener() {}, removeEventListener() {}},
+    innerWidth: 180, innerHeight: 300, getComputedStyle: () => ({visibility:"visible"}),
+    requestAnimationFrame: (cb:()=>void) => cb(), vscode: {postMessage: (message:unknown) => messages.push(message)},
+  });
+  assert.equal(messages.length, 0);
+  document.visibilityState = "visible"; document.documentElement.scrollWidth = 182;
+  listeners.visibilitychange();
+  assert.equal(messages.length, 0);
+  document.documentElement.scrollWidth = 180; listeners.visibilitychange();
+  assert.equal(focused, true);
+  assert.equal(messages[0].command, "usage-review-visible");
+  local.checked = true; local.handlers.change(); assert.equal(accept.disabled, true);
+  costs.checked = true; costs.handlers.change(); assert.equal(accept.disabled, false);
+  accept.handlers.click({isTrusted:false}); assert.equal(messages.length, 1);
+  costs.checked = false; costs.handlers.change();
+  accept.handlers.click({isTrusted:true}); assert.equal(messages.length, 1);
+  costs.checked = true; costs.handlers.change();
+  accept.handlers.click({isTrusted:true});
+  assert.deepEqual(JSON.parse(JSON.stringify(messages[1])), submit(41));
+});

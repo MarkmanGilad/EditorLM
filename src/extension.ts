@@ -131,7 +131,19 @@ let activeWelcomePanel: vscode.WebviewPanel | undefined;
 let activeGettingStartedPanel: vscode.WebviewPanel | undefined;
 let pendingInitializationPanel: vscode.WebviewPanel | undefined;
 let welcomeRenderRevision = 0;
-const welcomeRenderStates = new WeakMap<vscode.WebviewPanel, string>();
+interface UsageReviewDocument {
+  documentId: number;
+  accountState: EditorLmAccountState;
+  sessionRevision: number;
+  consumed?: boolean;
+}
+interface UsageReviewMessage {
+  command?: string;
+  documentId?: number;
+  localToolsAccepted?: boolean;
+  editorLmTokenCostsAccepted?: boolean;
+}
+const welcomeRenderStates = new WeakMap<vscode.WebviewPanel, {signature: string; review?: UsageReviewDocument}>();
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   if (await registerCloudProjectManagement(context)) return;
@@ -1425,13 +1437,14 @@ async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provi
     getInitializationSnapshot(root), accountService.state(), hasUsageConsent(),
   ]);
   if (shouldShowWelcome({ workspaceOpen: Boolean(root), initialized, accountState, usageConsentAccepted })) {
-    // Only optional, automatic setup can stay in the panel. Installer and
-    // explicit requests, sign-in, trust and consent still own their prompts.
-    const keepDocument = source === "startup" && !root && accountState === "active" && usageConsentAccepted && provider.desktopStartup
+    // Keep optional setup out of restored documents. Mandatory usage terms
+    // must be visible, either in Home or in the original setup tab.
+    const restored = source === "startup" && !root && accountState === "active" && provider.desktopStartup
       ? () => (provider.desktopStartup?.stage === "ready" || provider.desktopStartup?.stage === "preparing")
         && hasVisibleDesktopDocument()
       : undefined;
-    await openWelcome(accountService, provider, keepDocument);
+    await openWelcome(accountService, provider, usageConsentAccepted ? restored : undefined,
+      !usageConsentAccepted && !initialized ? restored : undefined);
   } else pendingInitializationPanel?.dispose();
 }
 
@@ -1466,13 +1479,22 @@ async function focusEntryNavigation(keepDocument?: () => boolean): Promise<void>
 }
 
 async function openWelcome(accountService: EditorLmAccountService, provider: EditorLmPanelProvider,
-  keepDocument?: () => boolean): Promise<void> {
+  keepDocument?: () => boolean, reviewDocument?: () => boolean): Promise<void> {
   if (keepDocument?.()) return;
+  const inHome = reviewDocument && !pendingInitializationPanel && !activeWelcomePanel && typeof provider.showStartupUsageReview === "function"
+    ? () => reviewDocument() && !provider.desktopInstallation?.some(row => row.phase === "failed") : undefined;
+  if (!inHome) provider.endUsageReview?.(true);
   pendingInitializationPanel?.dispose();
-  await focusEntryNavigation(keepDocument);
+  if (!inHome?.()) await focusEntryNavigation(keepDocument);
   // Editor groups can be restored while the side bar is opening.
   if (keepDocument?.()) return;
   if (revealCapabilitySetup()) return;
+  if (!activeWelcomePanel && inHome?.()) {
+    if (await provider.showStartupUsageReview(inHome)) return;
+    // The view did not confirm presentation. Do not wait on its focus
+    // command again or replace a setup surface opened in the meantime.
+    if (pendingInitializationPanel || activeWelcomePanel || revealCapabilitySetup()) return;
+  }
   if (activeWelcomePanel) {
     activeWelcomePanel.reveal(vscode.ViewColumn.Active);
     await refreshWelcomePanel(accountService, provider);
@@ -1489,7 +1511,7 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
     if (activeWelcomePanel === panel) activeWelcomePanel = undefined;
   });
 
-  panel.webview.onDidReceiveMessage(async (message: { command?: string; localToolsAccepted?: boolean; editorLmTokenCostsAccepted?: boolean }) => {
+  panel.webview.onDidReceiveMessage(async (message: UsageReviewMessage) => {
     if (activeWelcomePanel !== panel) return; // This tab may now belong to capability setup.
     if (message.command === "desktop-installation-status" && provider.desktopInstallation) {
       void panel.webview.postMessage({type: "agent-installation", rows: provider.desktopInstallation});
@@ -1510,11 +1532,9 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
     if (await handleEditorGuideCommand(message.command)) return;
     switch (message.command) {
       case "accept-usage-consent":
-        if (message.localToolsAccepted && message.editorLmTokenCostsAccepted) {
-          await acceptUsageConsent();
-          provider.refresh();
-          await refreshWelcomePanel(accountService, provider);
-        }
+        const review = welcomeRenderStates.get(panel)?.review;
+        if (review) await provider.submitUsageReview(review, message, () =>
+          activeWelcomePanel === panel && panel.visible && welcomeRenderStates.get(panel)?.review === review);
         break;
       case "explorer":
         await vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar");
@@ -1610,16 +1630,25 @@ async function refreshWelcomePanel(accountService: EditorLmAccountService, provi
   if (activeWelcomePanel !== panel || revision !== welcomeRenderRevision) return;
   // Preserve button focus during background refreshes. Submission, feedback
   // and reset advance the controller's render revision.
-  const signature = JSON.stringify({ ...state, signInForm: undefined,
+  const sessionRevision = accountService.displaySessionRevision;
+  const signature = JSON.stringify({ ...state, signInForm: undefined, sessionRevision: usageConsentAccepted ? undefined : sessionRevision,
     signInFormRevision: provider.signInFormRevision });
-  if (welcomeRenderStates.get(panel) === signature) return;
-  welcomeRenderStates.set(panel, signature);
+  if (welcomeRenderStates.get(panel)?.signature === signature) return;
+  const review = usageConsentAccepted ? undefined : {documentId: revision, accountState, sessionRevision};
+  welcomeRenderStates.set(panel, {signature, review});
   panel.title = provider.locale === "he" ? "EditorLM · הגדרה" : "EditorLM · Setup";
-  panel.webview.html = getWelcomeHtml(state);
+  panel.webview.html = getWelcomeHtml(state, revision);
 }
 
 class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
+  private homeReview?: {
+    current(): boolean;
+    finish(handled: boolean): void;
+    document?: UsageReviewDocument;
+    visible: boolean;
+  };
+  private submittingUsage = false;
   private readonly signInForm: SignInFormController;
   private renderRevision = 0;
   private panelLoadTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1864,6 +1893,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   }
 
   resolveWebviewView(view: vscode.WebviewView): void {
+    if (this.view && this.view !== view) this.endUsageReview(false);
     this.view = view;
     this.lastRenderState = undefined;
     this.lastPanelLayout = undefined;
@@ -1875,11 +1905,24 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       this.panelLoadTimer = undefined;
       this.view = undefined;
       this.renderRevision++;
+      this.endUsageReview(false);
     });
     view.show(true);
     view.webview.options = { enableScripts: true, enableCommandUris: ["workbench.action.reloadWindow"] };
-    view.webview.onDidReceiveMessage(async (message: { command?: PanelAction | "panel-ready"; language?: string; email?: unknown; documentId?: number }) => {
+    view.webview.onDidReceiveMessage(async (message: UsageReviewMessage & { command?: PanelAction | "panel-ready" | "usage-review-visible" | "accept-usage-consent"; language?: string; email?: unknown }) => {
       if (this.view !== view) return;
+      if (message.command === "usage-review-visible" || message.command === "accept-usage-consent") {
+        const request = this.homeReview, review = request?.document;
+        if (!request || !review || message.documentId !== review.documentId) return;
+        const current = () => this.homeReview === request && request.document === review && this.view === view
+          && this.panelDocument === review.documentId && view.visible && request.current();
+        if (!current()) return;
+        if (message.command === "usage-review-visible") {
+          request.visible = true;
+          request.finish(true);
+        } else if (request.visible) await this.submitUsageReview(review, message, current);
+        return;
+      }
       if (message.command === "panel-ready") {
         if (this.view === view && message.documentId === this.panelDocument && this.pendingPanelData)
           void view.webview.postMessage({ type: "panel-data", documentId: this.panelDocument, ...this.pendingPanelData });
@@ -1912,10 +1955,10 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
             : "The update check could not open. Try again after reopening EditorLM.");
         } finally {
           if (message.command === "download-desktop-update" && this.view === view) {
-            // The webview disables its button immediately. If opening fails or the
-            // user closes before the next poll, both snapshots can still be idle.
+            // Re-enable the local button even on cancellation. While terms are
+            // open, the update controls refresh in the same document.
             this.lastRenderState = undefined;
-            this.lastPanelLayout = undefined;
+            if (!this.homeReview) this.lastPanelLayout = undefined;
             this.refresh();
           }
         }
@@ -1966,7 +2009,11 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         return;
       }
     });
-    view.onDidChangeVisibility(() => { if (view.visible) this.refresh(); });
+    view.onDidChangeVisibility(() => {
+      if (this.view !== view) return;
+      if (view.visible) this.refresh();
+      else this.endUsageReview(false);
+    });
     if (desktopSessionFile()) {
       let polling = false, idleTicks = 0;
       const updateTimer = setInterval(async () => {
@@ -1991,6 +2038,62 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       view.onDidDispose(() => clearInterval(updateTimer));
     }
     this.refresh();
+  }
+
+  // A resolved view, a successful focus command or panel-ready alone is
+  // insufficient. Only this document's rendered terms can stop the fallback.
+  showStartupUsageReview(restored: () => boolean): Promise<boolean> {
+    if (this.homeReview) return Promise.resolve(true);
+    const session = desktopSessionFile(), revision = this.accountService.displaySessionRevision;
+    if (!session || !Number.isSafeInteger(revision)) return Promise.resolve(false);
+    return new Promise(resolve => {
+      const timer = setTimeout(() => {
+        if (this.homeReview === request && !request.visible) this.endUsageReview(false);
+      }, 4_000);
+      const request = this.homeReview = {
+        current: () => !activeWelcomePanel && !pendingInitializationPanel && restored() && desktopSessionFile() === session
+          && this.accountService.displaySessionRevision === revision,
+        finish: handled => { clearTimeout(timer); resolve(handled); },
+        visible: false,
+      };
+      const failed = () => { if (this.homeReview === request && !request.visible) this.endUsageReview(false); };
+      try {
+        void vscode.commands.executeCommand("editorlm.home.focus").then(() => {
+          if (this.homeReview !== request || request.visible) return;
+          if (!request.current()) failed();
+          else if (this.view) this.refresh();
+        }, failed);
+      } catch { failed(); }
+    });
+  }
+
+  endUsageReview(handled: boolean): void {
+    const request = this.homeReview;
+    if (!request) return;
+    this.homeReview = undefined;
+    request.finish(handled);
+    if (request.document && this.view) this.refresh();
+  }
+
+  async submitUsageReview(review: UsageReviewDocument, message: UsageReviewMessage, current: () => boolean): Promise<void> {
+    if (message.command !== "accept-usage-consent" || message.documentId !== review.documentId ||
+      message.localToolsAccepted !== true || message.editorLmTokenCostsAccepted !== true ||
+      review.consumed || this.submittingUsage || !current()) return;
+    this.submittingUsage = true;
+    try {
+      const account = await this.accountService.state();
+      const accepted = await hasUsageConsent();
+      if (!current() || this.accountService.displaySessionRevision !== review.sessionRevision || account !== review.accountState) return;
+      review.consumed = true;
+      if (!accepted) await acceptUsageConsent();
+      if (this.homeReview?.document === review) this.endUsageReview(true);
+    } catch {
+      review.consumed = false;
+      void vscode.window.showErrorMessage(this.locale === "he" ? "לא ניתן לשמור את הבחירה. נסו שוב." : "Could not save your choice. Try again.");
+    } finally {
+      this.submittingUsage = false;
+      this.refresh();
+    }
   }
 
   async checkDesktopUpdates(): Promise<void> {
@@ -2018,6 +2121,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   }
 
   private showPanelLoadError(view: vscode.WebviewView): void {
+    this.endUsageReview(false);
     clearTimeout(this.panelLoadTimer);
     this.panelLoadTimer = undefined;
     this.lastRenderState = undefined;
@@ -2073,7 +2177,13 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     this.desktopUpdateState = desktopUpdate;
     clearTimeout(this.panelLoadTimer);
     this.panelLoadTimer = undefined;
+    const review = this.homeReview;
+    if (review && (!review.current() || snapshot.initialized || accountState !== "active" || usageConsentAccepted)) {
+      this.endUsageReview(usageConsentAccepted);
+      if (revision !== this.renderRevision) return;
+    }
     const state: Parameters<typeof getEditorLmPanelHtml>[0] = {
+      reviewUsageInPlace: Boolean(this.homeReview),
       desktopUpdate,
       school: accountState==="active" && usageConsentAccepted ? school : undefined,
       checkingDesktopUpdate: this.checkingDesktopUpdate,
@@ -2106,7 +2216,12 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       return;
     }
     this.lastPanelLayout = layout;
-    view.webview.html = getEditorLmPanelHtml(state, ++this.panelDocument);
+    const documentId = ++this.panelDocument;
+    if (this.homeReview) {
+      this.homeReview.document = {documentId, accountState, sessionRevision: this.accountService.displaySessionRevision};
+      this.homeReview.visible = false;
+    }
+    view.webview.html = getEditorLmPanelHtml(state, documentId);
   }
 }
 

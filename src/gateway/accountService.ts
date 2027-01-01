@@ -57,6 +57,10 @@ export class EditorLmAccountService {
   private refreshQueue: Promise<unknown> = Promise.resolve();
   private lastSnapshot?: EditorLmAllowanceSnapshot;
   private snapshotOwner?: string;
+  private displayRevision = 0;
+  // Invalidate open decisions on session replacement without exposing an
+  // account identifier or credential to the view.
+  get displaySessionRevision(): number { return this.displayRevision; }
   private statusRequestSequence = 0;
   private desktopStatusRead?: { owner:string; request:Promise<EditorLmAllowanceSnapshot> };
   private appliedStatusSequence = 0;
@@ -193,6 +197,7 @@ export class EditorLmAccountService {
 
   private clearSnapshot(notify = true): void {
     const changed = this.lastSnapshot !== undefined;
+    if (this.snapshotOwner !== undefined) this.displayRevision++;
     this.lastSnapshot = undefined;
     this.snapshotOwner = undefined;
     if (changed && notify) this.notifyAccountChange();
@@ -542,6 +547,7 @@ export class EditorLmAccountService {
       || snapshot.planActive !== previous.planActive || snapshot.managedSkillsAllowed !== previous.managedSkillsAllowed
       || snapshot.unmeteredAccess !== previous.unmeteredAccess || snapshot.desktopEdition !== previous.desktopEdition;
     this.lastSnapshot = snapshot;
+    if (this.snapshotOwner !== accessToken) this.displayRevision++;
     this.snapshotOwner = accessToken;
     this.appliedStatusSequence = requestSequence;
     if (changed) this.notifyAccountChange();
