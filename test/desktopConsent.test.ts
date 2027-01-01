@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import { agentHosts, copilotAgentHost } from "../src/core/agentHosts.js";
 import * as panel from "../src/ui/panel.js";
 import * as welcome from "../src/ui/welcome.js";
-import { usageReviewHtml, usageReviewScript } from "../src/ui/usageReview.js";
+import { homePresentationScript, usageReviewHtml, usageReviewScript } from "../src/ui/usageReview.js";
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const submit = (documentId: number) => ({
@@ -22,6 +22,9 @@ async function launch(options: {
   secondaryInstalling?: boolean;
   local?: boolean;
   account?: string;
+  session?: string;
+  epoch?: number;
+  displayDelay?: Promise<void>;
   stage?: string;
   accepted?: boolean;
   sharedBar?: "waiting" | "presenting";
@@ -51,8 +54,8 @@ async function launch(options: {
     },
   };
   const data = {local: options.local !== false, accepted: Boolean(options.accepted), saves: 0, used: 1, percent: 2,
-    account: options.account ?? "active", epoch: 1, read: async () => {}, failWrite: false,
-    tab: {}, session: "session", project: false, chatVisible: false, presented: false,
+    account: options.account ?? "active", epoch: options.epoch ?? 1, read: async () => {}, failWrite: false,
+    tab: {}, session: options.session ?? "session", project: false, chatVisible: false, presented: false,
     busy: true, available: "", check: async () => {}};
   let answer!: (ready: boolean) => void, present!: () => void, activate!: () => void, failPreparation!: () => void;
   const chat = new Promise<boolean>(resolve => {answer = resolve;});
@@ -62,7 +65,9 @@ async function launch(options: {
     state: async () => { await data.read(); return data.account; },
     getDisplayState: async () => {
       if (options.focus === "render-error") throw Error("unavailable");
-      return { state: data.account, stale: false, snapshot: {fetchedAt: "2027-01-01", allowanceTokens: 10,
+      if (options.displayDelay) await options.displayDelay;
+      return { state: data.account, stale: Boolean(data.epoch && data.account === "unavailable"),
+        snapshot: data.epoch === 0 ? undefined : {fetchedAt: "2027-01-01", allowanceTokens: 10,
         usedTokens: data.used, reservedTokens: 0} };
     },
   };
@@ -103,6 +108,7 @@ async function launch(options: {
     }}, window: {
       tabGroups: {activeTabGroup: {get activeTab() {return data.tab;}}},
       showErrorMessage: () => actions.push("error"),
+      showWarningMessage: () => actions.push("warning"),
       createWebviewPanel: (id: string) => {
         actions.push(id);
         return {visible: true, reveal: () => actions.push("reveal"), onDidDispose() {}, webview: {
@@ -476,6 +482,184 @@ test("an identity change or hidden view during update checking retires the revie
     await f.receive(submit(previous));
     assert.equal(f.setup.length + f.data.saves, 0);
     assert.doesNotMatch(f.home.at(-1)!, /id="usage-review"/);
+  }
+});
+
+test("a restored desktop document shows an unavailable account in Home without a consent form", async () => {
+  for (const locale of ["en", "he"]) for (const accepted of [false, true]) {
+    const f = await launch({account: "unavailable", accepted, locale, sharedBar: "waiting", lateActivation: true});
+    assert.equal(f.home.length + f.setup.length, 0);
+    f.answer(); f.present(); await tick();
+    assert.equal(f.actions.includes("editorlm.home.focus"), false);
+    f.activate(); await tick();
+    assert.equal(f.setup.length, 0);
+    assert.equal(f.actions.filter(x => x === "editorlm.home.focus").length, 1);
+    const html = f.home.at(-1)!;
+    assert.match(html, locale === "he" ? /לא הצליח לבדוק את מצב החשבון/ : /could not verify your account status/);
+    assert.match(html, /id="account-retry"[^>]*role="alert"/);
+    assert.match(html, /data-command="refresh-account"/);
+    assert.doesNotMatch(html, /id="usage-review"|data-command="(accept-usage-consent|open-welcome|open-setup)"/);
+    const old = f.id();
+    await f.receive({command: "panel-ready", documentId: old});
+    await f.ready();
+    await f.receive({command: "account-retry-visible", documentId: old + 1});
+    assert.ok(f.deadline());
+    await f.receive(submit(old));
+    assert.equal(f.data.saves, 0);
+    await f.receive({command: "account-retry-visible", documentId: old}); await f.done;
+    assert.equal(f.deadline(), undefined);
+    await f.receive(submit(old));
+    await f.receive({command: "refresh-account"}); await tick();
+    assert.match(f.home.at(-1)!, /id="account-retry"/);
+    assert.equal(f.data.accepted, accepted);
+    assert.equal(f.data.saves, 0);
+    f.data.account = "active";
+    await f.receive({command: "refresh-account"}); await tick();
+    assert.equal(f.setup.length, 0);
+    assert.doesNotMatch(f.home.at(-1)!, /id="account-retry"/);
+    await f.receive(submit(old));
+    assert.equal(f.data.saves, 0);
+    if (accepted) assert.doesNotMatch(f.home.at(-1)!, /id="usage-review"/);
+    else {
+      assert.match(f.home.at(-1)!, /id="usage-review"/);
+      await f.receive({command: "account-retry-visible", documentId: f.id()});
+      await f.receive(submit(f.id()));
+      assert.equal(f.data.saves, 0);
+      await f.ready(); await f.receive(submit(f.id())); await tick();
+      assert.equal(f.data.saves, 1);
+    }
+  }
+});
+
+test("the first billing snapshot replaces only the notice, in Home, without accepting terms", async () => {
+  for (const acknowledged of [false, true]) {
+    const f = await launch({account:"unavailable", epoch:0});
+    const old = f.id();
+    assert.match(f.home.at(-1)!, /id="account-retry"/);
+    if (acknowledged) await f.receive({command:"account-retry-visible", documentId:old});
+    f.data.account = "active"; f.data.epoch++;
+    await f.receive({command:"refresh-account"}); await tick();
+    assert.equal(f.setup.length, 0);
+    assert.equal(f.actions.includes("warning"), false);
+    assert.doesNotMatch(f.home.at(-1)!, /id="account-retry"/);
+    assert.match(f.home.at(-1)!, /id="usage-review"/);
+    const current = f.id();
+    assert.notEqual(current, old);
+    await f.receive({command:"account-retry-visible", documentId:old});
+    await f.ready(old); await f.receive(submit(old)); await f.receive(submit(current));
+    assert.equal(f.data.saves, 0);
+    await f.ready(current); await f.done;
+    await f.receive(submit(old));
+    assert.equal(f.data.saves, 0);
+    await f.receive(submit(current)); await tick();
+    assert.equal(f.data.saves, 1);
+    assert.equal(f.setup.length, 0);
+  }
+});
+
+test("a slow Home read can still display Retry after the status warning timed out", async () => {
+  let finish!: () => void;
+  const delay = new Promise<void>(resolve => {finish = resolve;});
+  const f = await launch({account:"unavailable", epoch:0, displayDelay:delay});
+  assert.equal(f.home.length, 0);
+  f.deadline()!.run(); await f.done;
+  assert.equal(f.actions.includes("warning"), true);
+  finish(); await tick();
+  assert.match(f.home.at(-1)!, /id="account-retry"/);
+  await f.ready(); await f.receive(submit(f.id()));
+  assert.equal(f.data.saves + f.setup.length, 0);
+});
+
+test("a visible connection notice cannot acknowledge or submit terms, even after a stale session refresh", async () => {
+  const f = await launch({account:"unavailable"});
+  const old = f.id();
+  await f.receive({command:"account-retry-visible", documentId:old}); await f.done;
+  f.data.session = "replacement"; f.data.epoch++; f.data.account = "signed-out";
+  await f.receive({command:"refresh-account"}); await tick();
+  assert.match(f.home.at(-1)!, /Sign in to your EditorLM account/);
+  assert.doesNotMatch(f.home.at(-1)!, /id="(account-retry|usage-review)"/);
+  await f.receive({command:"account-retry-visible", documentId:old});
+  await f.ready(); await f.receive(submit(old));
+  assert.equal(f.data.saves + f.setup.length, 0);
+});
+
+test("a retry notice acknowledges only its own visible warning and usable retry control", () => {
+  const messages: any[] = [], listeners: Record<string, () => void> = {};
+  const box = () => ({width:165, height:42, left:0, right:165, top:5, bottom:47});
+  let top = 55, covered = false;
+  const button = {disabled:true, getBoundingClientRect:() => ({...box(), top, bottom:top+42}),
+    contains:(element:unknown) => element === button};
+  const heading = {querySelector:() => button, getBoundingClientRect:box, focus() {}};
+  const document = {visibilityState:"hidden", documentElement:{scrollWidth:180, scrollHeight:900},
+    elementFromPoint:() => covered ? heading : button,
+    getElementById:(id:string) => id === "account-retry" ? heading : undefined,
+    addEventListener:(name:string, callback:()=>void) => {listeners[name] = callback;}, removeEventListener() {}};
+  runInNewContext(homePresentationScript(14, true), {
+    document, window:{addEventListener:(name:string, callback:()=>void) => {listeners[name] = callback;},
+      removeEventListener() {}}, innerWidth:180, innerHeight:100,
+    getComputedStyle:() => ({visibility:"visible"}), requestAnimationFrame:(cb:()=>void) => cb(),
+    vscode:{postMessage:(message:unknown) => messages.push(message)},
+  });
+  assert.equal(messages.length, 0);
+  document.visibilityState = "visible"; listeners.visibilitychange();
+  assert.equal(messages.length, 0);
+  button.disabled = false; top = 115; listeners.visibilitychange();
+  assert.equal(messages.length, 0);
+  top = 75; listeners.visibilitychange();
+  assert.equal(messages.length, 0);
+  top = 55; covered = true; listeners.visibilitychange();
+  assert.equal(messages.length, 0);
+  covered = false; listeners.scroll(); listeners.visibilitychange();
+  assert.deepEqual(JSON.parse(JSON.stringify(messages)), [{command:"account-retry-visible", documentId:14}]);
+});
+
+test("an interrupted account check retires a visible consent document and cannot approve it on recovery", async () => {
+  const f = await launch();
+  await f.ready(); await f.done;
+  const old = submit(f.id());
+  f.data.account = "unavailable";
+  await f.receive(old); await tick();
+  assert.match(f.home.at(-1)!, /id="account-retry"/);
+  assert.doesNotMatch(f.home.at(-1)!, /id="usage-review"/);
+  await f.receive(old);
+  assert.equal(f.data.saves, 0);
+  f.data.account = "active"; f.data.epoch++;
+  await f.receive({command:"refresh-account"}); await tick();
+  assert.match(f.home.at(-1)!, /data-command="open-welcome"/);
+  await f.receive(old); await f.ready(); await f.receive(submit(f.id()));
+  assert.equal(f.data.saves, 0);
+  assert.equal(f.setup.length, 0);
+});
+
+test("a service interruption during presentation cannot cover the restored document", async () => {
+  const f = await launch({sharedBar: "presenting"});
+  f.data.account = "unavailable"; f.present(); await tick();
+  assert.match(f.home.at(-1)!, /id="account-retry"/);
+  await f.receive({command:"account-retry-visible", documentId:f.id()}); await f.done;
+  f.data.account = "suspended";
+  await f.receive({command:"refresh-account"}); await tick();
+  assert.match(f.home.at(-1)!, /account is paused/i);
+  assert.doesNotMatch(f.home.at(-1)!, /id="(usage-review|account-retry)"/);
+  assert.equal(f.data.saves + f.setup.length, 0);
+});
+
+test("an unconfirmed account warning falls back to a notification without covering the source", async () => {
+  for (const focus of ["reject", "hang", "no-view", "render-error", "silence"] as const) {
+    const f = await launch({account:"unavailable", focus:focus === "silence" ? undefined : focus});
+    f.deadline()?.run(); await f.done; await tick();
+    assert.equal(f.actions.filter(x => x === "warning").length, 1, focus);
+    assert.equal(f.setup.length + f.data.saves, 0);
+  }
+});
+
+test("offline account handling is exclusive to automatic, trusted, restored documents", async () => {
+  for (const options of [{route:"explicit"}, {route:"installer"}, {local:false}, {installed:false},
+    {stage:"trust"}, {stage:"consent"}, {stage:"failed"}, {session:""}] as const) {
+    const f = await launch({account:"unavailable", ...options});
+    await f.done;
+    assert.equal(f.setup.length, 1, JSON.stringify(options));
+    assert.equal(f.home.some(html => html.includes('id="account-retry"')), false);
+    assert.equal(f.data.saves, 0);
   }
 });
 

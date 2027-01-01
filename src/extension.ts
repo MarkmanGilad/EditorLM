@@ -1451,11 +1451,14 @@ async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provi
   if (shouldShowWelcome({ workspaceOpen: Boolean(root), initialized, accountState, usageConsentAccepted })) {
     // Keep optional setup out of restored documents. Mandatory usage terms
     // must be visible, either in Home or in the original setup tab.
-    const restored = source === "startup" && !root && accountState === "active" && provider.desktopStartup
+    // A valid desktop session can outlive an interruption to the separate
+    // billing check. Show the problem in Home, never as an approval.
+    let unavailable = accountState === "unavailable" && Boolean(desktopSessionFile());
+    const restored = source === "startup" && !root && (accountState === "active" || unavailable) && provider.desktopStartup
       ? () => (provider.desktopStartup?.stage === "ready" || provider.desktopStartup?.stage === "preparing")
         && hasVisibleDesktopDocument()
       : undefined;
-    const review = !usageConsentAccepted && !initialized ? restored : undefined;
+    const review = (!usageConsentAccepted || unavailable) && !initialized ? restored : undefined;
     const startup = provider.desktopStartup, presentation = startup?.pendingPresentation;
     if ((presentation || provider.desktopActivation) && review?.() &&
         !provider.desktopInstallation?.some(row => row.phase === "failed")) {
@@ -1471,9 +1474,11 @@ async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provi
       if (presented === false || !current()) return;
       // A session refresh, sign-out or another review can occur during the wait.
       const [account, accepted] = await Promise.all([accountService.state(), hasUsageConsent()]);
-      if (!current() || account !== "active" || accepted) return;
+      if (!current()) return;
+      unavailable = account === "unavailable" && Boolean(session);
+      if (!unavailable && (account !== "active" || accepted)) return;
     }
-    await openWelcome(accountService, provider, usageConsentAccepted ? restored : undefined, review);
+    await openWelcome(accountService, provider, usageConsentAccepted && !unavailable ? restored : undefined, review, unavailable);
   } else pendingInitializationPanel?.dispose();
 }
 
@@ -1508,7 +1513,7 @@ async function focusEntryNavigation(keepDocument?: () => boolean): Promise<void>
 }
 
 async function openWelcome(accountService: EditorLmAccountService, provider: EditorLmPanelProvider,
-  keepDocument?: () => boolean, reviewDocument?: () => boolean): Promise<void> {
+  keepDocument?: () => boolean, reviewDocument?: () => boolean, unavailable = false): Promise<void> {
   if (keepDocument?.()) return;
   const inHome = reviewDocument && !pendingInitializationPanel && !activeWelcomePanel && typeof provider.showStartupUsageReview === "function"
     ? () => reviewDocument() && !provider.desktopInstallation?.some(row => row.phase === "failed") : undefined;
@@ -1519,7 +1524,15 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
   if (keepDocument?.()) return;
   if (revealCapabilitySetup()) return;
   if (!activeWelcomePanel && inHome?.()) {
-    if (await provider.showStartupUsageReview(inHome)) return;
+    const result = await provider.showStartupUsageReview(inHome, unavailable);
+    if (result === "presented" || result === "retired") return;
+    if (result === "unconfirmed-warning") {
+      if (inHome() && !pendingInitializationPanel && !activeWelcomePanel)
+        void vscode.window.showWarningMessage(provider.locale === "he"
+          ? "לא ניתן לבדוק את מצב החשבון ב־EditorLM. בדקו את החיבור ופתחו שוב את חלונית EditorLM."
+          : "EditorLM could not verify your account. Check your connection and reopen the EditorLM panel.");
+      return;
+    }
     // The view did not confirm presentation. Do not wait on its focus
     // command again or replace a setup surface opened in the meantime.
     if (pendingInitializationPanel || activeWelcomePanel || revealCapabilitySetup()) return;
@@ -1675,6 +1688,9 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     current(): boolean;
     finish(handled: boolean): void;
     document?: UsageReviewDocument;
+    unavailable: boolean;
+    sessionRevision: number;
+    noticeId?: number;
     visible: boolean;
   };
   private submittingUsage = false;
@@ -1941,8 +1957,17 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     });
     view.show(true);
     view.webview.options = { enableScripts: true, enableCommandUris: ["workbench.action.reloadWindow"] };
-    view.webview.onDidReceiveMessage(async (message: UsageReviewMessage & { command?: PanelAction | "panel-ready" | "usage-review-visible" | "accept-usage-consent"; language?: string; email?: unknown }) => {
+    view.webview.onDidReceiveMessage(async (message: UsageReviewMessage & { command?: PanelAction | "panel-ready" | "account-retry-visible" | "usage-review-visible" | "accept-usage-consent"; language?: string; email?: unknown }) => {
       if (this.view !== view) return;
+      if (message.command === "account-retry-visible") {
+        const request = this.homeReview;
+        if (request?.unavailable && request.noticeId === this.panelDocument &&
+            message.documentId === request.noticeId && view.visible && request.current()) {
+          request.visible = true;
+          request.finish(true);
+        }
+        return;
+      }
       if (message.command === "usage-review-visible" || message.command === "accept-usage-consent") {
         const request = this.homeReview, review = request?.document;
         if (!request || !review || message.documentId !== review.documentId) return;
@@ -2072,20 +2097,31 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     this.refresh();
   }
 
-  // A resolved view, a successful focus command or panel-ready alone is
-  // insufficient. Only this document's rendered terms can stop the fallback.
-  showStartupUsageReview(restored: () => boolean): Promise<boolean> {
-    if (this.homeReview) return Promise.resolve(true);
+  // A successful focus command or panel-ready alone is insufficient. Require
+  // the current document to confirm the terms or the separate retry message.
+  showStartupUsageReview(restored: () => boolean, unavailable = false):
+      Promise<"presented" | "retired" | "fallback" | "unconfirmed-warning"> {
+    if (this.homeReview) return Promise.resolve("retired");
     const session = desktopSessionFile(), revision = this.accountService.displaySessionRevision;
-    if (!session || !Number.isSafeInteger(revision)) return Promise.resolve(false);
+    if (!session || !Number.isSafeInteger(revision)) return Promise.resolve("fallback");
     return new Promise(resolve => {
       const timer = setTimeout(() => {
-        if (this.homeReview === request && !request.visible) this.endUsageReview(false);
+        if (this.homeReview !== request || request.visible) return;
+        // A slow status check may still finish in the visible sidebar. Notify
+        // without claiming it rendered or discarding the pending retry action.
+        if (request.unavailable && this.view?.visible && request.current()) request.finish(false);
+        else this.endUsageReview(false);
       }, 4_000);
-      const request = this.homeReview = {
+      const request: NonNullable<EditorLmPanelProvider["homeReview"]> = this.homeReview = {
+        unavailable,
+        sessionRevision: revision,
         current: () => !activeWelcomePanel && !pendingInitializationPanel && restored() && desktopSessionFile() === session
-          && this.accountService.displaySessionRevision === revision,
-        finish: handled => { clearTimeout(timer); resolve(handled); },
+          && this.accountService.displaySessionRevision === request.sessionRevision,
+        finish: handled => {
+          clearTimeout(timer);
+          if (handled) resolve(request.visible ? "presented" : "retired");
+          else resolve(request.unavailable ? "unconfirmed-warning" : "fallback");
+        },
         visible: false,
       };
       const failed = () => { if (this.homeReview === request && !request.visible) this.endUsageReview(false); };
@@ -2104,7 +2140,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     if (!request) return;
     this.homeReview = undefined;
     request.finish(handled);
-    if (request.document && this.view) this.refresh();
+    if ((request.document || request.noticeId !== undefined) && this.view) this.refresh();
   }
 
   async submitUsageReview(review: UsageReviewDocument, message: UsageReviewMessage, current: () => boolean): Promise<void> {
@@ -2210,12 +2246,21 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     clearTimeout(this.panelLoadTimer);
     this.panelLoadTimer = undefined;
     const review = this.homeReview;
-    if (review && (!review.current() || snapshot.initialized || accountState !== "active" || usageConsentAccepted)) {
-      this.endUsageReview(usageConsentAccepted);
-      if (revision !== this.renderRevision) return;
+    if (review) {
+      const unavailable = accountState === "unavailable";
+      // Revision zero has never had a billing snapshot or a consent form.
+      // Bind only the first verified session to a fresh Home document. All
+      // later identity changes retire the request, even after an outage.
+      if (review.unavailable && !review.document && review.sessionRevision === 0 &&
+          accountState === "active" && this.accountService.displaySessionRevision === 1) review.sessionRevision = 1;
+      if (!review.current() || snapshot.initialized || (!unavailable && (accountState !== "active" || usageConsentAccepted))) {
+        this.endUsageReview(usageConsentAccepted || review.unavailable);
+        if (revision !== this.renderRevision) return;
+      } else review.unavailable = unavailable;
     }
     const state: Parameters<typeof getEditorLmPanelHtml>[0] = {
-      reviewUsageInPlace: Boolean(this.homeReview),
+      reviewUsageInPlace: Boolean(this.homeReview && !this.homeReview.unavailable),
+      retryAccountInPlace: this.homeReview?.unavailable,
       desktopUpdate,
       school: accountState==="active" && usageConsentAccepted ? school : undefined,
       checkingDesktopUpdate: this.checkingDesktopUpdate,
@@ -2250,7 +2295,9 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     this.lastPanelLayout = layout;
     const documentId = ++this.panelDocument;
     if (this.homeReview) {
-      this.homeReview.document = {documentId, accountState, sessionRevision: this.accountService.displaySessionRevision};
+      this.homeReview.noticeId = this.homeReview.unavailable ? documentId : undefined;
+      this.homeReview.document = this.homeReview.unavailable ? undefined
+        : {documentId, accountState, sessionRevision: this.accountService.displaySessionRevision};
       this.homeReview.visible = false;
     }
     view.webview.html = getEditorLmPanelHtml(state, documentId);

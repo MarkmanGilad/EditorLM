@@ -90,6 +90,7 @@ async function launch(options: WindowCase = {}) {
     getInitializationSnapshot: async () => ({ initialized: false }), showInitializationWait: () => calls.push("preparing"),
     accountService: { state: async () => { change("account"); return options.account ?? "active"; } },
     provider: { desktopStartup: desktop ? { stage: options.stage ?? "ready", ownsCurrent: async () => false } : undefined },
+    desktopSession_js_1: { desktopSessionFile: () => desktop ? "fixture" : undefined },
     usageConsent_js_1: { hasUsageConsent: async () => options.consent !== false },
     welcome_js_1: { welcomeStartupDelayMs: 0, shouldShowWelcome },
     setupFolder_js_1: { cloudDocumentsRoot: () => undefined }, node_os_1: { homedir: () => "fixture" },

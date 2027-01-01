@@ -10,7 +10,7 @@ import type { EditorLmAccountState } from "../gateway/accountService.js";
 import type { EditorLmAccountDisplay } from "../gateway/accountSnapshot.js";
 import { getSignInFormHtml, getSignInFormScript, signInFormStyles, type SignInFormState } from "./signInForm.js";
 import { missingAccountMessage } from "./signOut.js";
-import { usageReviewHtml, usageReviewScript } from "./usageReview.js";
+import { homePresentationScript, usageReviewHtml, usageReviewScript } from "./usageReview.js";
 export type PanelAction = "connect-classroom" | "install-school" | "disable-school" | "show-source-failures" | "show-desktop-update" | "check-desktop-update" | "download-desktop-update" | "upgrade-project" | "recover-project-upgrade" | "open-setup" | "open-welcome" | "start-sign-in" | "sign-out" | "my-account" | "refresh-account" | "account-menu" | "help" | "receive-transfers" | "guide-codex" | "guide-claude" | "guide-copilot";
 
 export interface EditorLmPanelState {
@@ -23,6 +23,7 @@ export interface EditorLmPanelState {
   initialized: boolean;
   usageConsentAccepted?: boolean;
   reviewUsageInPlace?: boolean;
+  retryAccountInPlace?: boolean;
   accountState?: EditorLmAccountState;
   accountStatusError?: string;
   accountDisplay?: EditorLmAccountDisplay;
@@ -169,7 +170,9 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
   const review = state.reviewUsageInPlace && state.usageConsentAccepted === false && state.accountState === "active"
     && !state.initialized && !state.migration;
   const installing = state.desktopInstallation?.some(row => row.phase !== "ready");
-  const action = review ? "" : !usageConsentAccepted
+  const retry = state.retryAccountInPlace && accountState === "unavailable" && !state.initialized && !state.migration;
+  const status = getAccountStatusHtml(accountState, state.accountStatusError, he);
+  const action = review || retry ? "" : !usageConsentAccepted
     ? `<button class="primary" data-command="open-welcome">${t("Review Usage Terms", "עיון בתנאי השימוש")}</button>`
     : state.primaryAction && setupAllowed
       ? getActionButton(state.primaryAction, he)
@@ -188,6 +191,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
     .agent-buttons { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 12px; }.agent-buttons button { width:auto; flex:1; border-radius:7px; text-align:center; }
     .panel-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; padding-bottom: 10px; border-bottom: 1px solid var(--vscode-widget-border); }
     .panel-head .status { margin: 0; text-transform: none; }
+    #account-retry { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
     .panel-head .warning { flex-basis: 100%; margin: 6px 0 0; }
     .agent-direction { background: linear-gradient(160deg, #1d3266, #132650); border: 1px solid #2f4a8a; border-radius: 10px; color: #ffffff; font-size: 15px; font-weight: 600; line-height: 1.35; margin: 14px 0 10px; padding: 12px 14px; }
     .agent-direction small { display: block; margin-top: 4px; color: #c3d0ef; font-size: 12px; font-weight: 400; }
@@ -250,7 +254,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
   <main>
     ${review ? usageReviewHtml(he) : ""}
     <header class="panel-head"><p class="status">${t("Project", "פרויקט")}: ${state.initialized ? t("initialized", "מוגדר") : t("not initialized", "טרם הוגדר")}</p>
-    ${getAccountStatusHtml(accountState, state.accountStatusError, he)}</header>
+    ${retry ? `<div id="account-retry" tabindex="-1" role="alert">${status}${getAccountAction(accountState, {}, state.interfaceLocale)}</div>` : status}</header>
     ${getDesktopUpdateHtml(state, he)}
     ${state.school?.version && state.school.needsUpdate && !state.school.conflict ? `<button type="button" data-command="install-school">${t("Update the School add-on", "עדכון תוסף המורה")}</button>` : ""}
     ${state.school?.version && !state.school.conflict && !state.school.needsUpdate ? `<p>${t("Fictional data only. Do not connect school systems or work accounts.","לנתונים בדויים בלבד. אין לחבר מערכות בית ספר או חשבונות ארגוניים.")}</p><button type="button" data-command="connect-classroom">${t("Classroom, practice or grade import", "פתיחת תרגול, Classroom או ייבוא ציונים")}</button>` : ""}
@@ -290,7 +294,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
       });
     });
     ${getSignInFormScript(state.interfaceLocale)}
-    ${review ? usageReviewScript(documentId, true) : ""}
+    ${review ? usageReviewScript(documentId, true) : retry ? homePresentationScript(documentId, true) : ""}
     document.querySelectorAll('button[data-command]${review ? ", button[data-review-installation]" : ""}').forEach((button) => {
       if (button.dataset.command === 'accept-usage-consent') return;
       button.addEventListener('click', () => {
