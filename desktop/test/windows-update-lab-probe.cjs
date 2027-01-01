@@ -16,7 +16,7 @@ exports.activate = function (context) {
   const ordinal=process.env.EDITORLM_LAB_REPEAT;
   const name=require('../../out/lab-startup.cjs').repeatId(stage,ordinal);
   const flag = x => path.join(root,name+'-'+x);
-  const {base,offer,pin} = JSON.parse(fs.readFileSync(path.join(root,'lab.json'),'utf8'));
+  const {base,offer,pin,measureStartup} = JSON.parse(fs.readFileSync(path.join(root,'lab.json'),'utf8'));
   const file = path.join(root,'home','Documents','sample','work','sample.md');
   const text = '# QA draft\n\nSaved text.\n', addition = 'Preserved after update.\n';
   const events = path.join(root,name+'.events');
@@ -35,6 +35,11 @@ exports.activate = function (context) {
           !vscode.workspace.workspaceFile,'isolated-trust');
     const core = vscode.extensions.getExtension('editorlm.editorlm');
     const agent = vscode.extensions.getExtension('openai.chatgpt');
+    // Observe the existing activation, before the ordinary readiness wait.
+    if (stage==='after' && !ordinal && !measureStartup) {
+      const note=(event,state)=>fs.appendFileSync(events,JSON.stringify({event,at:Date.now(),...state})+'\n');
+      require('../../out/lab-observer.cjs').observeStartupContext(vscode,context,core,file,note);
+    }
     await until('native-ready', () => fs.existsSync(flag('ready')) && core?.isActive && agent?.isActive);
     check(core.packageJSON.version === (stage === 'before' ? base : offer.version) &&
       agent.packageJSON.version === pin,'active-version');

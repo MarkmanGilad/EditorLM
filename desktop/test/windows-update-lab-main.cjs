@@ -160,6 +160,16 @@ function observe() {
   });
   app.on('browser-window-created', (_,win) => {
     watchPreparation(win,note);
+    if (stage==='after' && !ordinal && !settings.measureStartup) {
+      let observing=false;
+      win.webContents.on('did-finish-load',()=>{
+        if (observing || win.isDestroyed() || !/\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL())) return;
+        observing=true;
+        require('./lab-observer.cjs').observeStartupMarkers(win,note).catch(()=>{
+          if (!win.isDestroyed()) note('lab-surfaces-unavailable');
+        });
+      });
+    }
     win.on('show',() => {
       if (/\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL()) && win.isVisible()) {
         note('editor-visible',{focused:win.isFocused()});

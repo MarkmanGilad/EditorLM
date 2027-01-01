@@ -381,3 +381,262 @@ async function observeWorkbench(win,note,marker,stage,closing,panesRequested=()=
   }
 }
 module.exports={usageFrame,usagePoint,restoreWatchMs,requiresReview,stableReview,codexFrame,inspectLayer,observeCodex,isolateProtocol,observeWorkbench,observeLifetime,markdownFrame,previewPoint,reloadVisible,paneGeometry,visiblePair};
+
+// Supplemental, disconnected QA only. Never open a tab, call a service, read a
+// document, or record an extension's identifiers, session value or URL here.
+function startupContext(vscode, env, sample, active) {
+  const {window,workspace}=vscode;
+  const kind=tab=>{
+    const i=tab?.input;
+    if (!i) return 'none';
+    if (i.uri?.scheme==='file' && i instanceof vscode.TabInputText)
+      return i.uri.fsPath.toLowerCase()===sample.toLowerCase()?'sample-text':'local-text';
+    if (i.uri?.scheme==='file' && i instanceof vscode.TabInputCustom)
+      return i.viewType==='vscode.markdown.preview.editor'?'preview':'local-custom';
+    if (i.uri?.scheme==='untitled') return 'untitled';
+    if (String(i.viewType).endsWith('editorlm.welcome')) return 'welcome';
+    if (String(i.viewType).endsWith('editorlm.initializing')) return 'initializing';
+    return i instanceof vscode.TabInputWebview?'webview':'other';
+  };
+  const editor=window.activeTextEditor?.document.uri;
+  const groups=window.tabGroups.all;
+  const trusted=workspace.isTrusted===true, folder=!!workspace.workspaceFolders?.length;
+  const workspaceFile=!!workspace.workspaceFile;
+  const local=editor?.scheme==='file';
+  const documentInView=trusted && !folder && !workspaceFile &&
+    (!groups.some(g=>g.activeTab)?local:groups.some(g=>['sample-text','local-text','local-custom','preview'].includes(kind(g.activeTab))));
+  return {trusted,folder,workspaceFile,documentInView,coreActive:active===true,
+    session:!!env.EDITORLM_DESKTOP_SESSION_FILE, owner:!!env.EDITORLM_DESKTOP_OWNER,
+    waitChat:env.EDITORLM_DESKTOP_WAIT_CHAT==='1',openingEvidence:!!env.EDITORLM_DESKTOP_OPENING_EVIDENCE,
+    activeEditor:local?(editor.fsPath.toLowerCase()===sample.toLowerCase()?'sample':'local'):editor?'other':'none',
+    sampleVisible:window.visibleTextEditors.some(e=>e.document.uri.scheme==='file' &&
+      e.document.uri.fsPath.toLowerCase()===sample.toLowerCase()),
+    groups:groups.slice(0,4).map(g=>({active:g.isActive===true,selected:kind(g.activeTab),tabs:g.tabs.slice(0,8).map(kind)}))};
+}
+
+// A transport failure is an observation about the RPC, never a claim about
+// the account status. Do not inspect request/response bodies or headers.
+function billingEvent(topic, data) {
+  const request=data?.request;
+  if (request?.method!=='POST' ||
+      !['/rest/v1/rpc/get_current_editorlm_credit_billing','/rest/v1/rpc/get_current_editorlm_billing_v2'].includes(request.path)) return;
+  if (topic==='create') return 'attempt';
+  if (topic==='error') return 'transport-error';
+  if (topic!=='headers') return;
+  const code=data.response?.statusCode;
+  return code===200?'http-ok':[401,403].includes(code)?'denied':code===404?'not-found':'other-response';
+}
+
+function observeStartupContext(vscode, context, core, sample, note) {
+  const dc=require('node:diagnostics_channel');
+  let last='',changes=0,replies=0,stopped=false;
+  const listeners=[];
+  const sampleState=()=>{
+    if (stopped || changes>=32) return;
+    try {
+      const state=startupContext(vscode,process.env,sample,core?.isActive);
+      const key=JSON.stringify(state);
+      if (last!==key) {last=key;changes++;note('lab-context',state);}
+    } catch { if (!stopped) {stopped=true;note('lab-context-unavailable');} }
+  };
+  for (const tag of ['create','headers','error']) {
+    const channel=dc.channel('undici:request:'+tag);
+    const watch=data=>{
+      // Diagnostics subscribers must never throw inside the observed call.
+      try {
+        if (stopped || replies>=24) return;
+        const outcome=billingEvent(tag,data);
+        if (outcome) {replies++;note('lab-billing-rpc',{outcome});}
+      } catch {}
+    };
+    channel.subscribe(watch);
+    listeners.push({dispose:()=>channel.unsubscribe(watch)});
+  }
+  sampleState();
+  const timer=setInterval(sampleState,240);
+  timer.unref?.();
+  const groups=vscode.window.tabGroups;
+  listeners.push(groups.onDidChangeTabs(sampleState),groups.onDidChangeTabGroups(sampleState),
+    vscode.window.onDidChangeActiveTextEditor(sampleState),vscode.window.onDidChangeVisibleTextEditors(sampleState));
+  const close=()=>{
+    stopped=true;
+    clearInterval(timer);
+    while(listeners.length) listeners.pop().dispose();
+  };
+  const deadline=setTimeout(close,60000);
+  deadline.unref?.();
+  context.subscriptions.push({dispose(){clearTimeout(deadline);close();}});
+}
+
+// Runs inside an EditorLM frame in an isolated lab profile. Look only for
+// fixed product markers. The terms screen can mask the account branch.
+// A missing marker is unknown. No form input, account value or page text leaves this function.
+function inspectStartupMarkers(doc, expected) {
+  if (doc.location.href!==expected) return null;
+  const frame=doc.getElementById('active-frame'), body=frame?.contentDocument;
+  if (!body) return null;
+  const nodes={}, one=selector=>{const hits=body.querySelectorAll(selector);return hits.length===1?hits[0]:null;};
+  const warning=one('header.panel-head > p.warning');
+  const fixed=warning?.lastChild?.nodeType===3 ? warning.lastChild.nodeValue : '';
+  const active=one('header.panel-head > p.status.account-active');
+  const project=one('header.panel-head > p.status:first-child');
+  if (active && !warning) nodes.active=active;
+  if (warning && !active) {
+    if (fixed.startsWith('EditorLM could not verify your account status.') ||
+        fixed.startsWith('EditorLM לא הצליח לבדוק את מצב החשבון.')) nodes.unavailable=warning;
+    else if (warning.lang==='en' && warning.dir==='ltr' &&
+        fixed.startsWith('The account linked to your saved sign-in could not be found.')) nodes.missing=warning;
+    else if (['EditorLM account service is not configured.','שירות חשבון EditorLM אינו מוגדר.'].includes(fixed)) nodes.unconfigured=warning;
+    else if (['Sign in to your EditorLM account.','התחבר לחשבון EditorLM שלך.'].includes(fixed)) nodes.signedOut=warning;
+    else nodes.otherWarning=warning;
+  }
+  if (project) {
+    if (['Project: not initialized','פרויקט: טרם הוגדר'].includes(project.textContent.trim())) nodes.uninitialized=project;
+    if (['Project: initialized','פרויקט: מוגדר'].includes(project.textContent.trim())) nodes.initialized=project;
+  }
+  nodes.home=one('header.panel-head');
+  nodes.install=one('#install-title');
+  nodes.trust=one('#trust-heading');
+  nodes.terms=one('#usage-review #usage-heading');
+  nodes.setup=one('button[data-command="open-setup"]');
+  nodes.loginForm=one('form[data-sign-in-command="editorlm-sign-in"]');
+  nodes.retry=one('button[data-command="refresh-account"]');
+  const missing=one('section[lang="en"][dir="ltr"] > h2');
+  if (missing?.textContent.trim()==='Sign out and sign in again') nodes.missingStep=missing;
+  const visible=e=>e?.isConnected && e.checkVisibility({opacityProperty:true,visibilityProperty:true}) &&
+    !e.closest('[hidden],[inert],[aria-hidden="true"]');
+  const center=node=>{
+    if (doc.visibilityState!=='visible' || body.visibilityState!=='visible' || !visible(frame) || !visible(node)) return null;
+    const r=node.getBoundingClientRect(), box=frame.getBoundingClientRect();
+    const x=r.left+r.width/2, y=r.top+r.height/2;
+    if (!r.width || !r.height || !node.contains(body.elementFromPoint(x,y))) return null;
+    const px=box.left+(frame.clientLeft+x)*box.width/frame.offsetWidth;
+    const py=box.top+(frame.clientTop+y)*box.height/frame.offsetHeight;
+    if (!Number.isFinite(px) || !Number.isFinite(py) || doc.elementFromPoint(px,py)!==frame) return null;
+    return {x:px,y:py};
+  };
+  return Object.entries(nodes).filter(([,node])=>!!node).map(([marker,node])=>({marker,point:center(node)}));
+}
+
+// Runs in the top-level workbench. Visibility requires both frame boundaries
+// and a hit within the corresponding side bar or editor group.
+function locateStartupMarkers(doc,expected,rows) {
+  const frames=[...doc.querySelectorAll('iframe')].filter(f=>f.src===expected);
+  if (doc.visibilityState!=='visible' || frames.length!==1) return [];
+  const frame=frames[0];
+  const shown=el=>el.isConnected && el.checkVisibility({opacityProperty:true,visibilityProperty:true}) &&
+    !el.closest('[hidden],[inert],[aria-hidden="true"]');
+  if (!shown(frame)) return [];
+  const r=frame.getBoundingClientRect();
+  return rows.map(({point})=>{
+    if (!point) return 'hidden';
+    const x=r.left+(frame.clientLeft+point.x)*r.width/frame.offsetWidth;
+    const y=r.top+(frame.clientTop+point.y)*r.height/frame.offsetHeight;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || doc.elementFromPoint(x,y)!==frame) return 'hidden';
+    const inside=name=>[...doc.querySelectorAll(name)].some(el=>{
+      const b=el.getBoundingClientRect();
+      return shown(el) && x>=b.left && x<b.right && y>=b.top && y<b.bottom;
+    });
+    const side=inside('.part.sidebar'), group=inside('.editor-group-container');
+    return side===group?'unlocated':side?'sidebar':'editor';
+  });
+}
+
+const approvedMarkers=['home','active','missing','unavailable','signedOut','unconfigured','otherWarning',
+  'uninitialized','initialized','install','trust','terms','setup','loginForm','retry','missingStep'];
+function closedMarkers(rows,positions,exposed) {
+  if (!Array.isArray(rows) || rows.length>approvedMarkers.length) return;
+  const labels=rows.map(r=>r?.marker);
+  if (!labels.every(x=>approvedMarkers.includes(x)) || new Set(labels).size!==labels.length) return;
+  const markers={};
+  for (let i=0;i<rows.length;i++) {
+    const point=rows[i].point;
+    const position=Array.isArray(positions) && positions.length===rows.length?positions[i]:undefined;
+    markers[labels[i]]=exposed===true && Number.isFinite(point?.x) && Number.isFinite(point?.y) &&
+      ['sidebar','editor'].includes(position)?position:'present-only';
+  }
+  return markers;
+}
+
+async function observeStartupMarkers(win,note) {
+  const contents=win.webContents, end=Date.now()+55000;
+  const valid=()=>!win.isDestroyed() && !contents.isDestroyed() &&
+    /\/workbench\.html(?:[?#]|$)/.test(contents.getURL());
+  const exposed=()=>valid() && win.isVisible() && !win.isMinimized();
+  const evaluate=(frame,fn,...args)=>{
+    const inputs=['document',...args.map(a=>JSON.stringify(a))].join(',');
+    return Promise.race([frame.executeJavaScript('('+fn.toString()+')('+inputs+')'),wait(500,null)]);
+  };
+  let last='',changes=0;
+  while(valid() && Date.now()<end && changes<32) {
+    const main=contents.mainFrame, snapshots=[];
+    let unavailable=0;
+    const visible=exposed();
+    for (const frame of main.framesInSubtree) {
+      if (frame.detached || frame.isDestroyed?.() || !usageFrame(frame.url)) continue;
+      if (snapshots.length+unavailable>=4) break;
+      try {
+        const expected=frame.url;
+        const rows=await evaluate(frame,inspectStartupMarkers,expected);
+        if (!closedMarkers(rows,[],false)) {unavailable++;continue;}
+        const locations=visible && exposed()?await evaluate(main,locateStartupMarkers,expected,rows):[];
+        if (!valid()) return;
+        if (frame.detached || frame.url!==expected) {unavailable++;continue;}
+        const markers=closedMarkers(rows,locations,visible && exposed());
+        if (markers) snapshots.push(markers);else unavailable++;
+      } catch {unavailable++;}
+    }
+    if (!valid()) return;
+    const state={visible:visible && exposed(),snapshots,unavailable};
+    const key=JSON.stringify(state);
+    if (key!==last) {note('lab-surfaces',state);last=key;changes++;}
+    await wait(250);
+  }
+}
+
+Object.assign(module.exports,{startupContext,billingEvent,observeStartupContext,inspectStartupMarkers,
+  locateStartupMarkers,closedMarkers,observeStartupMarkers});
+
+// Local evidence only, pinned to the separately verified archives for this
+// comparison. Service descriptors are installation inputs outside the VSIX.
+const comparisonComponents=Object.freeze({
+  '2.7.65':{count:818,bytes:22262499,
+    vsixSha256:'ccb04635356d652794b1a1133ad5c99814d5b281e68a54357804bf59373b996b',
+    tree:'0f1e001fc963f397996af4f4bec37859e7f8693d6b0a3defe20deaa70685663c'},
+  '2.8.0':{count:856,bytes:23097779,
+    vsixSha256:'96e21e429a58e79532a16fc5926ab8c5be2728ca8821e08e597f39958adb0acb',
+    tree:'bbe6127c40b6a039e456b3e0b965844a9e48bec45dc60f16616c7ebd9d1a5a59'},
+  '2.8.60000':{count:856,bytes:23097789,
+    vsixSha256:'eb4ad7e5718bd061020700741587f76bd20e0556f1a50030939af62b6d1a7c27',
+    tree:'32db2bcc0d742f1a59d4d7b43e7715d38171da1f854572a3c71fc3a84aade2a0'}
+});
+function observedComponent(dir,version) {
+  const fs=require('node:fs'),crypto=require('node:crypto');
+  const sha=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
+  const spec=Object.hasOwn(comparisonComponents,version) && comparisonComponents[version];
+  const receiptPath=path.join(dir,'out/editorlm-access/shared-extension-receipt.json');
+  if (!spec || !fs.lstatSync(receiptPath).isFile()) throw Error('Unverified receipt');
+  const receipt=JSON.parse(fs.readFileSync(receiptPath,'utf8').replace(/^\uFEFF/,''));
+  if (receipt.version!==version || receipt.files!==spec.count || receipt.vsixSha256!==spec.vsixSha256 ||
+      receipt.vsixBytes!==spec.bytes) throw Error('Unexpected component receipt');
+  const root=path.join(dir,'extensions/editorlm');
+  const entries=[];
+  const collect=(folder,prefix='')=>{
+    if (!fs.lstatSync(folder).isDirectory() || path.relative(fs.realpathSync.native(folder),folder))
+      throw Error('Unexpected component path');
+    for (const leaf of fs.readdirSync(folder)) {
+      const file=path.join(folder,leaf), info=fs.lstatSync(file);
+      if (info.isDirectory()) {collect(file,prefix+leaf+'/');continue;}
+      if (!info.isFile()) throw Error('Unexpected component entry');
+      if (!prefix && ['desktop-service.json','desktop-ocr.json'].includes(leaf)) continue;
+      if (entries.length>=spec.count || info.size>64*1024*1024) throw Error('Oversized component');
+      entries.push([prefix+leaf,sha(fs.readFileSync(file))]);
+    }
+  };
+  collect(root);
+  entries.sort(([a],[b])=>a<b?-1:a>b?1:0);
+  const tree=sha(JSON.stringify(entries)), extensionJs=entries.find(([name])=>name==='out/src/extension.js')?.[1];
+  if (!extensionJs || entries.length!==spec.count || tree!==spec.tree) throw Error('Unexpected component tree');
+  return {...spec,extensionJs};
+}
+Object.assign(module.exports,{observedComponent});

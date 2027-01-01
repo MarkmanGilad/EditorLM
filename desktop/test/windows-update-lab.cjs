@@ -11,7 +11,7 @@ const {spawn, spawnSync} = require('node:child_process');
 const {setTimeout:wait} = require('node:timers/promises');
 const {startLab,integrityRejected} = require('./windows-update-lab-provider.cjs');
 const {windowWitness,verifiedWindow} = require('./windows-update-lab-native.cjs');
-const {visiblePair,requiresReview,stableReview} = require('./windows-update-lab-readiness.cjs');
+const {visiblePair,requiresReview,stableReview,observedComponent} = require('./windows-update-lab-readiness.cjs');
 const {repeatId,repetitions,aggregate,timings}=require('./windows-update-lab-startup.cjs');
 const join = path.join, real = fs.realpathSync.native;
 const text = f => fs.readFileSync(f,'utf8').replace(/^\ufeff/,'');
@@ -249,6 +249,12 @@ async function launch(phase, version, deployment, stats, repeat=0) {
   }
   offline();
   const run = {phase,version};
+  if (!repeat && !cfg.measureStartup) {
+    const installed=observedComponent(original,version);
+    const copy=observedComponent(join(copyPath(phase),'resources/app'),version);
+    check(JSON.stringify(installed)===JSON.stringify(copy),'component-observation-mismatch');
+    run.componentObservation={installed,copy};
+  }
   if (repeat) {run.repeat=repeat;cycles.push(run);}
   else result.runs.push(run);
   stage('launch-'+name);
@@ -323,6 +329,13 @@ async function launch(phase, version, deployment, stats, repeat=0) {
   const ok = name => run.events.some(e=>e.event===name && e.status === 200);
   const progress = (number, value) => run.events.some(e=>e.event==='progress' && e.number===number && e.phase===value);
   check(JSON.stringify(verifyApp(version)) === JSON.stringify(pins),'installed-files-changed');
+  if (run.componentObservation) {
+    const installed=observedComponent(original,version);
+    const copy=observedComponent(join(copyPath(phase),'resources/app'),version);
+    check(JSON.stringify({installed,copy})===JSON.stringify(run.componentObservation),'observed-component-changed');
+    run.componentObservation.unchanged=true;
+    save();
+  }
   if (repeat) {
     // The separate diagnostic preserves all attempts. A missed frame or
     // lost tab is not converted into a successful readiness observation.
