@@ -5,6 +5,7 @@ import { readSourceRegistry, safeProjectFile } from "../sources/sourceRegistry.j
 import { resolveTranscriptRange } from "../transcription/mediaLink.js";
 import { comparisonTranscriptPath, readRecordingMarker, sourceOfTranscriptPath, transcriptLineRanges } from "../transcription/visibleTranscript.js";
 import { getInterfaceLocale } from "../ui/interfaceLocale.js";
+import { transcriptionText } from "../ui/transcriptionMessages.js";
 
 function relativeTo(root: string, file: string): string {
   return path.relative(root, file).split(path.sep).join("/").normalize("NFC");
@@ -41,9 +42,7 @@ function playbackHint(uri: vscode.Uri): string {
   const custom = vscode.workspace.getConfiguration("editor", { uri, languageId: "markdown" }).get("multiCursorModifier") === "ctrlCmd";
   const mac = process.platform === "darwin";
   const key = custom ? (mac ? "Option" : "Alt") : (mac ? "Cmd" : "Ctrl");
-  return getInterfaceLocale() === "he"
-    ? "לניגון הקטע, החזיקו את " + key + " ולחצו על טווח הזמן בתחילת השורה."
-    : "Hold " + key + " and click the time range at the start of a line to play the segment.";
+  return transcriptionText(getInterfaceLocale(), "playHint", { key });
 }
 
 /** Open this one saved transcript with the built-in text editor. Leave Markdown associations alone. */
@@ -69,9 +68,7 @@ export async function openTranscriptText(resource: vscode.Uri): Promise<void> {
   const dirty = () => tab.isDirty || vscode.workspace.textDocuments.some(doc =>
     doc.isDirty && doc.uri.scheme === "file" && path.relative(resource.fsPath.normalize("NFC"), doc.uri.fsPath.normalize("NFC")) === "");
   const warn = () => {
-    if (current()) void vscode.window.showWarningMessage(getInterfaceLocale() === "he"
-      ? "בדקו שהתמליל שמור ומתאים להקלטה הנוכחית, ואז נסו שוב."
-      : "Check that the transcript is saved and matches the current recording, then try again.");
+    if (current()) void vscode.window.showWarningMessage(transcriptionText(getInterfaceLocale(), "verifyTranscript"));
   };
   const invalidate = () => { if (!current()) stale = true; };
   const listeners = [

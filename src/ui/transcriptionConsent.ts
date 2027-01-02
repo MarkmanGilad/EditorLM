@@ -7,7 +7,8 @@ import { desktopSessionFile } from "../gateway/desktopSession.js";
 import { accountWebOrigin } from "../gateway/serviceDeployment.js";
 import { isTranscriptionProvider } from "../transcription/transcriptModel.js";
 import { isCurrentTranscriptionSource, type TranscriptionHooks } from "../transcription/transcriptionTools.js";
-import { getInterfaceLocale } from "./interfaceLocale.js";
+import { getInterfaceLocale, onInterfaceLocaleChanged } from "./interfaceLocale.js";
+import { transcriptionText } from "./transcriptionMessages.js";
 
 type ConsentRequest = Parameters<NonNullable<TranscriptionHooks["requestConsent"]>>[0];
 
@@ -59,14 +60,17 @@ export function desktopTranscriptionConsent(account: EditorLmAccountService): No
     if (presenting || !isTranscriptionProvider(provider) || typeof authorized !== "function" ||
         !activeWindow(projectRoot) || request.signal.aborted) return false;
     presenting = true;
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(120_000)]);
+    const language = new AbortController();
+    const listener = onInterfaceLocaleChanged(() => language.abort());
+    const signal = AbortSignal.any([request.signal, language.signal, AbortSignal.timeout(120_000)]);
     const revision = account.transcriptionAccountRevision;
     const current = () => !signal.aborted && revision === account.transcriptionAccountRevision && activeWindow(projectRoot);
-    const he = getInterfaceLocale() === "he";
+    const locale = getInterfaceLocale();
     const name = provider === "openai" ? "OpenAI" : "Microsoft Azure Speech";
-    const cancel = { title: he ? "ביטול" : "Cancel", isCloseAffordance: true };
-    const allow = { title: he ? "אישור והמשך" : "Allow and continue" };
-    const accountPage = { title: he ? "בדיקת הרשאות בחשבון" : "Review permissions in account" };
+    const displayed = locale === "ar" || locale === "he" ? `\u2066${name}\u2069` : name;
+    const cancel = { title: transcriptionText(locale, "cancel"), isCloseAffordance: true };
+    const allow = { title: transcriptionText(locale, "approve") };
+    const accountPage = { title: transcriptionText(locale, "review") };
     const file = basename(sourcePath).replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, " ");
     let capabilities: string | undefined;
     const eligible = async () => {
@@ -82,10 +86,8 @@ export function desktopTranscriptionConsent(account: EditorLmAccountService): No
       const granted = await untilCancelled(signal, () => account.reviewTranscriptionConsent(provider, signal, current, sourceCurrent, async () => {
         if (!current()) return false;
         const decision = await untilCancelled(signal, () => vscode.window.showWarningMessage(
-          he ? `לאפשר תמלול באמצעות \u2066${name}\u2069?` : `Allow transcription by ${name}?`,
-          { modal: true, detail: he
-            ? `לתמלול ״\u2068${file}\u2069״, EditorLM תשלח ל־\u2066${name}\u2069 רק את השמע. האישור יחול בחשבון הזה גם על בקשות נוספות לספק הזה עד לשינוי המדיניות. EditorLM תשמור את התוצאה מוצפנת עד לאישור השמירה במחשב, ולכל היותר 72 שעות.`
-            : `For “\u2068${file}\u2069”, EditorLM will send only the audio to ${name}. This permission covers future requests to this provider on this account until the policy changes. EditorLM keeps the result encrypted until the app confirms it is saved, for up to 72 hours.` },
+          transcriptionText(locale, "approvalQuestion", { name: displayed }),
+          { modal: true, detail: `For “\u2068${file}\u2069”, EditorLM will send only the audio to ${name}. This permission covers future requests to this provider on this account until the policy changes. EditorLM keeps the result encrypted until the app confirms it is saved, for up to 72 hours.` },
           allow, cancel));
         return decision === allow && await returnedToEditor(signal) && current();
       }));
@@ -94,15 +96,15 @@ export function desktopTranscriptionConsent(account: EditorLmAccountService): No
       // Never send a source, identity, return address or approval flag through the browser.
       try {
         if (!await untilCancelled(signal, eligible) || !current()) return false;
-        const choice = await untilCancelled(signal, () => vscode.window.showInformationMessage(he
-          ? `אי אפשר לאמת את הרשאת התמלול ל־\u2066${name}\u2069 כרגע. אפשר לבדוק אותה בחשבון.`
-          : `Could not verify transcription permission for ${name}. You can review it in your account.`, accountPage));
+        const choice = await untilCancelled(signal, () => vscode.window.showInformationMessage(
+          transcriptionText(locale, "unavailable", { name: displayed }), accountPage));
         if (choice === accountPage && await untilCancelled(signal, eligible) && current()) {
           await untilCancelled(signal, () => vscode.env.openExternal(vscode.Uri.parse(accountWebOrigin() + "/account/transcription-consent")));
         }
       } catch { /* A missing or closed window cannot authorize anything. */ }
       return false;
     } finally {
+      listener.dispose();
       presenting = false;
     }
   };

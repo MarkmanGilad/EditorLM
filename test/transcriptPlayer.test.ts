@@ -5,6 +5,8 @@ import * as path from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import type { TextEditor } from "vscode";
+import { direction, locales, setInterfaceLocale } from "../src/ui/interfaceLocale.js";
+import { recordingOpenError, transcriptionMessages, transcriptionText } from "../src/ui/transcriptionMessages.js";
 import type { MediaRangePlayer } from "../src/integrations/mediaRangePlayer.js";
 
 function playerModule() {
@@ -62,11 +64,15 @@ test("clip selection excludes the following line at column zero but includes a s
   await select(3, 1, "untitled");
   assert.deepEqual(calls, [[1000, 3000], [1000, 4000], [1000, 2000]]);
   assert.equal(warnings.length, 1);
+  player.dispose();
 });
 
-for (const locale of ["he", "en"]) test("early-start notice is visible only when exporting video in " + locale, () => {
+for (const locale of locales) test("early-start notice is visible only when exporting video in " + locale, () => {
   const { render } = playerModule();
-  const script = /<script nonce="[^"]+">([\s\S]+?)<\/script>/.exec(render({ cspSource: "blob:" }, locale));
+  const html = render({ cspSource: "blob:" }, locale);
+  assert(html.includes(`<html lang="${locale}" dir="${direction(locale)}"`));
+  assert(html.includes('id="range" dir="ltr"'));
+  const script = /<script nonce="[^"]+">([\s\S]+?)<\/script>/.exec(html);
   assert.ok(script);
   const nodes = new Map();
   const element = () => ({ dataset: {}, append() {}, replaceChildren() {}, addEventListener() {}, play() {} });
@@ -82,7 +88,10 @@ for (const locale of ["he", "en"]) test("early-start notice is visible only when
   });
   const open = (kind: string, mode: string) => receive({ data: { type: "open", kind, mode, src: kind, startMs: 10, endMs: 20 } });
   const note = byId("videoNotice");
-  assert.match(note.textContent, locale === "he" ? /כמה שניות לפני/ : /a few seconds before/);
+  assert.match(note.textContent, {
+    en: /a few seconds before/, fr: /quelques secondes avant/, es: /unos segundos antes/,
+    ar: /ببضع ثوانٍ/, he: /כמה שניות לפני/,
+  }[locale]);
   open("video", "play");
   assert.equal(note.hidden, true);
   open("video", "clip");
@@ -95,4 +104,76 @@ for (const locale of ["he", "en"]) test("early-start notice is visible only when
   }
   open("audio", "clip");
   assert.equal(note.hidden, true);
+});
+
+test("every transcription label has all five translations and preserves its substitution fields", () => {
+  for (const [name, values] of Object.entries(transcriptionMessages)) {
+    const expected = values.en.match(/\{\w+\}/g)?.sort() ?? [];
+    for (const locale of locales) {
+      assert.ok(values[locale].trim(), name);
+      assert.deepEqual(values[locale].match(/\{\w+\}/g)?.sort() ?? [], expected, name + " " + locale);
+    }
+  }
+  assert.equal(transcriptionText("unknown", "play"), transcriptionMessages.play.en);
+});
+
+test("changing language relabels the existing player without replaying, sending or altering a selection", () => {
+  const { Player, render } = playerModule();
+  const player = new Player(() => path.resolve("fixture"));
+  const script = /<script nonce="[^"]+">([\s\S]+?)<\/script>/.exec(render({ cspSource: "blob:" }, "en"))![1];
+  const nodes = new Map();
+  let plays = 0, sends = 0, events = 0;
+  const element = () => ({ dataset: {}, append() {}, replaceChildren() {}, addEventListener() {}, play() { plays++; } });
+  const byId = (id: string) => {
+    if (!nodes.has(id)) nodes.set(id, element());
+    return nodes.get(id);
+  };
+  let receive!: (message: unknown) => void;
+  const documentElement = { lang: "en", dir: "ltr" };
+  runInNewContext(script, {
+    document: { documentElement, createElement: element, getElementById: byId },
+    window: { addEventListener: (_: string, handle: typeof receive) => { receive = handle; } },
+    acquireVsCodeApi: () => ({ postMessage() { sends++; } }),
+  });
+  const panel = { title: "", dispose() {}, webview: { postMessage(data: unknown) { events++; receive({ data }); } } };
+  Object.assign(player, { panel, current: { warning: "old" } });
+  try {
+    receive({ data: { type: "open", mode: "clip", kind: "video", src: "fixture", startMs: 1100, endMs: 2500 } });
+    byId("audioOnly").checked = true;
+    byId("audioOnly").onchange();
+    byId("start").value = "1.3";
+    byId("start").onchange();
+    const range = byId("range").textContent;
+    const titles = new Set<string>();
+    for (const locale of ["fr", "es", "ar", "he", "en"] as const) {
+      setInterfaceLocale(locale);
+      titles.add(panel.title);
+      assert.equal(documentElement.lang, locale);
+      assert.equal(documentElement.dir, direction(locale));
+      assert.equal(byId("warning").textContent, transcriptionText(locale, "replaced"));
+      assert.equal(byId("videoNotice").hidden, true);
+      assert.equal(byId("audioOnly").checked, true);
+      assert.equal(byId("start").value, "1.3");
+      assert.equal(byId("range").textContent, range);
+    }
+    assert.equal(titles.size, 5);
+    assert.equal(events, 5);
+    assert.equal(plays, 0);
+    assert.equal(sends, 0);
+  } finally {
+    player.dispose();
+    setInterfaceLocale("en");
+  }
+  assert.equal(events, 5);
+});
+
+test("a failed recording link gives localized guidance without exposing raw errors", async () => {
+  const { resolveMediaRangeLink } = await import("../src/transcription/mediaLink.js");
+  await assert.rejects(resolveMediaRangeLink("fixture", "invalid"), error => {
+    for (const locale of locales) {
+      assert.equal(recordingOpenError(locale, error), transcriptionMessages.invalidLink[locale]);
+      assert.equal(recordingOpenError(locale, new Error("untrusted/path")), transcriptionMessages.openFailed[locale]);
+    }
+    return true;
+  });
 });

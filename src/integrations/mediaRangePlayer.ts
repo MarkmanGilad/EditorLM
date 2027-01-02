@@ -7,7 +7,8 @@ import { clipsDirectory, exportClip, ClipExportError } from "../transcription/cl
 import { ffmpegRunner } from "../transcription/audioExtraction.js";
 import { managedFfmpegPath } from "../transcription/transcriptionTools.js";
 import { readRecordingMarker, transcriptLineRanges } from "../transcription/visibleTranscript.js";
-import { getInterfaceLocale } from "../ui/interfaceLocale.js";
+import { direction, getInterfaceLocale, onInterfaceLocaleChanged, type InterfaceLocale } from "../ui/interfaceLocale.js";
+import { transcriptionText } from "../ui/transcriptionMessages.js";
 
 /**
  * One integrated viewer tab for cited recording ranges. It uses the browser's own audio/video
@@ -22,6 +23,15 @@ const labels = {
   en: { title: "EditorLM · Recording", replay: "Replay segment", continue: "Continue playing", start: "Start", end: "End", setStart: "Start here",
     setEnd: "End here", audioOnly: "Audio only", save: "Save segment as file", saved: "Saved", hint: "Adjust the bounds, play the selection, then save.",
     videoNotice: "The saved video may start a few seconds before your selection." },
+  fr: { title: "EditorLM · Enregistrement", replay: "Relire l’extrait", continue: "Poursuivre la lecture", start: "Début", end: "Fin", setStart: "Commencer ici",
+    setEnd: "Terminer ici", audioOnly: "Audio uniquement", save: "Enregistrer l’extrait dans un fichier", saved: "Enregistré", hint: "Ajustez les limites, écoutez l’extrait puis enregistrez-le.",
+    videoNotice: "La vidéo enregistrée peut commencer quelques secondes avant la sélection." },
+  es: { title: "EditorLM · Grabación", replay: "Repetir fragmento", continue: "Continuar la reproducción", start: "Inicio", end: "Fin", setStart: "Empezar aquí",
+    setEnd: "Terminar aquí", audioOnly: "Solo audio", save: "Guardar el fragmento en un archivo", saved: "Guardado", hint: "Ajusta los límites, reproduce la selección y guárdala.",
+    videoNotice: "El vídeo guardado puede empezar unos segundos antes de la selección." },
+  ar: { title: "EditorLM · تسجيل", replay: "إعادة تشغيل المقطع", continue: "متابعة التشغيل", start: "البداية", end: "النهاية", setStart: "البدء من هنا",
+    setEnd: "الانتهاء هنا", audioOnly: "الصوت فقط", save: "حفظ المقطع في ملف", saved: "تم الحفظ", hint: "اضبط البداية والنهاية ثم شغّل المقطع المحدّد واحفظه.",
+    videoNotice: "قد يبدأ الفيديو المحفوظ قبل المقطع المحدّد ببضع ثوانٍ." },
   he: { title: "EditorLM · הקלטה", replay: "נגן שוב את הקטע", continue: "המשך בהקלטה", start: "התחלה", end: "סיום", setStart: "התחל כאן",
     setEnd: "סיים כאן", audioOnly: "שמע בלבד", save: "שמור קטע כקובץ", saved: "נשמר", hint: "כוונו את הגבולות, נגנו את הבחירה ושמרו.",
     videoNotice: "הסרטון השמור עשוי להתחיל כמה שניות לפני הבחירה." },
@@ -32,7 +42,16 @@ export class MediaRangePlayer implements vscode.Disposable {
   private current: PlayRequest | undefined;
   private readonly disposables: vscode.Disposable[] = [];
 
-  constructor(private readonly projectRoot: () => string) {}
+  constructor(private readonly projectRoot: () => string) {
+    this.disposables.push(onInterfaceLocaleChanged(() => {
+      if (!this.panel) return;
+      const locale = getInterfaceLocale();
+      this.panel.title = labels[locale].title;
+      // Relabel the live view without resetting playback, selection or export options.
+      void this.panel.webview.postMessage({ type: "language", locale, dir: direction(locale), labels: labels[locale],
+        warning: this.current?.warning ? transcriptionText(locale, "replaced") : "" });
+    }));
+  }
 
   dispose(): void { this.panel?.dispose(); for (const item of this.disposables) item.dispose(); }
 
@@ -54,8 +73,9 @@ export class MediaRangePlayer implements vscode.Disposable {
       const target = result.target;
       return this.show({ sourcePath: target.relativePath, versionId: await this.versionOf(target.relativePath), startMs: target.startMs, endMs: target.endMs, mode });
     }
-    const open = getInterfaceLocale() === "he" ? "פתח את הגרסה הנוכחית" : "Open current recording";
-    const message = getInterfaceLocale() === "he" ? "ההפניה שייכת לגרסה קודמת של ההקלטה. הקובץ הוחלף, ולכן ייתכן שהרגע המצוטט נמצא במקום אחר." : result.reason;
+    const locale = getInterfaceLocale();
+    const open = transcriptionText(locale, "openCurrent");
+    const message = transcriptionText(locale, "replaced");
     if (await vscode.window.showWarningMessage(message, open) !== open) return;
     const target = result.currentTarget;
     await this.show({ sourcePath: target.relativePath, versionId: await this.versionOf(target.relativePath), startMs: target.startMs, endMs: target.endMs, mode, warning: message });
@@ -63,12 +83,12 @@ export class MediaRangePlayer implements vscode.Disposable {
 
   /** "Save segment as file": the selected consecutive transcript lines define the initial bounds. */
   async clipFromEditor(editor: vscode.TextEditor | undefined): Promise<void> {
-    const he = getInterfaceLocale() === "he";
+    const locale = getInterfaceLocale();
     const root = this.projectRoot();
     const relative = editor ? path.relative(root, editor.document.uri.fsPath).split(path.sep).join("/") : "";
     const marker = editor?.document.uri.scheme === "file" && /^work\/transcripts\/.+\.md$/i.test(relative) ? readRecordingMarker(editor.document.getText()) : undefined;
     if (!editor || !marker) {
-      void vscode.window.showWarningMessage(he ? "פתחו תמליל מתוך work/transcripts ובחרו בו שורות." : "Open a transcript in work/transcripts and select its lines.");
+      void vscode.window.showWarningMessage(transcriptionText(locale, "selectTranscript"));
       return;
     }
     const { start, end } = editor.selection;
@@ -76,7 +96,7 @@ export class MediaRangePlayer implements vscode.Disposable {
     const last = end.line > start.line && end.character === 0 ? end.line - 1 : end.line;
     const lines = transcriptLineRanges(editor.document.getText()).filter(item => item.line >= start.line && item.line <= last);
     if (!lines.length) {
-      void vscode.window.showWarningMessage(he ? "בחרו לפחות שורת תמליל אחת עם טווח זמן." : "Select at least one transcript line with a time range.");
+      void vscode.window.showWarningMessage(transcriptionText(locale, "selectTime"));
       return;
     }
     await this.playRange({ sourceId: marker.sourceId, mediaSha256: marker.mediaSha256,
@@ -92,7 +112,7 @@ export class MediaRangePlayer implements vscode.Disposable {
   private async show(request: PlayRequest): Promise<void> {
     const root = this.projectRoot();
     const uri = vscode.Uri.file(path.join(root, ...request.sourcePath.split("/")));
-    const locale = getInterfaceLocale() === "he" ? "he" : "en";
+    const locale = getInterfaceLocale();
     if (!this.panel) {
       this.panel = vscode.window.createWebviewPanel("editorlm.mediaRange", labels[locale].title, vscode.ViewColumn.Beside, {
         enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [vscode.Uri.file(path.join(root, "sources"))],
@@ -111,19 +131,22 @@ export class MediaRangePlayer implements vscode.Disposable {
   private async receive(message: unknown): Promise<void> {
     if (!message || typeof message !== "object" || (message as any).type !== "saveClip" || !this.current) return;
     const { startMs, endMs, audioOnly } = message as { startMs: unknown; endMs: unknown; audioOnly: unknown };
-    const he = getInterfaceLocale() === "he";
     try {
       if (typeof startMs !== "number" || typeof endMs !== "number" || typeof audioOnly !== "boolean") throw new ClipExportError("clip_range_invalid", "Invalid range.");
       const clip = await exportClip(this.projectRoot(), { sourcePath: this.current.sourcePath, versionId: this.current.versionId,
         startMs: Math.round(startMs), endMs: Math.round(endMs), audioOnly }, ffmpegRunner(managedFfmpegPath()));
       await this.panel?.webview.postMessage({ type: "saved" });
-      const reveal = he ? "הצג בתיקייה" : "Reveal";
+      const locale = getInterfaceLocale();
+      const reveal = transcriptionText(locale, "reveal");
       const name = path.posix.basename(clip.path);
-      if (await vscode.window.showInformationMessage(he ? `הקטע נשמר: ${name}, בתיקייה ${clipsDirectory}` : `Saved ${name} in ${clipsDirectory}`, reveal) === reveal) {
+      if (await vscode.window.showInformationMessage(transcriptionText(locale, "savedIn", { name, folder: clipsDirectory }), reveal) === reveal) {
         await vscode.commands.executeCommand("revealInExplorer", vscode.Uri.file(path.join(this.projectRoot(), ...clip.path.split("/"))));
       }
     } catch (error) {
-      void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM could not save the clip.");
+      const code = error instanceof ClipExportError ? error.code : undefined;
+      const key = code === "clip_range_invalid" ? "clipRange" : code === "clip_source_changed" ? "clipChanged" :
+        code === "clip_name_unavailable" ? "clipName" : code === "source_not_registered" ? "unregistered" : "saveFailed";
+      void vscode.window.showErrorMessage(transcriptionText(getInterfaceLocale(), key));
     }
   }
 }
@@ -146,24 +169,20 @@ export function watchTranscriptEdits(projectRoot: () => string | undefined,
     timers.set(relative, setTimeout(() => {
       timers.delete(relative);
       const previous = running.get(relative) ?? Promise.resolve();
-      const next = previous.then(() => apply(root, relative)).then(result => report(result), error => {
-        void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM could not apply the transcript corrections.");
+      const next = previous.then(() => apply(root, relative)).then(result => report(result), () => {
+        void vscode.window.showErrorMessage(transcriptionText(getInterfaceLocale(), "correctionsFailed"));
       });
       running.set(relative, next);
       void next.finally(() => { if (running.get(relative) === next) running.delete(relative); });
     }, 600));
   };
   const report = (result: Record<string, unknown>) => {
-    const he = getInterfaceLocale() === "he";
+    const locale = getInterfaceLocale();
     if (result.status === "edits_rejected") {
       const lines = (result.rejectedEdits as Array<{ line: number }>).map(item => item.line).join(", ");
-      void vscode.window.showWarningMessage(he
-        ? `חלק מהתיקונים בתמליל לא נקלטו, כי הסוגריים בתחילת השורה שונו. שורות: ${lines}`
-        : `Some transcript corrections were not applied because a line's bracket was changed. Lines: ${lines}`);
+      void vscode.window.showWarningMessage(transcriptionText(locale, "editsRejected", { lines }));
     } else if (typeof result.previousVersionCopy === "string") {
-      void vscode.window.showInformationMessage(he
-        ? `התמליל של ההקלטה הקודמת נשמר בצד: ${result.previousVersionCopy}`
-        : `The transcript of the earlier recording was kept aside: ${result.previousVersionCopy}`);
+      void vscode.window.showInformationMessage(transcriptionText(locale, "previousCopy", { file: result.previousVersionCopy }));
     }
   };
   return vscode.Disposable.from(watcher, watcher.onDidChange(schedule), watcher.onDidCreate(schedule),
@@ -183,17 +202,17 @@ export function transcriptRangeLinks(projectRoot: () => string | undefined): vsc
       return transcriptLineRanges(document.getText()).map(item => {
         const link = new vscode.DocumentLink(new vscode.Range(item.line, 0, item.line, item.prefixLength),
           vscode.Uri.parse(`command:editorlm.playRecordingRange?${encodeURIComponent(JSON.stringify([marker.sourceId, marker.mediaSha256, item.startMs, item.endMs]))}`));
-        link.tooltip = getInterfaceLocale() === "he" ? "נגן את הקטע בהקלטה" : "Play this segment of the recording";
+        link.tooltip = transcriptionText(getInterfaceLocale(), "play");
         return link;
       });
     },
   };
 }
 
-function html(webview: vscode.Webview, locale: "en" | "he"): string {
+function html(webview: vscode.Webview, locale: InterfaceLocale): string {
   const nonce = randomBytes(16).toString("base64");
   const text = JSON.stringify(labels[locale]);
-  return `<!DOCTYPE html><html lang="${locale}" dir="${locale === "he" ? "rtl" : "ltr"}"><head><meta charset="UTF-8">
+  return `<!DOCTYPE html><html lang="${locale}" dir="${direction(locale)}"><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src ${webview.cspSource}; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style nonce="${nonce}">
@@ -205,17 +224,20 @@ button.secondary{background:var(--vscode-button-secondaryBackground);color:var(-
 input[type=number]{width:7em}.warning{color:var(--vscode-editorWarning-foreground)}.time{font-variant-numeric:tabular-nums}
 [hidden]{display:none!important}
 </style></head><body>
-<div id="label"></div><div id="warning" class="warning"></div><div id="media"></div>
-<div class="row"><span class="time" id="range"></span><button id="replay"></button><button id="continue" class="secondary"></button></div>
+<div id="label" dir="auto"></div><div id="warning" class="warning"></div><div id="media"></div>
+<div class="row"><span class="time" id="range" dir="ltr"></span><button id="replay"></button><button id="continue" class="secondary"></button></div>
 <div id="clip" hidden><p id="hint"></p>
 <div class="row"><label><span id="startLabel"></span> <input id="start" type="number" step="0.1" min="0"></label><button id="setStart" class="secondary"></button>
 <label><span id="endLabel"></span> <input id="end" type="number" step="0.1" min="0"></label><button id="setEnd" class="secondary"></button></div>
 <div class="row"><label id="audioOnlyRow"><input id="audioOnly" type="checkbox"> <span id="audioOnlyLabel"></span></label><button id="save"></button><span id="status"></span></div>
 <p id="videoNotice" hidden></p></div>
 <script nonce="${nonce}">
-const vscode = acquireVsCodeApi(); const t = ${text};
+const vscode = acquireVsCodeApi(); let t = ${text};
 const $ = id => document.getElementById(id);
-for (const [id, key] of [["replay","replay"],["continue","continue"],["setStart","setStart"],["setEnd","setEnd"],["save","save"],["startLabel","start"],["endLabel","end"],["audioOnlyLabel","audioOnly"],["hint","hint"],["videoNotice","videoNotice"]]) $(id).textContent = t[key];
+function relabel() {
+  for (const [id, key] of [["replay","replay"],["continue","continue"],["setStart","setStart"],["setEnd","setEnd"],["save","save"],["startLabel","start"],["endLabel","end"],["audioOnlyLabel","audioOnly"],["hint","hint"],["videoNotice","videoNotice"]]) $(id).textContent = t[key];
+}
+relabel();
 let player, startS = 0, endS = 0, stopAtEnd = true, kind = "audio";
 const clock = s => { s = Math.max(0, s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, r = (s % 60).toFixed(1).padStart(4, "0"); return String(h).padStart(2,"0") + ":" + String(m).padStart(2,"0") + ":" + r; };
 const showRange = () => { $("range").textContent = clock(startS) + "–" + clock(endS); $("start").value = startS.toFixed(1); $("end").value = endS.toFixed(1); };
@@ -232,6 +254,15 @@ function updateNotice() {
 }
 $("audioOnly").onchange = updateNotice;
 window.addEventListener("message", ({ data }) => {
+  if (data.type === "language") {
+    document.documentElement.lang = data.locale;
+    document.documentElement.dir = data.dir;
+    t = data.labels;
+    relabel();
+    if ($("status").textContent) $("status").textContent = t.saved;
+    $("warning").textContent = data.warning;
+    return;
+  }
   if (data.type === "saved") { $("status").textContent = t.saved; return; }
   if (data.type !== "open") return;
   startS = data.startMs / 1000; endS = data.endMs / 1000;

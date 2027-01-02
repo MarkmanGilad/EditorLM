@@ -10,6 +10,7 @@ import { requiredDesktopAgentsReady } from "./ui/agentInstallation.js";
 import { MediaRangePlayer, transcriptRangeLinks, watchTranscriptEdits } from "./integrations/mediaRangePlayer.js";
 import { openTranscriptText } from "./integrations/transcriptText.js";
 import { desktopTranscriptionConsent } from "./ui/transcriptionConsent.js";
+import { recordingOpenError } from "./ui/transcriptionMessages.js";
 import { cancelPendingTranscriptions, configureTranscription } from "./transcription/transcriptionTools.js";
 import { TranscriptionGatewayClient } from "./gateway/transcriptionGatewayClient.js";
 import { AccountConnectionNotice } from "./ui/accountConnectionNotice.js";
@@ -433,7 +434,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         return;
       }
       if (uri.path === "/open-media") {
-        await (uri.scheme === "editorlm" ? localEvidence.dispatch(uri.query, "media") : mediaRangePlayer.openLink(uri.query)).catch(error => void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM could not open the recording."));
+        await (uri.scheme === "editorlm" ? localEvidence.dispatch(uri.query, "media") : mediaRangePlayer.openLink(uri.query)).catch(error => void vscode.window.showErrorMessage(recordingOpenError(getInterfaceLocale(), error)));
         return;
       }
       if (uri.path === "/account-browser-callback") {
@@ -1033,12 +1034,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("editorlm.playRecordingRange", async (sourceId: string, mediaSha256: string, startMs: number, endMs: number) => {
       if (typeof sourceId !== "string" || typeof mediaSha256 !== "string" || !Number.isSafeInteger(startMs) || !Number.isSafeInteger(endMs) || endMs <= startMs) return;
       await mediaRangePlayer.playRange({ sourceId, mediaSha256, startMs, endMs })
-        .catch(error => void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM could not open the recording."));
+        .catch(error => void vscode.window.showErrorMessage(recordingOpenError(getInterfaceLocale(), error)));
     }),
     vscode.commands.registerCommand("editorlm.saveTranscriptClipHe", () => vscode.commands.executeCommand("editorlm.saveTranscriptClip")),
     vscode.commands.registerCommand("editorlm.saveTranscriptClip", async () => {
       await mediaRangePlayer.clipFromEditor(vscode.window.activeTextEditor)
-        .catch(error => void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM could not open the recording."));
+        .catch(error => void vscode.window.showErrorMessage(recordingOpenError(getInterfaceLocale(), error)));
     }),
     vscode.languages.registerDocumentLinkProvider({ scheme: "file", pattern: "**/work/transcripts/**/*.md" },
       transcriptRangeLinks(() => getWorkspaceRoot()?.fsPath)),

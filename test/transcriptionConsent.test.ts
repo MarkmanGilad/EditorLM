@@ -20,7 +20,7 @@ function load(file: string, modules: Record<string, unknown>, globals: Record<st
   const filename = join(__dirname, "../src", file + ".js");
   const real = createRequire(filename);
   const exports: Record<string, any> = {};
-  runInNewContext(readFileSync(filename, "utf8"), { exports, Buffer, AbortSignal, URL, Date, Error,
+  runInNewContext(readFileSync(filename, "utf8"), { exports, Buffer, AbortController, AbortSignal, URL, Date, Error,
     require: (id: string) => Object.hasOwn(modules, id) ? modules[id] : real(id), ...globals }, { filename });
   return exports;
 }
@@ -28,13 +28,15 @@ function load(file: string, modules: Record<string, unknown>, globals: Record<st
 function fixture(provider: TranscriptionProviderId = "openai", he = false) {
   const owner = "11111111-1111-4111-8111-111111111111", other = "22222222-2222-4222-8222-222222222222";
   const env = { EDITORLM_DESKTOP_OWNER: owner, EDITORLM_DESKTOP_SESSION_FILE: "mock-broker" };
+  let locale = he ? "he" : "en";
+  let languageListener: undefined | (() => void);
   const state = {
     active: true, desktop: true, enabled: true, owner, subject: owner, configured: true,
     access: true, project: "A", consent: true, source: true, expired: false,
     prompts: 0, decisions: 0, status: 0, renewals: 0, retired: 0, decision: "approve",
     refresh: false, unverified: false, badReceipt: false, accepted: false, timeout: false,
     policy: "audio-v1:" + provider + ":1", failRead: false, failWrite: 0, open: false,
-    detail: "", onPrompt: () => {}, onLatest: () => {}, onStatus: () => {},
+    detail: "", title: "", allow: "", cancel: "", info: "", linkLabel: "", onPrompt: () => {}, onLatest: () => {}, onStatus: () => {},
   };
   const calls: { name: string; body: string; method: string; redirect: string }[] = [], links: string[] = [];
   const controller = new AbortController();
@@ -62,6 +64,9 @@ function fixture(provider: TranscriptionProviderId = "openai", he = false) {
     },
     showWarningMessage: async (title: string, options: any, yes: any, no: any) => {
       state.prompts++;
+      state.title = title;
+      state.allow = yes.title;
+      state.cancel = no.title;
       state.detail = title + " " + options.detail;
       assert.equal(options.modal, true);
       assert.equal(no.isCloseAffordance, true);
@@ -70,7 +75,11 @@ function fixture(provider: TranscriptionProviderId = "openai", he = false) {
       return state.decision === "approve" ? yes : state.decision === "copy" ? { ...yes } :
         state.decision === "text" ? yes.title : state.decision === "cancel" ? no : undefined;
     },
-    showInformationMessage: async (_: string, item: any) => state.open ? item : undefined,
+    showInformationMessage: async (title: string, item: any) => {
+      state.info = title;
+      state.linkLabel = item.title;
+      return state.open ? item : undefined;
+    },
   };
   const vscode = { window, workspace, Uri: { parse: (url: string) => url },
     env: { openExternal: async (url: string) => { links.push(url); } } };
@@ -103,7 +112,11 @@ function fixture(provider: TranscriptionProviderId = "openai", he = false) {
   account.getAllowanceSnapshot = async () => ({ accountStatus: state.active ? "active" : "suspended", desktopEdition: state.desktop });
   const { desktopTranscriptionConsent } = load("ui/transcriptionConsent", {
     vscode, "../gateway/desktopSession.js": session, "../gateway/serviceDeployment.js": deployment,
-    "./interfaceLocale.js": { getInterfaceLocale: () => he ? "he" : "en" },
+    "./interfaceLocale.js": { getInterfaceLocale: () => locale, onInterfaceLocaleChanged: (listener: () => void) => {
+      assert.equal(languageListener, undefined);
+      languageListener = listener;
+      return { dispose: () => { languageListener = undefined; } };
+    } },
     "../core/usageConsent.js": { hasUsageConsent: async () => state.consent },
     "../capabilities/projectState.js": { readProjectCapabilitiesOptional: async () => ({ hosts: [state.project] }) },
     "../transcription/transcriptionTools.js": { isCurrentTranscriptionSource: async () => state.source },
@@ -112,6 +125,8 @@ function fixture(provider: TranscriptionProviderId = "openai", he = false) {
   const request = (authorization = true, signal = controller.signal) => ask({ projectRoot: "/p", sourceId: "sample", sourcePath: "sources/voice.wav", provider,
     signal, authorized: authorization ? async () => state.access : undefined, mediaSha256: "a".repeat(64) });
   return { request, state, calls, links, controller, workspace, window, env, account, other, deployment,
+    changeLocale: (next: string) => { if (locale !== next) { locale = next; languageListener?.(); } },
+    pendingLocale: () => !!languageListener,
     expire: () => expiry.abort(), resetDeadline: () => { expiry = new AbortController(); } };
 }
 
@@ -123,7 +138,7 @@ for (const provider of ["openai", "azure"] as const) {
     assert.equal(state.prompts, 1);
     assert.equal(state.decisions, 1);
     assert.match(state.detail, provider === "openai" ? /OpenAI.*only the audio.*future requests.*policy changes.*encrypted.*72 hours/ :
-      /Microsoft Azure Speech.*רק את השמע.*בחשבון הזה.*שינוי המדיניות.*מוצפנת.*72 שעות/);
+      /Microsoft Azure Speech.*only the audio.*future requests.*policy changes.*encrypted.*72 hours/);
     assert.doesNotMatch(state.detail, /price|charge|credit|מחיר|עלות|חיוב/i);
     assert.deepEqual(calls.map(row => row.body), ["{}", "{}", JSON.stringify({ p_provider: provider, p_policy: state.policy }), "{}", "{}"]);
     assert(calls.every(row => row.method === "POST" && row.redirect === "error" && !row.body.includes("voice")));
@@ -516,3 +531,61 @@ for (const phase of ["permission lost", "access unavailable", "audio rejected", 
     }
   });
 }
+
+test("transcription approval uses localized controls with one unchanged English privacy policy in every language", async () => {
+  const details = new Set<string>();
+  for (const [locale, question, allow, cancel, link] of [
+    ["en", "Allow transcription", "Allow and continue", "Cancel", "Review permissions in account"],
+    ["fr", "Autoriser la transcription", "Autoriser et continuer", "Annuler", "Vérifier les autorisations du compte"],
+    ["es", "¿Permitir la transcripción", "Permitir y continuar", "Cancelar", "Revisar permisos de la cuenta"],
+    ["ar", "هل تسمح", "السماح والمتابعة", "إلغاء", "مراجعة أذونات الحساب"],
+    ["he", "לאפשר תמלול", "אישור והמשך", "ביטול", "בדיקת הרשאות בחשבון"],
+  ]) {
+    const f = fixture("azure");
+    f.changeLocale(locale);
+    f.state.decision = "cancel";
+    assert.equal(await f.request(), false);
+    assert.equal(f.pendingLocale(), false);
+    assert(f.state.title.startsWith(question));
+    assert.match(f.state.title, /Microsoft Azure Speech/);
+    assert.equal(f.state.allow, allow);
+    assert.equal(f.state.cancel, cancel);
+    details.add(f.state.detail.slice(f.state.title.length));
+    f.state.failRead = true;
+    assert.equal(await f.request(), false);
+    assert.equal(f.state.linkLabel, link);
+    assert.match(f.state.info, /Microsoft Azure Speech/);
+    assert.equal(f.state.decisions, 0);
+    assert.deepEqual(f.links, []);
+  }
+  assert.equal(details.size, 1);
+  assert.match([...details][0], /only the audio.*future requests.*72 hours/);
+});
+
+test("changing language A to B to A retires the pending decision or account link, even with a late response", async () => {
+  for (const fallback of [false, true]) {
+    const f = fixture();
+    let complete!: () => void;
+    let opened!: () => void;
+    const shown = new Promise<void>(resolve => { opened = resolve; });
+    f.state.failRead = fallback;
+    const delay = (item: any): Promise<any> => new Promise(resolve => {
+      complete = () => resolve(item);
+      opened();
+    });
+    if (fallback) f.window.showInformationMessage = async (_, item) => delay(item);
+    else f.window.showWarningMessage = async (_, options, yes) => delay(yes);
+    const waiting = f.request();
+    await shown;
+    assert(f.pendingLocale());
+    f.changeLocale("fr");
+    f.changeLocale("en");
+    assert.equal(await waiting, false);
+    assert.equal(f.pendingLocale(), false);
+    complete();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(f.state.decisions, 0);
+    assert.deepEqual(f.links, []);
+    assert.equal(f.calls.length, 1);
+  }
+});
