@@ -95,21 +95,30 @@ test("desktop guide changes language for this tab only, reuses it and resets the
   await open();
   assert.equal(panels.length, 1);
   assert.equal(reveals, 1);
-  for (const locale of ["fr", "he", "es", "ar"] as const) {
+  const expectedUrls: string[] = [], expectedWarnings: string[] = [];
+  for (const locale of ["en", "fr", "he", "es", "ar"] as const) {
     await panels[0].message({command:"help-language", locale});
     assert.ok(panels[0].webview.html.includes(`<html lang="${locale}" dir="${interfaceLocale.direction(locale)}">`));
     assert.equal(panels[0].title, helpPanelTitle(locale));
     assert.equal(interfaceLocale.getInterfaceLocale(), "en", "Changing the guide language leaves the interface intact");
+    assert.deepEqual(urls, expectedUrls, "Changing the guide language never opens a URL");
+    await panels[0].message({ command: "report-issue", locale: "en&extra=value", source: "synthetic", url: "https://ignored.invalid" });
+    const expected = "https://example.invalid/support/report?lang=" + locale;
+    expectedUrls.push(expected);
+    expectedWarnings.push(helpReportFallback(locale, expected));
+    assert.deepEqual(urls, expectedUrls, "Only the current help language reaches the public report form");
+    assert.deepEqual(warnings, expectedWarnings);
+    assert.equal(interfaceLocale.websiteLocale(locale), locale === "he" ? "he" : "en");
   }
   const current = panels[0].webview.html;
-  for (const locale of [undefined, null, "", "xx", "fr-CA", ["en"], "ar"]) {
+  for (const locale of [undefined, null, "", "xx", "fr-CA", "fr&extra=value", ["en"], "ar"]) {
     await panels[0].message({command:"help-language", locale});
     assert.equal(panels[0].webview.html, current, "No reload for an invalid or repeated language");
   }
-  assert.deepEqual(urls, []);
+  assert.deepEqual(urls, expectedUrls);
   await panels[0].message({command:"report-issue"});
-  assert.deepEqual(urls, ["https://example.invalid/support/report?lang=en"]);
-  assert.deepEqual(warnings, [helpReportFallback("ar", urls[0])]);
+  assert.deepEqual(urls, [...expectedUrls, "https://example.invalid/support/report?lang=ar"]);
+  assert.equal(warnings.at(-1), helpReportFallback("ar", urls.at(-1)!));
   interfaceLocale.setInterfaceLocale("he");
   await new Promise(resolve => setImmediate(resolve));
   assert.match(panels[0].webview.html, /lang="he" dir="rtl"/);

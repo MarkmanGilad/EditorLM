@@ -906,7 +906,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         }
         else if (message?.command === "report-issue" && process.env.EDITORLM_DESKTOP_SESSION_FILE) {
           const language = helpLanguage ?? getInterfaceLocale();
-          const url = (supportOrigin() ?? "https://editorlm.com") + "/support/report?lang=" + websiteLocale(language);
+          const url = (supportOrigin() ?? "https://editorlm.com") + "/support/report?lang=" + language;
           if (!await vscode.env.openExternal(vscode.Uri.parse(url)).then(ok => ok, () => false)) {
             void vscode.window.showWarningMessage(helpReportFallback(language, url));
           }
