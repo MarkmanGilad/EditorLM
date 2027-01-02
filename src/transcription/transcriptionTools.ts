@@ -163,7 +163,8 @@ export function cancelPendingTranscriptions(): void {
 }
 
 async function comparisonQuote(request: TranscriptionJob, gateway: TranscriptionGateway, confirmed: boolean, signal: AbortSignal, decisions: RequestDecisions) {
-  const rate = (await gateway.creditRates?.())?.[request.provider];
+  const rate = (await gateway.creditRates?.(signal))?.[request.provider];
+  signal.throwIfAborted();
   if (!rate && confirmed) throw new TranscriptionToolError("transcription_provider_unpriced", "No price is set for this provider yet.");
   const slot = path.resolve(request.projectRoot, request.sourcePath);
   const key = JSON.stringify([recordingId(request), request.language, rate, hooks.accountRevision?.()]);
@@ -272,7 +273,8 @@ export async function transcribeSource(source: TranscriptionSource, options: Tra
         if (!await current()) return;
         await setActiveTranscriptionProvider(source.projectRoot, source.sourcePath, selected);
       } : undefined;
-      const outcome = await new TranscriptionWorker(guarded, await extractor()).advance(request, signal, onFirstSaved, beforePublish);
+      const outcome = await new TranscriptionWorker(guarded, await extractor())
+        .advance(request, signal, onFirstSaved, beforePublish, decisions.rejectedAudio);
       await check();
       const firstFailure = outcome.transcript.pieces.find(p => p.status === "failed");
       const hasText = outcome.transcript.segments.length > 0;

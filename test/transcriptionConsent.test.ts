@@ -384,15 +384,44 @@ test("Losing local access during the final broker check prevents upload even wit
   assert.deepEqual(methods, ["POST"]);
 });
 
+
+test("Only final job or upload responses establish a definitive audio rejection", async () => {
+  for (const operation of ["poll", "put", "admission", "ack", "rates"]) {
+    for (const status of [400, 403, 408, 409, 415, 422, 429, 500, 503]) {
+      const { deployment } = fixture();
+      const { TranscriptionGatewayClient } = load("gateway/transcriptionGatewayClient", { "./serviceDeployment.js": deployment }, {});
+      const jobId = "b".repeat(36);
+      const requests: string[] = [];
+      const client = new TranscriptionGatewayClient({ getActiveAccessToken: async () => "unchanged" },
+        async (url: string, init: any) => {
+          requests.push(init.method);
+          if (operation === "put" && url.endsWith("/admission")) return Response.json({status:"admitted", balanceUnit:"microcredits"});
+          return Response.json({code:"transcription_audio_rejected"}, {status});
+        });
+      const response = operation === "poll" ? client.poll(jobId) : operation === "ack" ? client.acknowledge(jobId, "a".repeat(64)) :
+        operation === "rates" ? client.creditRates() : client.submit({provider:"azure", jobId, bytes:Buffer.of(0)});
+      const final = operation === "poll" && status === 422 || operation === "put" && [400,415,422].includes(status);
+      await assert.rejects(response, (error: any) => {
+        assert.equal(error.code, final ? "transcription_audio_rejected" : "transcription_unavailable", operation + " " + status);
+        assert.equal(error.retryable, !final);
+        return true;
+      });
+      assert.deepEqual(requests, operation === "put" ? ["POST", "PUT"] : [operation === "poll" || operation === "rates" ? "GET" : "POST"]);
+    }
+  }
+});
+
 // Exercise the compiled Desktop account service, real gateway client, request lock and on-disk job journal
 // together. Only the broker, transport and audio extraction are synthetic.
-for (const phase of ["permission lost", "access unavailable", "lost response"] as const) {
+for (const phase of ["permission lost", "access unavailable", "audio rejected", "conflicting reply", "lost response"] as const) {
   test(`Provider recovery records an uncertain upload only at dispatch: ${phase}`, async () => {
     const root = await fs.mkdtemp(join(tmpdir(), "elm-dispatch-"));
     const source = "sources/fixture.webm";
     const { account, deployment } = fixture();
     const { TranscriptionGatewayClient } = load("gateway/transcriptionGatewayClient", { "./serviceDeployment.js": deployment }, {});
     const puts: string[] = [], admissions: string[] = [];
+    let startQuote!: (signal: AbortSignal) => void, releaseQuote!: () => void, quotes = 0;
+    const waitingForPrice = new Promise<AbortSignal>(resolve => { startQuote = resolve; });
     let active = true, readsAfterAdmission = 0, markerAtPut: boolean | undefined;
     try {
       await initializeTestProject(root);
@@ -415,6 +444,14 @@ for (const phase of ["permission lost", "access unavailable", "lost response"] a
           return token;
         },
       }, async (url: string, init: any) => {
+        if (url.endsWith("/v1/status")) {
+          quotes++;
+          startQuote(init.signal);
+          return new Promise<Response>((resolve, reject) => {
+            releaseQuote = () => resolve(Response.json({balanceUnit:"microcredits",providers:{openai:{enabled:false},azure:{enabled:false}}}));
+            init.signal.addEventListener("abort", () => reject(init.signal.reason), {once:true});
+          });
+        }
         if (init.method === "GET") return Response.json({code:"transcription_request_not_found"}, {status:404});
         const provider = init.headers["X-Transcription-Provider"];
         if (url.endsWith("/admission")) {
@@ -425,6 +462,8 @@ for (const phase of ["permission lost", "access unavailable", "lost response"] a
         puts.push(provider);
         if (provider === "openai") {
           markerAtPut = await marker();
+          if (phase === "audio rejected" || phase === "conflicting reply")
+            return Response.json({ code: "transcription_audio_rejected" }, { status: phase === "audio rejected" ? 415 : 503 });
           throw Error("lost transport reply");
         }
         return Response.json({status:"succeeded", result:{ phrases:[{text:"test fixture"}] }, resultSha256:"a".repeat(64)});
@@ -436,14 +475,15 @@ for (const phase of ["permission lost", "access unavailable", "lost response"] a
       }), {accountRevision: () => account.transcriptionAccountRevision});
       const service = new ManagedToolService(root, async () => {});
       const attempt = await service.transcribeSource(source, {provider:"openai", authorized:async () => active}) as {status:string;resumeId?:string};
-      assert.equal(attempt.status, phase === "permission lost" ? "cancelled" : "pending");
+      assert.equal(attempt.status, phase === "permission lost" ? "cancelled" : phase === "audio rejected" ? "failed" : "pending");
+      if (phase === "audio rejected") assert.equal((attempt as {code?:string}).code, "transcription_audio_rejected");
       assert.equal(readsAfterAdmission, 2);
-      const uncertain = phase === "lost response";
-      assert.deepEqual(puts, uncertain ? ["openai"] : []);
-      assert.equal(markerAtPut, uncertain ? true : undefined);
+      const uncertain = phase === "lost response" || phase === "conflicting reply";
+      const attempted = uncertain || phase === "audio rejected";
+      assert.deepEqual(puts, attempted ? ["openai"] : []);
+      assert.equal(markerAtPut, attempted ? true : undefined);
       const saved = await marker();
-      if (phase === "access unavailable") assert.equal(saved, false);
-      assert.equal(saved === true, uncertain);
+      if (phase === "access unavailable" || phase === "audio rejected") assert.equal(saved, false);
       active = true;
       if (attempt.status === "pending") {
         assert.ok(attempt.resumeId);
@@ -451,9 +491,24 @@ for (const phase of ["permission lost", "access unavailable", "lost response"] a
         assert.equal(stop.status, "cancelled");
       }
       const alternate = await service.transcribeSource(source, {provider:"azure"}) as {status:string};
-      assert.equal(alternate.status, uncertain ? "comparison_required" : "transcribed");
+      assert.deepEqual({ remotePossible: saved === true, status: alternate.status },
+        { remotePossible: uncertain, status: uncertain ? "comparison_required" : "transcribed" });
       assert.deepEqual(admissions, uncertain ? ["openai"] : ["openai","azure"]);
-      assert.deepEqual(puts, [uncertain ? "openai" : "azure"]);
+      assert.deepEqual(puts, phase === "audio rejected" ? ["openai","azure"] : [uncertain ? "openai" : "azure"]);
+      assert.equal(quotes, 0, "ordinary transcription never asks for a price");
+      if (phase === "access unavailable") {
+        // The active Azure transcript exists. Only the explicit comparison may request prices.
+        const cancelled = new AbortController();
+        const quote = service.transcribeSource(source, { provider:"openai", purpose:"comparison", signal:cancelled.signal });
+        const signal = await Promise.race([waitingForPrice, quote.then(() => undefined)]);
+        cancelled.abort();
+        const interrupted = signal?.aborted;
+        releaseQuote?.();
+        assert.equal((await quote as {status:string}).status, "cancelled");
+        assert.equal(quotes, 1);
+        assert.equal(interrupted, true, "cancel must reach the in-flight comparison price request");
+        assert.deepEqual(puts, ["azure"]);
+      }
     } finally {
       configureTranscription(undefined);
       disposeSourceProcessingQueues();

@@ -2,7 +2,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { AudioExtractor, extractedMediaType, silenceThresholdDb } from "./audioExtraction.js";
-import { TranscriptionGatewayError, type TranscriptionGateway, type TranscriptionUploadGuard } from "./provider.js";
+import { TranscriptionGatewayError, type TranscriptionGateway } from "./provider.js";
 import { planSegments, providerSegmentation } from "./segmentation.js";
 import {
   canonicalTranscript, piecesToSend, plannedTranscript, rebaseCorrections, withPieceResult,
@@ -58,6 +58,7 @@ type PieceJournal = {
   /** Retries of the settlement only; the result itself is already saved. */
   settleFailures?: number; settleRetryAt?: number; settleFailure?: string;
 };
+type RemoteEvidence = (stage?: "check" | "dispatch" | "existing") => Promise<void>;
 type SavedResult = { result: ProviderResult; resultSha256: string; maxVolumeDb?: number | null };
 
 const sha = (value: string | Buffer | Uint8Array) => createHash("sha256").update(value).digest("hex");
@@ -131,7 +132,7 @@ export class TranscriptionWorker {
    * result durably before acknowledging it, then publish the transcript. Re-entrant after any crash.
    */
   async advance(job: TranscriptionJob, signal?: AbortSignal, onFirstSaved?: () => Promise<void>,
-    beforePublish?: () => Promise<void>): Promise<TranscriptionOutcome> {
+    beforePublish?: () => Promise<void>, rejectedAudio?: Set<number>): Promise<TranscriptionOutcome> {
     const recording = recordingId(job);
     const directory = transcriptionDirectory(job.projectRoot, recording);
     const media = inside(job.projectRoot, job.sourcePath);
@@ -152,17 +153,25 @@ export class TranscriptionWorker {
     let deferred: TranscriptionDeferred | undefined;
     for (const piece of piecesToSend(transcript)) {
       signal?.throwIfAborted();
+      // A pre-registration refusal leaves no remote job to poll. Do not send it again
+      // just because another piece is still running in this same request.
+      if (rejectedAudio?.has(piece.index)) continue;
       const journalFile = path.join(directory, `piece-${String(piece.index).padStart(5, "0")}.json`);
       const resultFile = path.join(directory, `piece-${String(piece.index).padStart(5, "0")}.result.json`);
       const journal = await readJson<PieceJournal>(journalFile)
         ?? { jobId: derivedId("editorlm-piece-v1", recording, String(piece.index), String(piece.startMs), String(piece.endMs)), phase: "submitting" as const, remotePossible: false, failures: 0, retryAt: 0 };
       if (journal.retryAt > this.now()) { deferred ??= new TranscriptionDeferred(journal.retryAt); continue; }
+      let unresolvedBefore = journal.remotePossible !== false;
+      let dispatched = false;
       try {
         if (journal.phase === "submitting") {
           // Persist uncertainty immediately before transport. A cancelled or interrupted PUT
           // must be recovered by this same job id, even in a different extension host.
-          const markRemote: TranscriptionUploadGuard = async stage => {
-            if (stage === "check" || journal.remotePossible !== false) return;
+          const markRemote: RemoteEvidence = async stage => {
+            if (stage === "check") return;
+            if (stage === "existing") unresolvedBefore = true;
+            else dispatched = true;
+            if (journal.remotePossible !== false) return;
             journal.remotePossible = true;
             await atomicWrite(journalFile, JSON.stringify(journal));
           };
@@ -198,6 +207,13 @@ export class TranscriptionWorker {
           throw error;
         }
         if (!error.retryable) {
+          if (error.code === "transcription_audio_rejected") {
+            // A failed GET settles this job. A rejected PUT may have failed validation
+            // before looking up an earlier upload, so preserve any prior uncertainty.
+            journal.remotePossible = dispatched && unresolvedBefore;
+            await atomicWrite(journalFile, JSON.stringify(journal));
+            rejectedAudio?.add(piece.index);
+          }
           transcript = withPieceResult(transcript, piece.index, { failure: error.code });
           await atomicWrite(transcriptFile, JSON.stringify(transcript));
           continue;
@@ -253,7 +269,7 @@ export class TranscriptionWorker {
   }
 
   private async recoverOrSubmit(job: TranscriptionJob, recording: string, jobId: string, media: string,
-    piece: { index: number; startMs: number; endMs: number }, directory: string, markRemote: TranscriptionUploadGuard, signal?: AbortSignal) {
+    piece: { index: number; startMs: number; endMs: number }, directory: string, markRemote: RemoteEvidence, signal?: AbortSignal) {
     // A result retained after a lost answer is recovered without sending audio again.
     try {
       // A running job already owns the upload. Only an explicit recoverable absence permits another submit.
@@ -261,7 +277,7 @@ export class TranscriptionWorker {
     } catch (error) {
       if (!(error instanceof TranscriptionGatewayError)) throw error;
       if (!["transcription_request_not_found", "transcription_result_expired", "transcription_submission_unknown"].includes(error.code)) throw error;
-      if (error.code !== "transcription_request_not_found") await markRemote();
+      if (error.code !== "transcription_request_not_found") await markRemote("existing");
     }
     const output = path.join(directory, `piece-${String(piece.index).padStart(5, "0")}.${randomUUID()}.flac`);
     try {

@@ -32,6 +32,8 @@ export interface RequestControl {
 export interface RequestDecisions {
   askedForConsent?: boolean;
   approvedQuote?: string;
+  /** Polls resume the same request. Only a fresh request may retry rejected audio. */
+  rejectedAudio: Set<number>;
 }
 
 interface Operation extends RequestDecisions {
@@ -51,6 +53,12 @@ const operations = new Map<string, Operation>();
 const cancelled = () => ({ status: "cancelled", complete: false });
 const failed = (code: string) => ({ status: "failed", code, complete: false });
 const retentionMs = 10 * 60_000;
+const maxRetryWaitMs = 60 * 60_000; // The service caps Retry-After at one hour.
+function replyLifetime(result: Reply): number {
+  const wait = result.status === "pending" ? Date.parse(String(result.retryAt)) - Date.now() : 0;
+  // Keep the normal retrieval window after the earliest permitted poll. Never schedule a poll here.
+  return retentionMs + (Number.isFinite(wait) ? Math.min(maxRetryWaitMs, Math.max(0, wait)) : 0);
+}
 // A fresh operation may acquire the recording while a detached failure still awaits its original poll.
 // Only retain a closed result for the matching handle, never the exception or a provider response.
 const failures = new Map<string, { slot: string; key: string; revision?: number; timer: NodeJS.Timeout }>();
@@ -138,7 +146,7 @@ export async function runTranscriptionRequest(request: TranscriptionRequestScope
     op = undefined;
   }
   if (!op) {
-    op = { scope, key, id: randomUUID(), controller: new AbortController(), revision };
+    op = { scope, key, rejectedAudio: new Set(), id: randomUUID(), controller: new AbortController(), revision };
     operations.set(slot, op);
   }
   const current = op;
@@ -169,7 +177,7 @@ export async function runTranscriptionRequest(request: TranscriptionRequestScope
     // Observe both branches even if the foreground call has already returned pending.
     current.promise.then(result => {
       current.finished = result;
-      if (operations.get(slot) === current) current.retire = setTimeout(() => clear(slot, current), retentionMs).unref();
+      if (operations.get(slot) === current) current.retire = setTimeout(() => clear(slot, current), replyLifetime(result)).unref();
     }, () => clear(slot, current));
   }
   let timer: NodeJS.Timeout | undefined;

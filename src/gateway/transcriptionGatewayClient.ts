@@ -67,7 +67,13 @@ export class TranscriptionGatewayClient implements TranscriptionGateway {
     }) as Record<string, unknown>;
     pending.throwIfAborted();
     if (!response.ok) {
-      const code = typeof value.code === "string" && publicCodes.includes(value.code) ? value.code : "transcription_unavailable";
+      let code = typeof value.code === "string" && publicCodes.includes(value.code) ? value.code : "transcription_unavailable";
+      // A failed job has a specific polling response. The same body on a rate query,
+      // admission, acknowledgement or transient transport failure says nothing about that job.
+      if (code === "transcription_audio_rejected" && !(id !== null && suffix === "" &&
+          (method === "GET" && response.status === 422 || method === "PUT" && [400, 415, 422].includes(response.status)))) {
+        code = "transcription_unavailable";
+      }
       const seconds = Number(response.headers.get("retry-after"));
       throw new TranscriptionGatewayError(code, resubmit.has(code) || response.status === 429,
         Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 3600) * 1000 : 0);

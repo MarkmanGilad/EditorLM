@@ -32,8 +32,8 @@ class Gateway implements TranscriptionGateway {
   acks = 0;
   mode = "ok";
   admitted?: () => void;
-  async creditRates() { return { openai: "1000000", azure: "1000000" }; }
-  async poll(): Promise<TranscriptionResponse> {
+  async creditRates(_signal?: AbortSignal) { return { openai: "1000000", azure: "1000000" }; }
+  async poll(_id?: string): Promise<TranscriptionResponse> {
     this.polls++;
     if (this.mode === "running") return { status: "running" };
     throw new TranscriptionGatewayError("transcription_request_not_found");
@@ -683,3 +683,195 @@ test("a direct worker journals uncertainty only at dispatch even with two local 
     assert.equal(await evidence(), true);
     assert.equal(gateway.sent.length, 1);
   }));
+
+test("a definitive audio refusal after dispatch releases only the failed provider choice", () =>
+  fixture(async ({ gateway, transcribe, root }) => {
+    const submit = gateway.submit.bind(gateway);
+    gateway.submit = async (piece, _signal, beforeUpload) => {
+      await beforeUpload?.("dispatch");
+      gateway.sent.push(piece);
+      throw new TranscriptionGatewayError("transcription_audio_rejected");
+    };
+    const failure = await transcribe({ provider: "openai" });
+    assert.equal(failure.status, "failed");
+    assert.equal(failure.code, "transcription_audio_rejected");
+    assert.equal(failure.publication, undefined);
+    assert.equal(failure.alternativeProvider, undefined);
+    assert.equal(gateway.acks, 0);
+    assert.equal(gateway.sent.length, 1);
+    assert.equal((await readTranscriptionSettings(root)).activeBySource[source], undefined);
+    assert.equal((await transcribe()).status, "provider_required");
+    assert.equal(gateway.sent.length, 1);
+    gateway.submit = submit;
+    const next = await transcribe({ provider: "azure" });
+    assert.equal(next.status, "transcribed");
+    assert.equal(next.provider, "azure");
+    assert.deepEqual(gateway.sent.map(p => p.provider), ["openai", "azure"]);
+    assert.equal(gateway.acks, 1);
+    assert.equal((await readTranscriptionSettings(root)).activeBySource[source], "azure");
+  }));
+
+test("a rejected unregistered piece is not posted again on resume of a running sibling", clock =>
+  fixture(async ({ gateway, transcribe, setup }) => {
+    setup(undefined, true);
+    clock.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const submit = gateway.submit.bind(gateway);
+    let secondJob: string | undefined;
+    gateway.submit = async (piece, _signal, beforeUpload) => {
+      await beforeUpload?.("dispatch");
+      gateway.sent.push(piece);
+      if (piece.durationMs === 30_000) throw new TranscriptionGatewayError("transcription_audio_rejected");
+      secondJob = piece.jobId;
+      return { status: "running" };
+    };
+    let firstJobPolls = 0;
+    gateway.poll = async id => {
+      if (id === secondJob && secondJob)
+        return { status: "succeeded", result: { phrases: [{ text: "second window" }] }, resultSha256: "d".repeat(64) };
+      if (id === gateway.sent[0]?.jobId) firstJobPolls++;
+      throw new TranscriptionGatewayError("transcription_request_not_found");
+    };
+    const request = { provider: "openai" };
+    const pending = await transcribe(request);
+    assert.equal(pending.status, "pending");
+    assert.equal(gateway.sent.length, 2);
+    clock.mock.timers.tick(5_100);
+    const partial = await transcribe({ ...request, resumeId: pending.resumeId });
+    assert.equal(partial.status, "partial");
+    assert.equal(partial.pieces.transcribed, 1);
+    assert.equal(partial.pieces.failed, 1);
+    assert.equal(gateway.sent.length, 2);
+    assert.equal(firstJobPolls, 0);
+    assert.equal(gateway.acks, 1);
+    assert.equal((await transcribe({ provider: "azure" })).status, "comparison_required");
+    gateway.submit = submit;
+    const retry = await transcribe(request);
+    assert.equal(retry.status, "transcribed");
+    assert.equal(gateway.acks, 2);
+    assert.equal(gateway.sent.length, 3);
+    assert.equal(gateway.sent[2]!.jobId, gateway.sent[0]!.jobId);
+    assert.equal(firstJobPolls, 1);
+  }));
+
+test("cancelling a delayed comparison rate lookup aborts the pricing call and releases its recording", clock =>
+  fixture(async ({ root, gateway, transcribe }) => {
+    let queries = 0;
+    let observed: AbortSignal | undefined;
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const rates = gateway.creditRates.bind(gateway);
+    let finish!: () => void;
+    gateway.creditRates = async signal => {
+      queries++;
+      observed = signal;
+      entered();
+      await new Promise<void>((resolve, reject) => {
+        finish = resolve;
+        signal?.addEventListener("abort", () => reject(new Error("synthetic rate cancellation")), { once: true });
+      });
+      return rates();
+    };
+    assert.equal((await transcribe({ provider: "openai" })).status, "transcribed");
+    assert.equal(queries, 0);
+    const request = { provider: "azure", purpose: "comparison" };
+    clock.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+    try {
+      const work = transcribe(request);
+      await started;
+      clock.mock.timers.tick(8_005);
+      const pending = await work;
+      assert.equal(pending.status, "pending");
+      const cancel = await transcribe({ provider: "azure", resumeId: pending.resumeId, cancel: true });
+      assert.equal(cancel.status, "cancelled");
+      assert.equal(observed?.aborted, true);
+      assert.equal(queries, 1);
+    } finally {
+      clock.mock.timers.reset();
+      finish?.();
+      await afterUnlock(root);
+    }
+    gateway.creditRates = rates;
+    const fresh = await transcribe({ ...request, confirmCost: true });
+    assert.equal(fresh.status, "confirmation_required");
+    assert.equal(gateway.sent.length, 1);
+    assert.equal(gateway.acks, 1);
+  }));
+
+for (const [seconds, action] of [[900, "resume"], [3600, "resume"], [900, "cancel"], [3600, "expire"]] as const) {
+  test("bounded Retry-After handle for " + seconds + " seconds permits " + action + " without automatic upload", clock =>
+    fixture(async ({ gateway, transcribe }) => {
+      clock.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+      gateway.submit = async (piece, _signal, beforeUpload) => {
+        await beforeUpload?.("dispatch");
+        gateway.sent.push(piece);
+        throw new TranscriptionGatewayError("transcription_unavailable", true, seconds * 1000);
+      };
+      const pending = await transcribe({ provider: "openai" });
+      assert.equal(pending.status, "pending");
+      assert.equal(Date.parse(pending.retryAt) - Date.now(), seconds * 1000);
+      const poll = { provider: "openai", resumeId: pending.resumeId };
+      let resumed = 0;
+      gateway.poll = async id => {
+        resumed++;
+        assert.equal(id, gateway.sent[0]?.jobId);
+        return { status: "succeeded", result: { phrases: [{ text: "recovered" }] }, resultSha256: "b".repeat(64) };
+      };
+      clock.mock.timers.tick(seconds * 1000 - 1);
+      const early = await transcribe(poll);
+      assert.equal(early.status, "pending");
+      assert.equal(early.resumeId, pending.resumeId);
+      assert.equal(resumed, 0);
+      if (action === "cancel") assert.equal((await transcribe({ ...poll, cancel: true })).status, "cancelled");
+      clock.mock.timers.tick(action === "expire" ? 600_002 : 1);
+      assert.equal(resumed, 0);
+      const result = await transcribe(poll);
+      if (action === "resume") {
+        assert.equal(result.status, "transcribed");
+        assert.equal(resumed, 1);
+        assert.equal(gateway.acks, 1);
+      } else {
+        assert.equal(result.code, "transcription_request_not_found");
+        assert.equal(resumed, 0);
+        assert.equal(gateway.acks, 0);
+      }
+      assert.equal(gateway.sent.length, 1);
+    }));
+}
+
+for (const recovery of ["authoritative poll", "refused resubmission", "uncertain prior job"]) {
+  test("audio refusal resolves only its own dispatch, case " + recovery, clock =>
+    fixture(async ({ gateway, transcribe }) => {
+      clock.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+      const submit = gateway.submit.bind(gateway);
+      const poll = gateway.poll.bind(gateway);
+      let attempts = 0;
+      gateway.submit = async (piece, _signal, beforeUpload) => {
+        await beforeUpload?.("dispatch");
+        gateway.sent.push(piece);
+        attempts++;
+        if (attempts === 1) throw new TranscriptionGatewayError("transcription_unavailable", true);
+        throw new TranscriptionGatewayError("transcription_audio_rejected");
+      };
+      const pending = await transcribe({ provider: "openai" });
+      assert.equal(pending.status, "pending");
+      const jobId = gateway.sent[0]!.jobId;
+      gateway.poll = async id => {
+        assert.equal(id, jobId);
+        if (recovery === "authoritative poll") throw new TranscriptionGatewayError("transcription_audio_rejected");
+        if (recovery === "uncertain prior job") throw new TranscriptionGatewayError("transcription_submission_unknown", true);
+        throw new TranscriptionGatewayError("transcription_request_not_found");
+      };
+      clock.mock.timers.tick(10_001);
+      const result = await transcribe({ provider: "openai", resumeId: pending.resumeId });
+      assert.equal(result.status, "failed");
+      assert.equal(result.code, "transcription_audio_rejected");
+      assert.equal(gateway.acks, 0);
+      assert.equal(attempts, recovery === "authoritative poll" ? 1 : 2);
+      assert.ok(gateway.sent.every(piece => piece.jobId === jobId));
+      gateway.submit = submit;
+      gateway.poll = poll;
+      const next = await transcribe({ provider: "azure" });
+      assert.equal(next.status, recovery === "authoritative poll" ? "transcribed" : "comparison_required");
+      assert.equal(gateway.sent.length, 2);
+    }));
+}
