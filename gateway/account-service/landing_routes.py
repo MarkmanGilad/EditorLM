@@ -39,6 +39,10 @@ def register_landing_routes(app, account_origin, page):
     def landing_stylesheet():
         return Response((folder / "landing.css").read_text(encoding="utf-8"), media_type="text/css")
 
+    @app.get("/assets/landing-language.js", include_in_schema=False)
+    def landing_language():
+        return Response((folder / "landing-language.js").read_bytes(), media_type="application/javascript")
+
     # Fixed allowlist: the product screenshot shows a synthetic demo project only.
     def image_route(name):
         def landing_image():
