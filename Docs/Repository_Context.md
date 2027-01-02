@@ -747,6 +747,7 @@ Latest Paddle handoff verification (2026-10-10): [Billing 11 section 1.15](Billi
   בדיקת משתמש נוספת ב־2.7.8 שחזרה כשל טעינת סקיל בפרויקט עם רישום חבילות Linux ‏2.3.7 מול מטמון/קטלוג Windows ‏2.3.5. מסך התחזוקה גם מסתיר את Copilot שנבחר בפרויקט. בפרק 11 מתועדים הממצאים, שימור המסמך וההגדרות והצורך להכריע על המשך השימוש בענן לפני החלת תיקון.
 - [עבודה חיה עם מסמכי Office במהדורה המקומית](Implementation_Plans/Live_Office_Editing_Local_Plan_HE.md) — מומש בפיילוט 2.6.99; עריכה חיה ב־Mac ונקודת חזרה לפני עריכה עדיין פתוחות
 - [בדיקת היתכנות לעריכה חיה ב־Mac (Office.js)](../desktop/spikes/office-js-mac/README_HE.md) — ערכת בדיקה פנימית; לא חלק מהמתקין
+- [פיילוט EditorLM Desktop בחמש שפות](Implementation_Plans/Desktop_Languages_Pilot_Verification_HE.md) — הגדרות, עזרה, שמירת בחירה, סריקה ומסמך ראשון, עדות ריצה ומגבלות האימות
 - [מקורות התקנה ורישיונות לפיילוט השולחני](Implementation_Plans/Desktop_Distribution_Sources_and_Licenses_HE.md)
 - [מדריך שדרוג חבילות התצוגה למחשב](Implementation_Plans/Desktop_Package_Upgrade_Checks_HE.md) — ההתאמות המקומיות, מקורות הקוד ובדיקות החזרה בעת החלפת חבילת ספק או VSCodium.
 - [ניהול עדכונים בכל מערכת EditorLM](Implementation_Plans/System_Update_Management_Plan_HE.md) — בחירת מסלול לפיתוח פנימי ולעדכון תלות באתר, בשירותים, בחיוב ובמחירונים, בחבילות, בענן ובמחשב. כולל חתימות, תאימות, קבלה ונסיגה.
