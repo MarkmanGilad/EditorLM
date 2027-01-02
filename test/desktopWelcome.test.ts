@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import * as desktopFolders from "../src/project/desktopFolders.js";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { agentHosts } from "../src/core/agentHosts.js";
@@ -11,8 +14,7 @@ class TabInputText {
   constructor(readonly uri = { scheme: "file" }) {}
 }
 class TabInputCustom {
-  readonly viewType = "vscode.markdown.preview.editor";
-  constructor(readonly uri = { scheme: "file" }) {}
+  constructor(readonly uri = { scheme: "file" }, readonly viewType = "vscode.markdown.preview.editor") {}
 }
 
 const text = new TabInputText(), preview = new TabInputCustom();
@@ -21,9 +23,13 @@ const group = (input: unknown, ...background: unknown[]) => ({
   activeTab: { input }, tabs: [input, ...background].map(input => ({ input })),
 });
 
-async function desktopHost(vscode: unknown, overrides: Record<string, unknown> = {}) {
+const fileUri = (id = "same") => ({scheme:"file", toString:() => "file:///Office%20notes/" + id + ".md"});
+const mdText = new TabInputText(fileUri()), mdPreview = new TabInputCustom(fileUri());
+const split = [group(mdPreview), group(mdText)];
+
+async function desktopHost(vscode: unknown, overrides: Record<string, unknown> = {}, session = true, documents = "documents") {
   const api = {} as typeof import("../src/integrations/desktopStartup.js");
-  const env = { EDITORLM_DESKTOP_SESSION_FILE: "fixture", EDITORLM_DESKTOP_DOCUMENTS: "documents" };
+  const env = { EDITORLM_DESKTOP_SESSION_FILE: session ? "fixture" : undefined, EDITORLM_DESKTOP_DOCUMENTS: documents };
   runInNewContext(await readFile("out/src/integrations/desktopStartup.js", "utf8"), {
     process: { env }, exports: api, require: (id: string) => id === "vscode" ? vscode : overrides[id] ?? {},
   });
@@ -32,6 +38,7 @@ async function desktopHost(vscode: unknown, overrides: Record<string, unknown> =
 
 interface WindowCase {
   groups?: ReturnType<typeof group>[];
+  lateSplit?: ReturnType<typeof group>[];
   activeText?: boolean;
   route?: "startup" | "installer" | "explicit" | "early";
   waitForChat?: boolean;
@@ -60,9 +67,9 @@ async function launch(options: WindowCase = {}) {
   const calls: string[] = [], errors: string[] = [];
   const desktop = options.desktop !== false;
   const workspaceFolders = Array.from({ length: options.folders ?? 0 }, () => ({ uri: { scheme: "file", fsPath: "fixture" } }));
-  const tabGroups = { all: options.groups ?? [] };
+  const tabGroups = { all: options.groups ?? [], get activeTabGroup() { return this.all[0]; } };
   const change = (step: string) => {
-    if (step === options.during) tabGroups.all = [group(options.restore)];
+    if (step === options.during) tabGroups.all = options.lateSplit ?? [group(options.restore)];
   };
   const scope = {
     process: { platform: "win32", env: desktop ? { EDITORLM_DESKTOP_SESSION_FILE: "fixture", EDITORLM_DESKTOP_OWNER: "fixture",
@@ -116,6 +123,16 @@ test("early navigation leaves a restored source or preview with the native chat 
   for (const firstAgent of firstAgents)
     for (const groups of [[group(text)], [group(preview)], [group(text),group(preview)]])
       assert.deepEqual(await launch({route:"early", waitForChat:true, firstAgent, groups}), []);
+});
+
+test("a matching Markdown split in either order preserves early navigation even without a chat wait", async () => {
+  const home = ["workbench.view.extension.editorlm-activitybar", "editorlm.home.focus"];
+  for (const pair of [split, [...split].reverse()]) {
+    assert.deepEqual(await launch({route:"early", groups:pair}), []);
+    assert.deepEqual(await launch({route:"early", during:"activity", lateSplit:pair}), home.slice(0, 1));
+    for (const override of [{desktop:false}, {evidence:true}, {trusted:false}, {workspaceFile:true}])
+      assert.deepEqual(await launch({route:"early", groups:pair, ...override}), home);
+  }
 });
 
 test("a document restored while the activity bar opens prevents a late Home focus", async () => {
@@ -176,6 +193,7 @@ test("settings stay accessible in the panel and unaccepted terms still require e
 
 interface FolderCase {
   groups?: ReturnType<typeof group>[];
+  lateSplit?: ReturnType<typeof group>[];
   fresh?: boolean;
   complete?: boolean;
   trusted?: boolean;
@@ -184,13 +202,14 @@ interface FolderCase {
   core?: boolean;
   pending?: boolean;
   unreadable?: boolean;
+  session?: boolean;
   restoreDuringChoice?: boolean;
   leaveDuringCheck?: boolean;
 }
 
 async function selectFolder(options: FolderCase) {
   const events: string[] = [];
-  const tabGroups = { all: options.groups ?? [group(preview)] };
+  const tabGroups = { all: options.groups ?? [group(preview)], get activeTabGroup() { return this.all[0]; } };
   const saved = options.fresh ? {} : { starterComplete: options.complete !== false, last: "previous" };
   const vscode = {
     TabInputText, TabInputCustom, workspace: { isTrusted: options.trusted !== false }, window: { tabGroups },
@@ -200,6 +219,7 @@ async function selectFolder(options: FolderCase) {
   const { DesktopStartup } = await desktopHost(vscode, {
     "../project/desktopFolders.js": { chooseDesktopFolder: async () => {
       if (options.restoreDuringChoice) tabGroups.all = [group(preview)];
+      if (options.lateSplit) tabGroups.all = options.lateSplit;
       return options.fresh ? { starter: "new", open: "new" } : { ...saved, open: saved.last };
     } },
     "../core/usageConsent.js": { hasUsageConsent: async () => options.consent !== false },
@@ -211,11 +231,51 @@ async function selectFolder(options: FolderCase) {
       if (options.leaveDuringCheck) tabGroups.all = [group(draft, preview)];
       return options.shell !== false;
     } },
-  });
+  }, options.session);
   const globalState = { get: () => saved, update: async () => events.push("save") };
   const startup = new DesktopStartup({ globalState } as never, {} as never, "fixture", async () => "", () => {});
   return { opened: await startup.selectFolder(), events };
 }
+
+test("only a visible pair for the same file in the selected group can prevent a fresh starter", async () => {
+  for (const groups of [split, [...split].reverse()]) {
+    assert.deepEqual(await selectFolder({groups, fresh:true}), {opened:false, events:[]});
+    assert.equal((await selectFolder({groups:[], fresh:true, lateSplit:groups})).opened, false);
+  }
+  for (const options of [
+    {groups:[group(mdPreview)]}, {groups:[group(mdPreview), group(draft, mdText)]},
+    {groups:[group(mdText), group(draft, mdPreview)]}, {groups:[group(draft), ...split]},
+    {groups:[group(mdPreview), group(new TabInputText(fileUri("other")))]},
+    {groups:[group(mdText), group(new TabInputCustom(fileUri(), "unrelated.editor"))]},
+    {groups:[group(new TabInputCustom({...fileUri(), scheme:"vscode-remote"})), group(mdText)]},
+    {groups:[group(mdPreview), group(new TabInputText({...fileUri(), scheme:"untitled"}))]},
+    {groups:split, trusted:false}, {groups:split, session:false},
+  ]) {
+    const result = await selectFolder({...options, fresh:true});
+    assert.deepEqual(result, {opened:true, events:["save", "vscode.openFolder:new"]});
+  }
+});
+
+test("the real Desktop folder chooser creates one owned My Project when closing the split leaves an empty window", async t => {
+  const documents = await mkdtemp(join(tmpdir(), "elm-split-"));
+  t.after(() => rm(documents, {recursive:true, force:true}));
+  const tabGroups = {all:split, get activeTabGroup() { return this.all[0]; }};
+  const opened: string[] = [];
+  const vscode = {TabInputText, TabInputCustom, workspace:{isTrusted:true}, window:{tabGroups},
+    Uri:{file:(file:string) => file},
+    commands:{executeCommand: async (name:string, file:string) => { assert.equal(name, "vscode.openFolder"); opened.push(file); }}};
+  const { DesktopStartup } = await desktopHost(vscode, {"../project/desktopFolders.js": desktopFolders}, true, documents);
+  let saved = {};
+  const globalState = {get:() => saved, update:async (_key:string, value:object) => { saved = value; }};
+  const startup = new DesktopStartup({globalState} as never, {} as never, "test", async () => "", () => {});
+  assert.equal(await startup.selectFolder(), false);
+  assert.deepEqual(await readdir(documents), []);
+  tabGroups.all = [];
+  assert.equal(await startup.selectFolder(), true);
+  assert.deepEqual(opened, [join(documents, "EditorLM", "My Project")]);
+  assert.deepEqual(await readdir(join(documents, "EditorLM")), ["My Project"]);
+  assert.ok(await desktopFolders.ownsDesktopStarter(opened[0], saved));
+});
 
 test("a completed Desktop return does not replace a visible preview, including one restored while choosing", async () => {
   for (const c of [{}, { groups: [group(draft), group(preview)] }, { groups: [], restoreDuringChoice: true }])

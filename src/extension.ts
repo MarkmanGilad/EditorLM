@@ -1,5 +1,5 @@
 import { connectClassroom, manageSchool, schoolStatus } from "./ui/schoolMcp.js";
-import { DesktopStartup, hasVisibleDesktopDocument } from "./integrations/desktopStartup.js";
+import { DesktopStartup, hasRestoredMarkdownSplit, hasVisibleDesktopDocument } from "./integrations/desktopStartup.js";
 import { desktopEvidence } from "./integrations/desktopEvidence.js";
 import { parseSlideFragment, resolveSlideLink } from "./sources/slideEvidenceLink.js";
 import { safeProjectFile } from "./sources/sourceRegistry.js";
@@ -681,9 +681,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   if (!getWorkspaceRoot()) {
     // Keep the sidebar with the assistant until its native view has opened.
     // A restored tab can also arrive while the activity bar is opening.
-    const keepDocument = provider.desktopStartup && process.env.EDITORLM_DESKTOP_WAIT_CHAT === "1"
-      && !process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE
-      ? hasVisibleDesktopDocument : undefined;
+    const keepDocument = provider.desktopStartup && !process.env.EDITORLM_DESKTOP_OPENING_EVIDENCE
+      ? (process.env.EDITORLM_DESKTOP_WAIT_CHAT === "1" ? hasVisibleDesktopDocument : hasRestoredMarkdownSplit)
+      : undefined;
     if (!keepDocument?.()) void focusEntryNavigation(keepDocument)
       .catch(() => { /* The registered views remain available from the activity bar. */ });
   }
@@ -2208,7 +2208,9 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       };
       const failed = () => { if (this.homeReview === request && !request.visible) this.endUsageReview(false); };
       try {
-        void vscode.commands.executeCommand("editorlm.home.focus").then(() => {
+        // Reveal Retry without pulling focus from the document or a picker.
+        // The ordinary consent review still takes focus.
+        void vscode.commands.executeCommand("editorlm.home.focus", { preserveFocus: unavailable }).then(() => {
           if (this.homeReview !== request || request.visible) return;
           if (!request.current()) failed();
           else if (this.view) this.refresh();

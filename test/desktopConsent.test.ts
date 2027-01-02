@@ -20,6 +20,7 @@ const submit = (documentId: number) => ({
 // account, editor surface and save counter exist only in this test context.
 async function launch(options: {
   focus?: "reject" | "hang" | "no-view" | "render-error";
+  keyboard?: "source" | "preview" | "picker" | "elsewhere";
   route?: "explicit" | "installer";
   locale?: string;
   installed?: boolean;
@@ -51,7 +52,8 @@ async function launch(options: {
   let receive!: (m: unknown) => Promise<void>, center!: (m: unknown) => Promise<void>;
   let visibility!: () => void, dispose!: () => void;
   const view = {
-    visible: true, show() {}, onDidDispose(callback: () => void) {dispose = callback;},
+    visible: true, show(preserveFocus?:boolean) { if (!preserveFocus) data.keyboard = "home"; },
+    onDidDispose(callback: () => void) {dispose = callback;},
     onDidChangeVisibility(callback: () => void) {visibility = callback;},
     webview: {
       set html(value: string) { home.push(value); },
@@ -60,7 +62,7 @@ async function launch(options: {
     },
   };
   const data = {local: options.local !== false, accepted: Boolean(options.accepted), saves: 0, used: 1, percent: 2,
-    reads: 0, choices: [] as string[],
+    keyboard: options.keyboard as string | undefined, reads: 0, choices: [] as string[],
     account: options.account ?? "active", epoch: options.epoch ?? 1, read: async () => options.initialRead, failWrite: false,
     tab: {}, session: options.session ?? "session", project: false, chatVisible: false, presented: false,
     busy: true, available: "", check: async () => {}};
@@ -82,7 +84,8 @@ async function launch(options: {
   const scope = {
     accountService, pendingInitializationPanel: undefined, activeWelcomePanel: undefined,
     welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
-    desktopStartup_js_1: {hasVisibleDesktopDocument: () => data.local && !data.project},
+    desktopStartup_js_1: {hasVisibleDesktopDocument: () => data.local && !data.project,
+      hasRestoredMarkdownSplit: () => Boolean(options.keyboard) && data.local && !data.project},
     panel_js_1: panel, welcome_js_1: welcome, homeMessages_js_1: homeMessages, desktopMessages_js_1: desktopMessages,
     interfaceLocale_js_1: interfaceLocale, agentInstallation_js_1: agentInstallation,
     setTimeout(run: () => void, delay: number) {
@@ -104,17 +107,21 @@ async function launch(options: {
     process: {platform: "win32", env: {}}, setupFolder_js_1: {cloudDocumentsRoot: () => undefined},
     node_os_1: {homedir: () => ""}, handleEditorGuideCommand: async () => false,
     capabilityIntegration_js_1: {revealCapabilitySetup: () => false},
-    vscode: {workspace: {isTrusted: true}, ViewColumn: {Active: -1}, commands: {executeCommand: async (cmd: string) => {
+    vscode: {workspace: {isTrusted: true}, ViewColumn: {Active: -1}, commands: {executeCommand: async (cmd: string, arg?: {preserveFocus?:boolean}) => {
       actions.push(cmd);
+      if (cmd === "workbench.action.focusActiveEditorGroup") data.keyboard = "group";
       if (cmd === "chatgpt.openSidebar") data.chatVisible = true;
       if (cmd === "workbench.action.chat.open") {data.chatVisible = true; return chat;}
       if (cmd === "_editorlm.waitForAssistantView") return chat;
       if (cmd !== "editorlm.home.focus") return;
+      if (!arg?.preserveFocus) data.keyboard = "home";
       data.chatVisible = false;
       if (options.focus === "reject") throw Error("no view");
       if (options.focus === "hang") return new Promise(() => {});
       if (options.focus !== "no-view" && !receive) provider.resolveWebviewView(view);
     }}, window: {
+      state: {focused: options.keyboard !== "elsewhere"},
+      activeTextEditor: options.keyboard === "source" ? {} : undefined,
       tabGroups: {activeTabGroup: {get activeTab() {return data.tab;}}},
       showErrorMessage: () => actions.push("error"),
       showWarningMessage: () => actions.push("warning"),
@@ -675,7 +682,7 @@ test("the initial account read uses the restored document at decision time witho
 
 test("the second account read discards a late answer for an obsolete window or session", async () => {
   for (const cause of ["tab", "session", "sign-out", "another-account", "explicit"]) {
-    const f = await launch({account:"signed-out", epoch:0, sharedBar:"presenting"});
+    const f = await launch({account:"signed-out", epoch:0, sharedBar:"presenting", keyboard:"preview"});
     let finish!: () => void;
     const read = new Promise<void>(resolve => {finish = resolve;});
     f.data.read = () => read;
@@ -690,6 +697,7 @@ test("the second account read discards a late answer for an obsolete window or s
     assert.equal(f.actions.length, count, cause);
     await f.done;
     assert.equal(f.setup.length, cause === "explicit" ? 1 : 0);
+    if (cause !== "explicit") assert.equal(f.data.keyboard, "preview", cause);
     assert.equal(f.data.saves, 0);
   }
 });
@@ -799,14 +807,57 @@ test("a visible connection notice cannot acknowledge or submit terms, even after
   assert.equal(f.data.saves + f.setup.length, 0);
 });
 
+test("Retry reveals Home without moving input from either document pane, a picker or another window", async () => {
+  for (const locale of interfaceLocale.locales) {
+    for (const keyboard of ["source", "preview", "picker", "elsewhere"] as const) {
+      const f = await launch({account:"signed-out", epoch:0, keyboard, locale});
+      const html = f.home.at(-1)!;
+      assert.ok(html.includes('<html lang="' + locale + '" dir="' + interfaceLocale.direction(locale) + '">'));
+      assert.match(html, /id="account-retry"[^>]*role="alert"/);
+      assert.match(html, /data-command="refresh-account"/);
+      assert.deepEqual(f.actions, ["editorlm.home.focus"]);
+      assert.equal(f.data.keyboard, keyboard);
+      await f.receive({command:"account-retry-visible", documentId:f.id()});
+      await f.done;
+      assert.equal(f.data.saves + f.setup.length, 0);
+    }
+  }
+  const stale = await launch({account:"unavailable", epoch:1, keyboard:"source"});
+  assert.equal(stale.data.keyboard, "source");
+  await stale.receive({command:"account-retry-visible", documentId:stale.id()}); await stale.done;
+  const terms = await launch({account:"active", epoch:1, keyboard:"source"});
+  assert.equal(terms.data.keyboard, "home");
+  assert.match(terms.home.at(-1)!, /id="usage-review"/);
+  await terms.ready(); await terms.done;
+  assert.equal(terms.data.saves, 0);
+});
+
+test("switching Retry between RTL languages keeps the selector and requires the new visible notice", async () => {
+  const f = await launch({account:"signed-out", epoch:0, locale:"he", keyboard:"picker"});
+  const old = f.id();
+  assert.match(f.home.at(-1)!, /lang="he" dir="rtl"/);
+  await f.receive({command:"interface-language", language:"ar", documentId:old});
+  const next = f.id();
+  assert.notEqual(next, old);
+  assert.match(f.home.at(-1)!, /lang="ar" dir="rtl"/);
+  assert.match(f.home.at(-1)!, /id="account-retry"[^>]*role="alert"/);
+  await f.receive({command:"account-retry-visible", documentId:old});
+  assert.ok(f.deadline());
+  await f.receive({command:"account-retry-visible", documentId:next}); await f.done;
+  assert.equal(f.data.keyboard, "picker");
+  assert.equal(f.setup.length + f.data.saves, 0);
+});
+
 test("a retry notice acknowledges only its own visible warning and usable retry control", () => {
   const messages: any[] = [], listeners: Record<string, () => void> = {};
   const box = () => ({width:165, height:42, left:0, right:165, top:5, bottom:47});
   let top = 55, covered = false;
   const button = {disabled:true, getBoundingClientRect:() => ({...box(), top, bottom:top+42}),
     contains:(element:unknown) => element === button};
-  const heading = {querySelector:() => button, getBoundingClientRect:box, focus() {}};
-  const document = {visibilityState:"hidden", documentElement:{scrollWidth:180, scrollHeight:900},
+  let focused = 0;
+  const body = {};
+  const heading = {querySelector:() => button, getBoundingClientRect:box, focus() {focused++;}};
+  const document = {body, activeElement:body, visibilityState:"hidden", documentElement:{scrollWidth:180, scrollHeight:900},
     elementFromPoint:() => covered ? heading : button,
     getElementById:(id:string) => id === "account-retry" ? heading : undefined,
     addEventListener:(name:string, callback:()=>void) => {listeners[name] = callback;}, removeEventListener() {}};
@@ -827,6 +878,7 @@ test("a retry notice acknowledges only its own visible warning and usable retry 
   assert.equal(messages.length, 0);
   covered = false; listeners.scroll(); listeners.visibilitychange();
   assert.deepEqual(JSON.parse(JSON.stringify(messages)), [{command:"account-retry-visible", documentId:14}]);
+  assert.equal(focused, 0);
 });
 
 test("an interrupted account check retires a visible consent document and cannot approve it on recovery", async () => {
@@ -991,7 +1043,9 @@ test("a failed write keeps the visible decision available for an explicit retry"
   assert.equal(f.data.saves, 1);
 });
 
-test("keyboard-accessible native inputs require two choices, a trusted click and a visible frame", () => {
+for (const picker of [false, true])
+test("keyboard-accessible native inputs require two choices, a trusted click and a visible frame" +
+    (picker ? " without taking focus from the language selector" : ""), () => {
   const messages: any[] = [], listeners: Record<string, () => void> = {};
   const control = () => ({
     checked: false, disabled: false, handlers: {} as Record<string, (event?: unknown) => void>,
@@ -1002,7 +1056,8 @@ test("keyboard-accessible native inputs require two choices, a trusted click and
   accept.disabled = true;
   let focused = false;
   const heading = {...control(), focus() {focused = true;}};
-  const document = { visibilityState:"hidden", documentElement: {scrollWidth:180, scrollHeight:900},
+  const body = {};
+  const document = { body, activeElement: picker ? control() : body, visibilityState:"hidden", documentElement: {scrollWidth:180, scrollHeight:900},
     getElementById: (id:string) => id === "usage-heading" ? heading : id === "local-tools-consent" ? local : costs,
     querySelector: () => accept,
     addEventListener: (name:string, callback:()=>void) => {listeners[name] = callback;}, removeEventListener() {},
@@ -1017,7 +1072,7 @@ test("keyboard-accessible native inputs require two choices, a trusted click and
   listeners.visibilitychange();
   assert.equal(messages.length, 0);
   document.documentElement.scrollWidth = 180; listeners.visibilitychange();
-  assert.equal(focused, true);
+  assert.equal(focused, !picker);
   assert.equal(messages[0].command, "usage-review-visible");
   local.checked = true; local.handlers.change(); assert.equal(accept.disabled, true);
   costs.checked = true; costs.handlers.change(); assert.equal(accept.disabled, false);

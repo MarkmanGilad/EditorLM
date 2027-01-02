@@ -55,7 +55,7 @@ export function homePresentationScript(documentId: number, retry: boolean): stri
       };
       if (document.visibilityState !== 'visible' || innerHeight <= 0 || !heading ||
           !controls.every(shown) || root.scrollWidth > innerWidth + 1) return;
-      if (document.activeElement === document.body) heading.focus();
+      ${retry ? "" : "if (document.activeElement === document.body) heading.focus();"}
       const rect = heading.getBoundingClientRect();
       if (rect.bottom <= 0 || rect.top >= innerHeight) return;
       ${retry ? `const button = controls[1];
