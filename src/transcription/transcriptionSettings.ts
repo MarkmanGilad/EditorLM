@@ -5,18 +5,18 @@ import { atomicWrite } from "../shared/atomicWrite.js";
 import { isTranscriptionProvider, type TranscriptionProviderId, type TranscriptionSettings, transcriptionSettingsPath, readTranscriptionSettings } from "../shared/transcriptionChoice.js";
 export { initialTranscriptionProvider, readTranscriptionSettings, transcriptionProviderChoice, transcriptionSettingsPath, type TranscriptionSettings } from "../shared/transcriptionChoice.js";
 
-async function write(projectRoot: string, settings: TranscriptionSettings, stillCurrent?: () => boolean): Promise<TranscriptionSettings> {
+async function write(projectRoot: string, settings: TranscriptionSettings, stillCurrent?: () => boolean | Promise<boolean>): Promise<TranscriptionSettings> {
   await fs.mkdir(path.dirname(transcriptionSettingsPath(projectRoot)), { recursive: true });
   await atomicWrite(transcriptionSettingsPath(projectRoot), `${JSON.stringify(settings, null, 2)}\n`, stillCurrent);
   return settings;
 }
 
 export async function setDefaultTranscriptionProvider(projectRoot: string, provider: unknown, expected?: TranscriptionProviderId,
-  stillCurrent?: () => boolean): Promise<TranscriptionSettings> {
+  stillCurrent?: () => boolean | Promise<boolean>): Promise<TranscriptionSettings> {
   if (!isTranscriptionProvider(provider)) throw new Error("invalid_transcription_provider");
   return withRegistryLock(projectRoot, async () => {
     const settings = await readTranscriptionSettings(projectRoot);
-    if ((stillCurrent && !stillCurrent()) || (expected !== undefined && settings.defaultProvider !== expected)) throw new Error("transcription_preference_changed");
+    if ((stillCurrent && await stillCurrent() !== true) || (expected !== undefined && settings.defaultProvider !== expected)) throw new Error("transcription_preference_changed");
     return write(projectRoot, { ...settings, defaultProvider: provider }, stillCurrent);
   });
 }

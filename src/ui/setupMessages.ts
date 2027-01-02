@@ -13,6 +13,18 @@ export const setupMessages = {
   },
   transcriptionFirst: { en: "Suggest first", fr: "Proposer en premier", es: "Sugerir primero", ar: "المزوّد المقترح أولاً", he: "להציע תחילה" },
   saveTranscriptionOrder: { en: "Save order", fr: "Enregistrer l’ordre", es: "Guardar orden", ar: "حفظ الترتيب", he: "שמירת הסדר" },
+  transcriptionRefresh: {
+    en: "Your session or project changed. Reopen settings to check the current order.",
+    fr: "La session ou le projet a changé. Rouvrez les paramètres pour vérifier l’ordre actuel.",
+    es: "La sesión o el proyecto ha cambiado. Vuelve a abrir la configuración para revisar el orden actual.",
+    ar: "تغيّرت الجلسة أو المشروع. افتح الإعدادات من جديد لمراجعة الترتيب الحالي.",
+    he: "החיבור או הפרויקט השתנו. פתחו שוב את ההגדרות כדי לבדוק את סדר ההצעה הנוכחי.",
+  },
+  transcriptionSaveFailed: {
+    en: "Could not save the order. Try again.", fr: "Impossible d’enregistrer l’ordre. Réessayez.",
+    es: "No se pudo guardar el orden. Inténtalo de nuevo.", ar: "تعذّر حفظ الترتيب. حاول مرة أخرى.",
+    he: "לא ניתן לשמור את הסדר. נסו שוב.",
+  },
   transcriptionSaved: { en: "Order saved.", fr: "Ordre enregistré.", es: "Orden guardado.", ar: "تم حفظ الترتيب.", he: "הסדר נשמר." },
   startupMode: {
     en: "Choose which assistants to prepare on this Mac",

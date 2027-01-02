@@ -382,9 +382,10 @@ export class ManagedToolService {
     return transcriptionStatus(this.projectRoot);
   }
 
-  async setTranscriptionProvider(provider: unknown): Promise<unknown> {
+  async setTranscriptionProvider(provider: unknown, control: RequestControl = {}): Promise<unknown> {
+    const authorized = transcriptionAuthorization(control);
     await assertProjectMigrationReady(this.projectRoot);
-    return this.transcriptionCall(() => setDefaultProvider(this.projectRoot, provider));
+    return this.transcriptionCall(() => setDefaultProvider(this.projectRoot, provider, authorized));
   }
 
   /** Transcribes one registered recording, then publishes the active transcript as canonical text. */

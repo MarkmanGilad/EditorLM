@@ -84,6 +84,7 @@ test("native folder opening restores unapproved choices for review only in a new
 
 async function harness(options: { previous?: boolean; expired?: boolean; firstRun?: boolean; missing?: boolean; preProject?: boolean; existingTarget?: boolean; newProject?: boolean; desktop?: boolean; changedPlan?: boolean; missingHostConsent?: boolean; initialDisplay?: string; ocrLanguages?: string[];
   changedDuringLoad?: boolean; changedDuringHandoff?: boolean; accountLocale?: string; initialWorkspace?: string;
+  beforeState?: () => Promise<void>; beforeOrderWrite?: () => Promise<void>; afterOrderWrite?: () => void;
   delayConfirmation?: boolean; blockWrite?: (key: string) => Promise<void>; startup?: boolean } = {}) {
   const file = resolve("out/src/integrations/capabilityIntegration.js");
   const require = createRequire(file);
@@ -126,13 +127,25 @@ async function harness(options: { previous?: boolean; expired?: boolean; firstRu
     map.set(key, value);
   } });
   const startupSaves: string[][] = [];
+  let first = "azure", visible = true;
+  const writes: string[] = [];
   const vscode = { env: { uiKind: 1 }, UIKind: { Web: 2 }, ViewColumn: { Active: 1 }, workspace: { isTrusted: true, workspaceFolders: options.preProject ? [] : [{ uri: { scheme: "file", fsPath: project } }] },
-    window: { createWebviewPanel: () => ({ title: "", visible: true, webview: { html: "", postMessage: async (message: any) => { messages.push(message); }, onDidReceiveMessage: (fn: any) => { receive = fn; } }, onDidDispose() {} }) } };
-  const pureModules = ["core/agentHosts", "core/languages", "capabilities/setupDraft", "capabilities/userSetup", "capabilities/contracts", "gateway/accountIdentity"];
+    window: { createWebviewPanel: () => ({ title: "", get visible() { return visible; }, get active() { return visible; }, webview: { html: "", postMessage: async (message: any) => { messages.push(message); }, onDidReceiveMessage: (fn: any) => { receive = fn; } }, onDidDispose() {} }) } };
+  const pureModules = ["transcription/transcriptModel", "core/agentHosts", "core/languages", "capabilities/setupDraft", "capabilities/userSetup", "capabilities/contracts", "gateway/accountIdentity"];
   const env: Record<string, any> = { vscode, Buffer, process: options.desktop ? { ...process, env: { ...process.env, EDITORLM_DESKTOP_SESSION_FILE: "test-session", EDITORLM_DESKTOP_AGENT_PREFERENCES: options.startup ? "1" : undefined } } : process, console, Error, Set, activeCapabilityPanel: undefined, pendingSetupKey: "editorlm.pendingCapabilitySetup", existingProjectHandoffKey: "editorlm.existingProjectHandoff", capabilityGateway: async () => ({ catalog: async () => catalog }), capabilityService: async () => service,
     savedUserSetupForSubject: async () => options.newProject ? {locale: "he", ids: ["provider.codex"], conversation: "Hebrew", artifact: "French"} : undefined, revealCapabilitySetup: () => false, setInterval: () => 1, clearInterval() {}, activeSetupStates: [],
     node_crypto_1: require("node:crypto"), node_os_1: require("node:os"), partialSetup_js_1: { readPartialSetup: async () => undefined }, projectMigrationGate_js_1: { assertProjectMigrationReady: async () => {} },
-    transcriptionSettings_js_1: { readTranscriptionSettings: async () => { preferenceReads++; return { defaultProvider: "azure" }; } },
+    transcriptionSettings_js_1: {
+      readTranscriptionSettings: async () => { preferenceReads++; return { defaultProvider: first }; },
+      setDefaultTranscriptionProvider: async (root: string, provider: string, previous: string, current: () => boolean) => {
+        assert.equal(root, project);
+        if (options.beforeOrderWrite) await options.beforeOrderWrite();
+        if (first !== previous || !current()) throw Error("stale");
+        first = provider;
+        writes.push(first);
+        options.afterOrderWrite?.();
+      },
+    },
     interfaceLocale_js_1: { ...language, getInterfaceLocale: () => current, setInterfaceLocale: display,
       onInterfaceLocaleChanged: (listener: () => void) => { changed = listener; return { dispose() {} }; } },
     desktopSession_js_1: { desktopSessionFile: () => { sessionReads++; return options.desktop ? "test-session" : undefined; }, desktopStartupAgents: async () => ({current:"A", hosts:["codex"]}),
@@ -143,7 +156,7 @@ async function harness(options: { previous?: boolean; expired?: boolean; firstRu
       catalogLoads++;
       if (options.changedDuringLoad) { subject = "account-2"; session++; }
       return { defaults: { ids: [], firstRun: options.firstRun !== false, maintenance: options.firstRun === false, revision: "current" }, catalog };
-    }, readCapabilitySetupDefaults: async () => ({ revision: "current" }) },
+    }, readCapabilitySetupDefaults: async () => ({ maintenance: options.firstRun === false, revision: "current" }) },
     directSetupApproval_js_1: { matchesDisplayedReleases: (shown: any[], actual: any[]) => shown.length === actual.length && shown.every(item => actual.some(other => item.id === other.id && item.version === other.version)) },
     resolver_js_1: { resolveCapabilityReleases: (requested: any[]) => requested },
     capabilitySetup_js_1: { capabilitySetupHtml: (_catalog: any, error: any, locale: string, input: any) => { rendered = locale; defaults = input; return error; } },
@@ -157,7 +170,10 @@ async function harness(options: { previous?: boolean; expired?: boolean; firstRu
   env.saveDesktopLocalePreference = runInNewContext(source.slice(source.indexOf("async function saveDesktopLocalePreference("), source.indexOf("async function rememberInitialLocale(")) + ";saveDesktopLocalePreference", env);
   const open = runInNewContext(source.slice(source.indexOf("async function openCapabilitySetup(")) + ";openCapabilitySetup", env);
   await open({ globalState: state(globalState), workspaceState: state(workspaceState), extension: { packageJSON: { version: "2.7.19" } } },
-    { state: async () => "active", get displaySessionRevision() { return session; },
+    { state: async () => { if (defaults && options.beforeState) await options.beforeState(); return "active"; },
+      get displaySessionRevision() { return session; }, get displayPreferenceSubject() { return subject; },
+      get transcriptionAccountRevision() { return 1; },
+      getTranscriptionAccessToken: async () => "x." + Buffer.from(JSON.stringify({ sub: subject })).toString("base64url") + ".x",
       getActiveAccessToken: async () => { tokenCalls++; return "x." + Buffer.from(JSON.stringify({ sub: subject })).toString("base64url") + ".x"; } },
     "registry", async (beforeOpen: (project: string) => Promise<void>) => {
       if (options.changedDuringHandoff) display("fr");
@@ -168,6 +184,7 @@ async function harness(options: { previous?: boolean; expired?: boolean; firstRu
   return { defaults: () => defaults, receive: async (message: any) => {
       await receive({documentId:defaults.documentId, ...message}); await flush();
     }, messages, globalState, startupSaves, confirmNext: async () => { await waiting.shift()!(); await flush(); },
+    writes, show: (value: boolean) => { visible = value; }, owner: (next: string) => { subject = next; session++; },
     display, workspaceState, rendered: () => rendered, submitted: () => submittedSettings, calls: () => ({ tokenCalls, catalogLoads }),
     preferenceAccess: () => ({ sessionReads, preferenceReads }), stats: () => ({ created, resumed, accepted }), sessionChange: () => { session++; }, accountChange: () => { subject = "account-2"; session++; } };
 }
@@ -560,4 +577,100 @@ test("existing-folder startup preserves settings in all five languages and shows
     assert.equal(setup, 0);
     assert.equal(notices, upgrade || newCloud ? 0 : 1);
   }
+});
+
+const orderMessage = (previous = "azure", provider = "openai") => ({
+  action: "saveTranscriptionOrder", revision: "current", previous, provider,
+});
+
+test("restored settings receive the last committed order after hiding and can reverse the edit", async () => {
+  let hidden = false;
+  const h = await harness({ firstRun: false, desktop: true, afterOrderWrite() { if (!hidden) h.show(false); hidden = true; } });
+  const id = h.defaults().documentId;
+  await h.receive({ action: "ready" });
+  assert.equal(h.messages.at(-1).transcriptionFirst, "azure");
+  await h.receive(orderMessage());
+  assert.deepEqual(h.writes, ["openai"]);
+  h.show(true);
+  await h.receive({ action: "ready" });
+  assert.equal(h.messages.at(-1).documentId, id);
+  assert.equal(h.messages.at(-1).transcriptionFirst, "openai");
+  await h.receive(orderMessage("openai", "azure"));
+  assert.deepEqual(h.writes, ["openai", "azure"]);
+  h.display("ar");
+  await h.receive({ action: "localeReady" });
+  assert.equal(h.defaults().transcriptionFirst, "azure");
+  assert.equal(h.messages.at(-1).transcriptionFirst, "azure");
+  assert.deepEqual(h.stats(), { created: 0, resumed: 0, accepted: 0 });
+});
+
+test("provider order refuses replaced documents, owner changes and display or session A-B-A during commit", async () => {
+  for (const scenario of ["session", "owner", "language", "owner-back", "language-back", "hidden"]) {
+    const h = await harness({ firstRun: false, desktop: true, beforeOrderWrite: async () => {
+      if (scenario === "session") h.sessionChange();
+      if (scenario.startsWith("owner")) h.owner("account-2");
+      if (scenario === "owner-back") h.owner("account-1");
+      if (scenario.startsWith("language")) h.display("fr");
+      if (scenario === "language-back") h.display("he");
+      if (scenario === "hidden") h.show(false);
+    } });
+    const id = h.defaults().documentId;
+    await h.receive(orderMessage());
+    assert.deepEqual(h.writes, [], scenario);
+    if (scenario.startsWith("language")) {
+      assert.notEqual(h.defaults().documentId, id);
+      const count = h.messages.length;
+      await h.receive({ ...orderMessage(), documentId: id });
+      assert.equal(h.messages.length, count);
+      assert.deepEqual(h.writes, []);
+      await h.receive({ action: "localeReady" });
+      assert.equal(h.messages.at(-1)?.transcriptionSaving, false);
+    } else if (scenario === "hidden") assert.equal(h.messages.at(-1)?.transcriptionSaved, false);
+    else {
+      assert.equal(h.messages.at(-1)?.transcriptionInvalidated, true);
+      assert.equal(h.messages.at(-1)?.transcriptionFirst, undefined);
+    }
+  }
+});
+
+test("same-owner token rotation invalidates the existing decision before or during state lookup, just like switching accounts", async () => {
+  for (const timing of ["before", "during"]) for (const owner of ["account-1", "account-2"]) {
+    const h = await harness({ firstRun: false, desktop: true, beforeState: async () => {
+      if (timing === "during") h.owner(owner);
+    } });
+    const id = h.defaults().documentId;
+    if (timing === "before") h.owner(owner);
+    await h.receive(orderMessage());
+    const result = h.messages.at(-1);
+    assert.equal(result?.documentId, id);
+    assert.equal(result?.transcriptionInvalidated, true);
+    assert.equal(result?.transcriptionFirst, undefined);
+    await h.receive({ action: "ready" });
+    assert.equal(h.messages.at(-1)?.transcriptionInvalidated, true);
+    assert.deepEqual(h.writes, []);
+    assert.deepEqual(h.stats(), { created: 0, resumed: 0, accepted: 0 });
+  }
+});
+
+test("an order save cannot overlap another change or carry an approval field", async () => {
+  let enter!: () => void, finish!: () => void;
+  const waiting = new Promise<void>(resolve => { enter = resolve; });
+  const slow = new Promise<void>(resolve => { finish = resolve; });
+  const h = await harness({ firstRun: false, desktop: true, beforeState: () => { enter(); return slow; } });
+  await h.receive({ ...orderMessage(), approved: true });
+  assert.equal(h.messages.at(-1).transcriptionSaved, false);
+  const saving = h.receive(orderMessage());
+  await waiting;
+  try {
+    await h.receive({ action: "ready" });
+    assert.equal(h.messages.at(-1).transcriptionSaving, true);
+    await h.receive({ action: "locale", revision: "current", locale: "fr" });
+    assert.equal(h.rendered(), "he");
+  } finally { finish(); }
+  await saving;
+  await h.receive({ action: "locale", revision: "current", locale: "fr" });
+  assert.equal(h.rendered(), "fr");
+  assert.equal(h.defaults().transcriptionFirst, "openai");
+  assert.deepEqual(h.writes, ["openai"]);
+  assert.deepEqual(h.stats(), { created: 0, resumed: 0, accepted: 0 });
 });

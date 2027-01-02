@@ -680,6 +680,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   let completionRevealedFor: string | undefined;
   let showGettingStartedOnDone = false;
   let settingsRevision: string | undefined;
+  let savingTranscriptionOrder: string | undefined;
   let transcriptionOrder: { subject: string; first: TranscriptionProviderId; accountRevision: number } | undefined;
   let startupChoice: { subject:string; current:string; hosts:AgentHost[] } | undefined;
   let confirmation: { id: string; resolve: (accepted: boolean) => void } | undefined;
@@ -1048,6 +1049,21 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
     const source = documentId;
     if (!source || disposed || !page || message?.documentId !== source) return;
     const current = () => currentDocument(source);
+    const orderOwner = () => current() && !!transcriptionOrder && transcriptionOrder.subject === page?.subject &&
+      account.displayPreferenceSubject === transcriptionOrder.subject &&
+      account.transcriptionAccountRevision === transcriptionOrder.accountRevision && !!desktopSessionFile();
+    const orderReply = (result: Record<string, unknown>) => {
+      // Always unlock a discarded decision in its own DOM, even if the token
+      // rotated for the same user. Never send a previous owner's preference.
+      if (!disposed && source === documentId) void panel.webview.postMessage({ documentId: source,
+        ...(orderOwner() ? result : { transcriptionInvalidated: true }) });
+    };
+    if (page.defaults.transcriptionFirst && (message.action === "ready" || message.action === "localeReady"))
+      orderReply({ transcriptionFirst: transcriptionOrder?.first, transcriptionSaving: savingTranscriptionOrder === source });
+    if (message.action === "saveTranscriptionOrder" && !orderOwner()) {
+      orderReply({ transcriptionInvalidated: true });
+      return;
+    }
     if (!current()) {
       cancelConfirmation();
       if (!["catalog", "dismiss", "close", "desktopDiagnostics"].includes(message.action)) return;
@@ -1059,30 +1075,32 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
     try {
       if (message.action === "saveTranscriptionOrder") {
         const form = page, view = generation, before = transcriptionOrder, provider = message.provider;
-        const ownsPage = () => current() && page === form && generation === view && !refreshing;
-        const report = (transcriptionSaved: boolean) => {
-          if (ownsPage()) void panel.webview.postMessage({ documentId: source, transcriptionSaved });
-        };
+        const ownsPage = () => orderOwner() && page === form && generation === view && !refreshing;
+        const report = (transcriptionSaved: boolean) => orderReply({ transcriptionSaved,
+          ...(transcriptionSaved ? { transcriptionFirst: transcriptionOrder?.first } : {}) });
+        if (savingTranscriptionOrder === source) return;
         if (busy || confirmation || operationId || reviewToken || firstRun || !before || !project || !settingsRevision ||
             !isTranscriptionProvider(provider) || provider === before.first || message.previous !== before.first ||
             message.revision !== settingsRevision || Object.keys(message).sort().join() !== "action,documentId,previous,provider,revision")
           return report(false);
         const valid = () => ownsPage() && !confirmation && !operationId && !reviewToken && panel.visible && panel.active &&
-          transcriptionOrder === before && form.subject === before.subject && !!desktopSessionFile() &&
-          account.transcriptionAccountRevision === before.accountRevision;
-        busy = true;
+          transcriptionOrder === before && form.subject === before.subject;
+        busy = true; savingTranscriptionOrder = source;
         try {
           if (!valid() || !await hasUsageConsent() || !valid() || await account.state() !== "active" || !valid() ||
               accessTokenSubject(await account.getTranscriptionAccessToken()) !== before.subject || !valid()) return report(false);
           const model = await readCapabilitySetupDefaults(project, before.subject);
           if (!model.maintenance || model.revision !== settingsRevision || !valid()) return report(false);
           await setDefaultTranscriptionProvider(project, provider, before.first, valid);
-          if (valid()) {
+          // A successful rename is authoritative even if the tab was hidden
+          // between dispatch and completion. Never transfer a result to another owner.
+          if (ownsPage() && transcriptionOrder === before) {
             transcriptionOrder = { ...before, first: provider };
+            form.defaults.transcriptionFirst = provider;
             report(true);
-          }
+          } else report(false);
         } catch { report(false); }
-        finally { busy = false; }
+        finally { busy = false; savingTranscriptionOrder = undefined; }
         return;
       }
       if (message.action === "saveStartupAgents") {

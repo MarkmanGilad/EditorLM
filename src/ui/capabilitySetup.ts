@@ -157,17 +157,20 @@ const startupText=${JSON.stringify({
 let startupIds=defaults.startupAgentIds,projectIds=[],startupSaving;
 if(startup) startup.checked=false;
 ${transcription ? `const first=el('transcription-first'),save=el('save-transcription-order'),note=el('transcription-note');
-let suggested=defaults.transcriptionFirst,savingOrder=false;
+// VS Code can recreate this DOM from old HTML after the tab was hidden.
+// Only the owner-bound host knows which order actually finished saving.
+let syncingOrder=!!defaults.documentId,suggested=syncingOrder?'':defaults.transcriptionFirst,savingOrder=false;
 first.value=suggested;
+first.disabled=syncingOrder;
 save.disabled=true;
 first.onchange=event=>{
   event.stopPropagation();
-  save.disabled=savingOrder||first.value===suggested;
+  save.disabled=first.disabled||savingOrder||first.value===suggested;
   note.textContent='';
 };
 save.onclick=()=>{
-  if(savingOrder||running||startup?.checked||save.disabled||first.value===suggested)return;
-  savingOrder=save.disabled=first.disabled=true;
+  if(savingOrder||first.disabled||running||startup?.checked||save.disabled||first.value===suggested)return;
+  savingOrder=save.disabled=first.disabled=el('interface').disabled=true;
   api.postMessage({action:'saveTranscriptionOrder',revision:defaults.revision,previous:suggested,provider:first.value});
 };` : ""}
 const selectedProviders=()=>[...form.querySelectorAll('input[name=provider]:checked')].map(input=>input.value);
@@ -200,6 +203,7 @@ form.addEventListener('focusin',event=>{
   }
 });
 form.addEventListener('change',event=>{
+  ${transcription ? `if(savingOrder&&event.target.id==='interface'){el('interface').value=${JSON.stringify(locale)};return;}` : ""}
   if(startup && event.target===startup){changeMode();return;}
   if(startup?.checked){updateStartup();return;}
   updateDirections();
@@ -255,12 +259,28 @@ function showSummary(data){
   summary.append(consent);
 }
 window.addEventListener('message',event=>{const data=event.data;
-${transcription ? `if(typeof data?.transcriptionSaved==='boolean'){
-  if(!savingOrder||data.documentId!==defaults.documentId)return;
-  if(data.transcriptionSaved)suggested=first.value;
-  savingOrder=first.disabled=false;
+${transcription ? `if(data?.transcriptionInvalidated===true||typeof data?.transcriptionSaved==='boolean'||data?.transcriptionFirst){
+  if(data.documentId!==defaults.documentId)return;
+  if(data.transcriptionInvalidated===true){
+    syncingOrder=savingOrder=el('interface').disabled=false;
+    first.disabled=save.disabled=true;
+    first.value=suggested='';
+    note.textContent=${JSON.stringify(t("transcriptionRefresh"))};
+    return;
+  }
+  const known=data.transcriptionFirst==='openai'||data.transcriptionFirst==='azure';
+  if(syncingOrder&&known){
+    syncingOrder=false;
+    suggested=first.value=data.transcriptionFirst;
+    savingOrder=first.disabled=el('interface').disabled=data.transcriptionSaving===true;
+    save.disabled=true;
+    return;
+  }
+  if(!savingOrder||typeof data.transcriptionSaved!=='boolean')return;
+  if(data.transcriptionSaved)suggested=first.value=known?data.transcriptionFirst:first.value;
+  savingOrder=first.disabled=el('interface').disabled=false;
   save.disabled=first.value===suggested;
-  note.textContent=data.transcriptionSaved?${JSON.stringify(t("transcriptionSaved"))}:startupText.changed;
+  note.textContent=data.transcriptionSaved?${JSON.stringify(t("transcriptionSaved"))}:${JSON.stringify(t("transcriptionSaveFailed"))};
   return;
 }` : ""}
 if(startup && data.startupResult && startupSaving){

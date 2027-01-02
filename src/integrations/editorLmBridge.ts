@@ -155,7 +155,8 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
   const request = JSON.parse(line) as BridgeRequest;
   if (!secureSecretMatch(request.secret, secret)) throw codedError("bridge_unauthorized", "EditorLM bridge authentication failed.");
   const transcription = request.method === "managed_tool" &&
-    (request.params?.operation === "transcribe_source" || request.params?.operation === "continue_transcription");
+    (request.params?.operation === "transcribe_source" || request.params?.operation === "continue_transcription" ||
+      request.params?.operation === "set_transcription_provider");
   const sameAccount = transcription ? transcriptionAuthorization({ signal }) : undefined;
   const idle = cloudIdleSession(context);
   if (typeof request.method === "string" && request.method.startsWith("cloud_idle_")) {
@@ -387,7 +388,9 @@ async function dispatchManagedTool(service: ManagedToolService, params: Record<s
     case "source_processing_status": return service.sourceProcessingStatus(params.source === undefined ? undefined : requiredBridgeString(params.source, "source"), { detail: params.detail, refresh: params.refresh });
     case "extract_source": return service.extractSource(requiredBridgeString(params.source, "source"), params.notebook_output_limits);
     case "transcription_status": return service.transcriptionStatus();
-    case "set_transcription_provider": return service.setTranscriptionProvider(params.provider);
+    case "set_transcription_provider":
+      if (!control?.authorized) throw codedError("invalid_tool_request", "Missing transcription authorization.");
+      return service.setTranscriptionProvider(params.provider, control);
     case "transcribe_source":
     case "continue_transcription": {
       if (!control || (operation === "continue_transcription") !== (typeof params.resume_id === "string")

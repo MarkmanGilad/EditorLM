@@ -114,8 +114,12 @@ function summary(outcome: TranscriptionOutcome) {
   };
 }
 
-export async function setDefaultProvider(projectRoot: string, value: unknown) {
-  const settings = await setDefaultTranscriptionProvider(projectRoot, provider(value));
+export async function setDefaultProvider(projectRoot: string, value: unknown, stillCurrent?: () => Promise<boolean>) {
+  const settings = await setDefaultTranscriptionProvider(projectRoot, provider(value), undefined, stillCurrent).catch(error => {
+    if (error instanceof Error && ["transcription_preference_changed", "stale_write"].includes(error.message))
+      throw new TranscriptionToolError("transcription_preference_changed", "The project or authorization changed. Request the current order again.");
+    throw error;
+  });
   return { defaultProvider: settings.defaultProvider, providerName: providerNames[settings.defaultProvider], note: "Suggested first for new requests. The user chooses each time. Existing transcripts stay unchanged." };
 }
 

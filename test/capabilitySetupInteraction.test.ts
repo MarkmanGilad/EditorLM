@@ -1078,3 +1078,55 @@ test("Desktop transcription order is an independent explicit save, confined to e
     else process.env.EDITORLM_DESKTOP_SESSION_FILE = original;
   }
 });
+
+test("project order follows the current host across a restored form and locks the display selector only during a write", () => {
+  const session = process.env.EDITORLM_DESKTOP_SESSION_FILE;
+  process.env.EDITORLM_DESKTOP_SESSION_FILE = "test-session";
+  try {
+    const defaults = { revision: "r", documentId: "page", maintenance: true, transcriptionFirst: "openai" as const };
+    for (const locale of ["en", "fr", "es", "ar", "he"]) {
+      const page = render(defaults, { revision: "r", transcriptionFirst: "azure", "transcription-first": "openai" }, locale);
+      const first = page.elements.get("transcription-first")!, save = page.elements.get("save-transcription-order")!;
+      const language = page.elements.get("interface")!;
+      assert.equal(first.disabled, true);
+      page.receive({ documentId: "old", transcriptionFirst: "openai" });
+      assert.equal(first.value, "");
+      page.receive({ documentId: "page", transcriptionFirst: "azure", transcriptionSaving: false });
+      assert.equal(first.value, "azure");
+      first.value = "openai";
+      first.onchange!({ stopPropagation() {} });
+      save.onclick!();
+      assert.equal(language.disabled, true);
+      language.value = locale === "fr" ? "ar" : "fr";
+      page.change("interface");
+      assert.equal(language.value, locale);
+      assert.deepEqual(page.messages.map(x => x.action), ["ready", "saveTranscriptionOrder"]);
+      assert.equal(page.messages.at(-1).previous, "azure");
+      page.receive({ documentId: "old", transcriptionSaved: true });
+      assert.equal(language.disabled, true);
+      page.receive({ documentId: "page", transcriptionSaved: false });
+      assert.equal(language.disabled, false);
+      assert.equal(save.disabled, false);
+      save.onclick!();
+      page.receive({ documentId: "page", transcriptionSaved: true, transcriptionFirst: "openai" });
+      const restored = render(defaults, page.saved(), locale);
+      const order = restored.elements.get("transcription-first")!;
+      restored.receive({ documentId: "page", transcriptionFirst: "openai" });
+      assert.equal(order.value, "openai");
+      order.value = "azure";
+      order.onchange!({ stopPropagation() {} });
+      restored.elements.get("save-transcription-order")!.onclick!();
+      assert.equal(restored.messages.at(-1).previous, "openai");
+      restored.receive({ documentId: "page", transcriptionInvalidated: true });
+      assert.equal(order.disabled, true);
+      assert.equal(order.value, "");
+      assert.equal(restored.elements.get("interface")!.disabled, false);
+      assert.equal(restored.elements.get("transcription-note")!.textContent, setupText(locale, "transcriptionRefresh"));
+      restored.submit();
+      assert.equal(restored.messages.at(-1).action, "install", "a stale decision cannot leave the form in saving mode");
+    }
+  } finally {
+    if (session === undefined) delete process.env.EDITORLM_DESKTOP_SESSION_FILE;
+    else process.env.EDITORLM_DESKTOP_SESSION_FILE = session;
+  }
+});
