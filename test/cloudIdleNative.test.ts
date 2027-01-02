@@ -101,7 +101,7 @@ test("native cloud idle evidence uses the existing authenticated bridge, events 
   async function load(relative: string, dependencies: Record<string, unknown>) {
     const filename = path.resolve(__dirname, relative), exports = {};
     const require = (name: string) => name in dependencies ? dependencies[name] : name.startsWith("node:") ? localRequire(name) : {};
-    runInNewContext(await readFile(filename, "utf8"), { exports, require, Buffer, process: {...process, platform:"linux"}, console, setTimeout, clearTimeout }, { filename });
+    runInNewContext(await readFile(filename, "utf8"), { exports, require, Buffer, AbortController, process: {...process, platform:"linux"}, console, setTimeout, clearTimeout }, { filename });
     return exports as any;
   }
   const claudeActivity = await load("../src/integrations/cloudClaudeActivity.js", { vscode });
@@ -113,17 +113,18 @@ test("native cloud idle evidence uses the existing authenticated bridge, events 
     "./cloudFundingReader.js": { createReader: () => () => ({ state: automaticFunding }) },
     "./cloudStorage.js": { cloudStorageState: () => ({ state: automaticStorage }) },
   });
+  const interfaceLocale = localRequire("../src/ui/interfaceLocale.js");
   const adapter = await load("../src/integrations/cloudIdleSession.js", {
     vscode, "node:perf_hooks": { performance: { now: () => now } }, "../core/cloudIdleSession.js": core,
     "./cloudClaudeActivity.js": claudeActivity,
     "../gateway/automaticCloudWork.js": automatic,
     "../gateway/cloudFundingReader.js": { createReader: () => () => ({ state: automaticFunding }) },
     "../gateway/cloudOwnerStopReader.js": localRequire("../src/gateway/cloudOwnerStopReader.js"),
-    "../gateway/serviceDeployment.js": { serviceDeployment: () => target }, "../ui/interfaceLocale.js": { getInterfaceLocale: () => "en" },
+    "../gateway/serviceDeployment.js": { serviceDeployment: () => target }, "../ui/interfaceLocale.js": interfaceLocale,
   });
   adapter.registerCloudIdleSession(context, async () => background);
   const bridge = await load("../src/integrations/editorLmBridge.js", {
-    vscode, "./cloudIdleSession.js": adapter,
+    vscode, "./cloudIdleSession.js": adapter, "../ui/interfaceLocale.js": interfaceLocale,
     "./bridgeEndpoint.js": localRequire("../src/integrations/bridgeEndpoint.js"),
     "./bridgeSecurity.js": localRequire("../src/integrations/bridgeSecurity.js"),
     "../core/usageConsent.js": { editorLmApplicationDataRoot: () => folder },
