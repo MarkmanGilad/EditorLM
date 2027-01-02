@@ -235,14 +235,19 @@ html:lang(ar) :is(h1,h2,h3,.kicker) { letter-spacing: normal; line-height: 1.35;
   .footer nav { margin-inline-start: 0; }
 }
 @media (max-width: 600px) {
-  .topbar-inner { display: grid; grid-template-columns: 1fr auto; gap: 10px; }
-  .topbar .logo { justify-self: start; }
+  .topbar-inner { gap: 10px; }
+  .topbar .logo, .topbar .btn-small { order: -1; }
   .topbar .logo-mark { width: 30px; height: 30px; }
-  .topbar .wordmark { font-size: 20px; }
-  .topbar .btn-small { grid-area: 1 / 2; padding-inline: 12px; }
-  .topbar .site-language, .topnav { grid-column: 1 / -1; margin: 0; }
-  .topbar .site-language { justify-content: space-between; }
-  .site-language select { font-size: 16px; min-height: 44px; }
+  .topbar .wordmark { font-size: 20px; line-height: 1.25; }
+  .topbar .btn-small, .topbar .site-language select {
+    flex: none; width: min(100%, 8.25rem); min-width: 0; min-height: 44px;
+  }
+  .topbar .btn-small { margin-inline-start: auto; padding-inline: 12px; text-align: center; }
+  .topbar .site-language, .topnav { width: 100%; margin: 0; }
+  .topnav a { white-space: normal; }
+  .topbar .site-language { justify-content: flex-end; flex-wrap: wrap; white-space: normal; }
+  .topbar .site-language span { margin-inline-end: auto; }
+  .site-language select { margin: 0; font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .btn, .feature { transition: none; } }
 .hero-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 32px; max-width: 560px; }
