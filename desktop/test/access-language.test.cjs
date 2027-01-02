@@ -8,7 +8,7 @@ const os = require('node:os');
 const {runInNewContext} = require('node:vm');
 const runtime = require('../access/languages.js');
 const {locales, direction} = runtime;
-const {openingLanguage} = require('../access/entry-locale.cjs');
+const {openingLanguage, websiteDisplayUrl} = require('../access/entry-locale.cjs');
 const account = require('../access/account-text.js');
 const update = require('../access/update-text.js');
 const diagnostic = require('../access/diagnostic-text.cjs');
@@ -84,6 +84,7 @@ test('profile choice has no account or project data and a partial write preserve
     getLocale(){systemReads.push('locale');return 'fr-CA';}};
   const session = openingLanguage(app,fs);
   assert.equal(session.current,'en');
+  assert.equal(session.choice,undefined);
   assert.deepEqual(fs.readdirSync(root),[]);
   for (const invalid of ['he-IL','EN','fr\n','__proto__',null,0,['he']]) assert.equal(session.choose(invalid),false);
   assert.equal(session.current,'en');
@@ -91,7 +92,9 @@ test('profile choice has no account or project data and a partial write preserve
   for (const locale of locales) {
     assert.equal(session.choose(locale),true);
     assert.equal(fs.readFileSync(file,'utf8'),locale);
-    assert.equal(openingLanguage(app,fs).current,locale);
+    const restarted = openingLanguage(app,fs);
+    assert.equal(restarted.current,locale);
+    assert.equal(restarted.choice,locale);
     assert.deepEqual(fs.readdirSync(root),['opening-language']);
   }
   const failing = openingLanguage(app,{...fs,writeFileSync(fd) {
@@ -116,6 +119,20 @@ test('profile choice has no account or project data and a partial write preserve
   assert.deepEqual(systemReads,[]);
 });
 
+test('only unfragmented account and connect links on the configured origin accept a display hint',()=>{
+  const origin='https://account.invalid';
+  const url=origin+'/auth/connect?state=a&code=Ab-_9';
+  assert.equal(websiteDisplayUrl(url,origin,'es'),url+'#ui_lang=es');
+  for (const value of [url+'#',url+'#ui_lang=fr',origin+'/account#existing',origin+'/admin',
+    origin+'/auth/connect/complete#proof',origin+'/account/office','https://other.invalid/account',
+    'https://other@account.invalid/account','editorlm://account/sign-in?state=a','/account','']) {
+    assert.equal(websiteDisplayUrl(value,origin,'ar'),value);
+  }
+  for (const choice of [undefined,null,'FR','fr-CA','en#other','__proto__',['ar']]) {
+    assert.equal(websiteDisplayUrl(url,origin,choice),url);
+  }
+});
+
 test('the local session hint labels only local report and update windows',()=>{
   for(const locale of locales) {
     for (const action of ['/diagnostics','/show-update','/download-update']) {
@@ -126,6 +143,21 @@ test('the local session hint labels only local report and update windows',()=>{
       '/workspace-consent','/agent-retry','/update','/update-offer','/diagnostics?lang=en']) {
       assert.equal(viewLocale(action,locale),undefined);
     }
+  }
+});
+
+test('browser guidance describes the language choice without losing window verification',()=>{
+  const english = /English|anglais|inglés|באנגלית|إنجليز/iu;
+  const language = {en:/language/, fr:/langue/, es:/idioma/, ar:/اللغة/, he:/השפה/};
+  for (const locale of locales) {
+    for (const key of ['welcome','opening','verifyWindow','noPlan','reauthenticate']) {
+      assert.doesNotMatch(account.messages[key][locale],english,key+'.'+locale);
+    }
+    assert.match(account.messages.opening[locale],language[locale]);
+    assert.match(account.messages.englishNotice[locale],english);
+    const prompt = account.format(locale,{key:'verifyWindow',window:'A1BC2345'});
+    assert.ok(prompt.includes('\u2066A1BC2345\u2069'));
+    assert.match(prompt,/EditorLM/);
   }
 });
 

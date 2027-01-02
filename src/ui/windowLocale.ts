@@ -1,6 +1,6 @@
-import { readAccountLocale, saveAccountLocale, type SetupPreferenceStore } from "../capabilities/userSetup.js";
+import { accountDisplayChoice, readAccountLocale, saveAccountLocale, type SetupPreferenceStore } from "../capabilities/userSetup.js";
 import { hasExistingEditorLmProject } from "../project/setupFolder.js";
-import { interfaceLocaleKey, initialInterfaceLocaleKey, isLocale, setInterfaceLocale, type InterfaceLocale } from "./interfaceLocale.js";
+import { getInterfaceLocale, interfaceLocaleKey, initialInterfaceLocaleKey, isLocale, setInterfaceLocale, type InterfaceLocale } from "./interfaceLocale.js";
 
 interface WindowStores {
   workspaceState: SetupPreferenceStore;
@@ -14,6 +14,16 @@ export function localDisplayChoice(workspaceState: SetupPreferenceStore): Interf
   return isLocale(initial) ? initial : undefined;
 }
 
+// Each extension host owns one window. Read its current stores at link opening
+// so that choices made in Settings also apply without a second preference.
+let explicitChoice: (() => InterfaceLocale | undefined) | undefined;
+export function desktopWebsiteChoice(): InterfaceLocale | undefined {
+  try {
+    const choice = explicitChoice?.();
+    return isLocale(choice) && choice === getInterfaceLocale() ? choice : undefined;
+  } catch { return undefined; } // A retired window must not block opening My Account.
+}
+
 /**
  * Each window has its own display choice. Resolving a suggestion must never
  * turn opening a folder, logging in or repainting a form into a preference.
@@ -21,6 +31,7 @@ export function localDisplayChoice(workspaceState: SetupPreferenceStore): Interf
  */
 export async function windowLocale(stores: WindowStores, folder: string | undefined, opening: InterfaceLocale,
   desktop: boolean, currentAccount: () => string | undefined) {
+  explicitChoice = undefined;
   const localChoice = () => folder ? localDisplayChoice(stores.workspaceState) : undefined;
   const existing = desktop && folder && !localChoice()
     ? await hasExistingEditorLmProject(folder).catch(() => true) : false;
@@ -36,6 +47,18 @@ export async function windowLocale(stores: WindowStores, folder: string | undefi
     const preference = localChoice() ?? (!existing && subject ? readAccountLocale(stores.globalState, subject) : undefined);
     setInterfaceLocale(preference ?? openingChoice ?? fallback);
   }
+  if (desktop) explicitChoice = () => {
+    // An initial suggestion or an inherited setup locale can be the active
+    // language without being a manual choice, even when the codes coincide.
+    if (folder && localChoice()) {
+      const manual = stores.workspaceState.get(interfaceLocaleKey);
+      return isLocale(manual) ? manual : undefined;
+    }
+    if (existing || currentAccount() !== subject) return undefined;
+    if (subject && readAccountLocale(stores.globalState, subject))
+      return accountDisplayChoice(stores.globalState, subject);
+    return openingChoice ?? (process.env.EDITORLM_DESKTOP_DISPLAY_CHOICE === opening ? opening : undefined);
+  };
   restore();
   return {
     accountChanged() {

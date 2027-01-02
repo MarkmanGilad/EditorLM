@@ -437,11 +437,11 @@ export const homeMessages = {
   approveStarter: { en: "Approve and continue", fr: "Autoriser et continuer", es: "Autorizar y continuar", ar: "السماح والمتابعة", he: "אישור והמשך" },
   signIn: { en: "Sign in", he: "כניסה", fr: "Se connecter", es: "Iniciar sesión", ar: "تسجيل الدخول" },
   websiteHint: {
-    en: "The website is in English. If asked, choose “Send sign-in code”. Check the account and window before connecting.",
-    he: "אם נדרש קוד, בחרו ״שליחת קוד כניסה״ (Send sign-in code). בדקו את החשבון והחלון לפני החיבור.",
-    fr: "Le site est en anglais. Si nécessaire, choisissez « Send sign-in code ». Vérifiez le compte et la fenêtre avant de vous connecter.",
-    es: "El sitio está en inglés. Si se le solicita, elija «Send sign-in code». Compruebe la cuenta y la ventana antes de conectarse.",
-    ar: "الموقع باللغة الإنجليزية. إذا طُلب منك ذلك، فاختر «Send sign-in code». تحقق من الحساب والنافذة قبل الاتصال.",
+    en: "If prompted, request a sign-in code in the browser. Check the account and window number before confirming.",
+    he: "אם נדרש קוד כניסה, בקשו אותו בדפדפן. בדקו את החשבון ואת מספר החלון לפני האישור.",
+    fr: "Si nécessaire, demandez un code de connexion dans le navigateur. Vérifiez le compte et le numéro de fenêtre avant de confirmer.",
+    es: "Si se le solicita, pida un código de acceso en el navegador. Compruebe la cuenta y el número de ventana antes de confirmar.",
+    ar: "إذا طُلب منك رمز تسجيل الدخول، فاطلبه من صفحة المتصفّح. تحقّق من الحساب ورقم النافذة قبل التأكيد.",
   },
   signInFailed: {
     en: "Website sign-in could not be opened. Try again.",

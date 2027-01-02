@@ -4,11 +4,11 @@ import { message, type MessageTable } from "./interfaceLocale.js";
 export const accountMessages = {
   myAccount: { en: "My Account", he: "החשבון שלי", fr: "Mon compte", es: "Mi cuenta", ar: "حسابي" },
   browser: {
-    en: "Open your account in the browser. If you see “Confirm in EditorLM”, compare the numbers in the browser and the app before confirming.",
-    he: "החשבון ייפתח בדפדפן. אם יוצג ״אישור ב־EditorLM״ (Confirm in EditorLM), השוו את המספרים בדפדפן וביישום לפני האישור.",
-    fr: "Le site est en anglais. Si vous voyez « Confirm in EditorLM », comparez les numéros affichés dans le navigateur et l’application avant de confirmer.",
-    es: "El sitio está en inglés. Si aparece «Confirm in EditorLM», compare los números del navegador y de la aplicación antes de confirmar.",
-    ar: "الموقع باللغة الإنجليزية. إذا ظهر «Confirm in EditorLM»، فقارن الرقم المعروض في المتصفح بالرقم في التطبيق قبل التأكيد.",
+    en: "Your account opens in the browser. If asked to confirm in EditorLM, make sure the numbers in the browser and the app match.",
+    he: "החשבון ייפתח בדפדפן. אם תתבקשו לאשר את החיבור ב־EditorLM, ודאו שהמספר בדפדפן זהה למספר ביישום.",
+    fr: "Votre compte s’ouvre dans le navigateur. Si vous devez confirmer dans EditorLM, vérifiez que le même numéro apparaît dans le navigateur et l’application.",
+    es: "Su cuenta se abre en el navegador. Si se le pide que confirme en EditorLM, compruebe que el navegador y la aplicación muestran el mismo número.",
+    ar: "يفتح حسابك في المتصفّح. إذا طُلب منك تأكيد الاتصال في EditorLM، فتأكّد من تطابق الرقم في المتصفّح والتطبيق.",
   },
   refresh: { en: "Refresh balance", he: "רענן יתרה", fr: "Actualiser le solde", es: "Actualizar saldo", ar: "تحديث الرصيد" },
   refreshHint: {

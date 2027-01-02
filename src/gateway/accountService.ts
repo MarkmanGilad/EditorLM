@@ -22,6 +22,7 @@ import { parseCloudBillingStatus, parseCloudStop, type CloudStopAction, type Clo
 
 import { desktopSession, desktopSessionFile } from "./desktopSession.js";
 import { accessTokenSubject } from "./accountIdentity.js";
+import { desktopWebsiteChoice } from "../ui/windowLocale.js";
 
 const sessionSecretKey = "editorlm.accountSession";
 const refreshContentionTimeoutMs = 15_000;
@@ -516,7 +517,9 @@ export class EditorLmAccountService {
   async startBrowserLink(target: "account" | "admin" | "office" = "account", locale = "en"): Promise<string> {
     if (desktopSessionFile()) {
       await this.getActiveAccessToken();
-      return accountWebOrigin() + ({ account: "/account", admin: "/admin", office: "/account/office" } as const)[target];
+      const url = accountWebOrigin() + ({ account: "/account", admin: "/admin", office: "/account/office" } as const)[target];
+      const choice = target === "account" ? desktopWebsiteChoice() : undefined;
+      return choice ? url + "#ui_lang=" + choice : url;
     }
     await this.getActiveAccessToken(); // Do not create pending state when signed out.
     await this.waitForAccountWeb(locale);

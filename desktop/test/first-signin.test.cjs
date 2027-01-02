@@ -308,7 +308,8 @@ async function screen({hint='1', updated, focused=false, platform='win32', args=
     getPath:()=>'/fixture', requestSingleInstanceLock:()=>true, setAsDefaultProtocolClient() {},
   });
   const ipcMain = new EventEmitter(), frame = {}, events=[], opened=[], requests=[], messages=[];
-  const proc = {platform, argv:args, env:{EDITORLM_SETUP_SIGN_IN:hint, EDITORLM_SETUP_UPDATED:updated}};
+  const proc = {platform, argv:args, env:{EDITORLM_SETUP_SIGN_IN:hint, EDITORLM_SETUP_UPDATED:updated,
+    EDITORLM_DESKTOP_DISPLAY_CHOICE:'he'}}; // A stale inherited value must never supply the choice.
   const choices=[], selections=[], displayed=[], preferences=[];
   const safeStorage = {isEncryptionAvailable:()=>encrypted, encryptString:value=>{
     const {firstAgent,agentSelection}=JSON.parse(value);
@@ -393,6 +394,7 @@ async function screen({hint='1', updated, focused=false, platform='win32', args=
   assert.equal(proc.env.EDITORLM_SETUP_SIGN_IN,undefined);
   assert.equal(proc.env.EDITORLM_SETUP_UPDATED,undefined);
   return {events, messages, opened, requests, choices, selections, displayed, preferences,
+    choice:()=>proc.env.EDITORLM_DESKTOP_DISPLAY_CHOICE,
     hint:()=>proc.env.EDITORLM_DESKTOP_LOCALE, expire:()=>{now+=900001;},
     advance(ms) {
       now+=ms;
@@ -600,11 +602,46 @@ test('only a saved choice overrides English, even on a Hebrew, Arabic, French or
   ]) {
     const view=await screen({hint:'0',preferred,savedLocale});
     assert.equal(view.hint(),expected);
+    assert.equal(view.choice(),locales.includes(savedLocale) ? savedLocale : undefined);
     assert.deepEqual(view.displayed,[{locale:expected,temporary:false}]);
     assert.equal(view.messages[0],format(expected,'welcome'));
     assert.deepEqual(view.preferences,[]);
     assert.deepEqual(view.requests,[]);
   }
+});
+
+test('sign-in and account share only an explicit display choice and leave the account protocol unchanged', async () => {
+  for (const savedLocale of [undefined,'xx',...locales]) {
+    const view=await screen({savedLocale,preferred:['ar-EG']});
+    const suffix=locales.includes(savedLocale) ? '#ui_lang='+savedLocale : '';
+    assert.equal(view.requests.length,1);
+    const {url,body}=view.requests[0];
+    assert.equal(url,origin+'/api/desktop/start');
+    assert.deepEqual(Object.keys(body).sort(),['callback_uri','challenge','locale','state']);
+    assert.equal(body.locale,'en');
+    assert.equal(body.callback_uri,'editorlm://account/sign-in');
+    assert.deepEqual(view.opened,[origin+'/auth/connect?state='+body.state+suffix]);
+    view.action('account'); await tick();
+    assert.equal(view.opened[1],origin+'/account'+suffix);
+    assert.equal(view.requests.length,1);
+    assert.deepEqual(view.preferences,[]);
+  }
+});
+
+test('a retry reads the latest choice without replacing the saved browser request',async()=>{
+  const view=await screen({failBrowser:true,readOnly:true});
+  const url=view.opened[0];
+  assert.equal(new URL(url).hash,'');
+  view.action('locale:ar');
+  assert.equal(view.choice(),'ar');
+  view.action('retry'); await tick();
+  assert.equal(view.opened[1],url+'#ui_lang=ar');
+  view.action('locale:en');
+  assert.equal(view.choice(),'en');
+  view.action('account'); await tick();
+  assert.equal(view.opened[2],origin+'/account#ui_lang=en');
+  assert.equal(view.requests.length,1);
+  assert.deepEqual(view.preferences,[]);
 });
 
 test('only this account frame can choose a language, without login, permission or agent side effects', async () => {

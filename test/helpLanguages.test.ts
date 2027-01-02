@@ -52,6 +52,24 @@ test("the single English price list has one localized Help label in picker order
     ["Price list", "Tarifs en anglais", "Precios en inglés", "الأسعار بالإنجليزية", "מחירון באנגלית"]);
 });
 
+test("browser help describes the website picker and matching window without requiring English navigation", () => {
+  const evidence = {
+    en: ["top of the page","window number","this Help tab","new email"],
+    fr: ["haut de la page","numéro de fenêtre","cet onglet d’aide","nouvel e-mail"],
+    es: ["parte superior","número de ventana","esta pestaña","otro correo"],
+    ar: ["أعلى الصفحة","رقم النافذة","علامة تبويب المساعدة","رسالة جديدة"],
+    he: ["בראש הדף","מספר החלון","לשונית העזרה","הודעת מייל חדשה"],
+  };
+  for (const locale of locales) {
+    const [picker, number, tab, retry] = evidence[locale];
+    const page = desktopHelpHtml(locale, agentHostIds, images);
+    for (const text of [picker, number, tab, retry]) assert.ok(page.includes(text), locale + " " + text);
+    assert.doesNotMatch(page, /Send sign-in code|Send a new email|Sign in and connect EditorLM|Connect this account to the app|Sign in with another account|Open the editor again|Continue without enabling OCR/);
+    const guidance = [helpTopicMessages.browserText, helpTopicMessages.scansText].map(entry => entry[locale]).join(" ");
+    assert.doesNotMatch(guidance, /in English|English account|en anglais|en inglés|باللغة الإنجليزية|באנגלית/);
+  }
+});
+
 test("all five desktop guides are local, use one native five-way selector and keep Hebrew images scoped", () => {
   for (const locale of locales) {
     const page = desktopHelpHtml(locale, agentHostIds, images);
@@ -81,9 +99,8 @@ test("all five desktop guides are local, use one native five-way selector and ke
     const body = page.slice(page.indexOf("<body>"), page.indexOf("<script nonce="));
     assert.doesNotMatch(body, /\{\w+\}|`/);
     for (const label of ["Sign in with ChatGPT", "Use device code", "Trust folder", "Claude.ai Subscription", "Continue in browser",
-      "Authorize", "Continue with GitHub", "Send sign-in code", "Send a new email", "Sign in and connect EditorLM", "Connect this account to the app",
-      "Sign in with another account", "Open the editor again", "Approve OCR and connect", "Continue without enabling OCR",
-      "OCR processing approval", "Microsoft Azure Document Intelligence", "sources/", "sources/templates/", "work/"]) {
+      "Authorize", "Continue with GitHub", "Approve OCR and connect",
+      "Microsoft Azure Document Intelligence", "sources/", "sources/templates/", "work/"]) {
       assert.ok(body.includes(`<bdi dir="ltr">${label}</bdi>`), locale + " · " + label);
     }
     for (const topic of ["start", "workspace", "sources", "agent", "word", "template", "account"]) {

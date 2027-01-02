@@ -1,7 +1,7 @@
 import { helpMarkup, helpTerms } from "./helpMessages.js";
 import { message, type InterfaceLocale, type MessageTable } from "./interfaceLocale.js";
 
-/** Titles and short steps used by the existing Help topic viewer. The browser controls stay in English. */
+/** The website has its own language picker. Keep only the approved consent button in its original language. */
 export const helpTopicMessages = {
   next: { en: "Next", he: "הבא", fr: "Suivant", es: "Siguiente", ar: "التالي" },
   previous: { en: "Previous", he: "הקודם", fr: "Précédent", es: "Anterior", ar: "السابق" },
@@ -83,21 +83,21 @@ export const helpTopicMessages = {
     en: "Scanned pages and OCR", he: "סריקות וזיהוי טקסט (OCR)", fr: "Pages numérisées et OCR", es: "Páginas escaneadas y OCR", ar: "الصفحات الممسوحة ضوئيًا والتعرّف على النص (OCR)",
   },
   scansText: {
-    en: "EditorLM keeps usable text. With approval, it sends selected page images to {azure} for OCR. The English account page shows the processing region. Originals stay in your workspace. Automatic recognition handles mixed languages independently of your writing language. No language pack is needed.",
-    he: "EditorLM שומר את הטקסט השמיש. באישורך הוא שולח את תמונות העמודים שנבחרו לזיהוי טקסט בשירות {azure}. אזור העיבוד מוצג בדף החשבון באנגלית. המקור נשאר בסביבת העבודה. הזיהוי האוטומטי מתאים גם לשילוב שפות ואינו תלוי בשפת הכתיבה. אין צורך בחבילת שפה.",
-    fr: "EditorLM conserve le texte exploitable. Avec votre accord, il envoie les images des pages sélectionnées à {azure} pour la reconnaissance de texte. La page du compte en anglais indique la région de traitement. Les originaux restent dans votre espace de travail. La détection automatique reconnaît plusieurs langues, quelle que soit votre langue de rédaction. Aucun module linguistique n’est nécessaire.",
-    es: "EditorLM conserva el texto utilizable. Con su aprobación, envía imágenes de las páginas seleccionadas a {azure} para reconocer el texto. La página de la cuenta en inglés indica la región de procesamiento. Los originales permanecen en su espacio de trabajo. La detección automática admite varios idiomas independientemente del idioma de redacción. No se necesita un paquete de idioma.",
-    ar: "يحتفظ EditorLM بالنص القابل للاستخدام. بموافقتك، يرسل صور الصفحات المحدّدة إلى {azure} للتعرّف على النص. تظهر منطقة المعالجة في صفحة الحساب باللغة الإنجليزية. تبقى الملفات الأصلية في مساحة عملك. يمكن للتعرّف التلقائي التعامل مع عدة لغات بصرف النظر عن لغة الكتابة. لا حاجة إلى حزمة لغة.",
+    en: "EditorLM keeps usable text. With approval, it sends selected page images to {azure} for OCR. The account page shows the processing region. Originals stay in your workspace. Automatic recognition handles mixed languages independently of your writing language. No language pack is needed.",
+    he: "EditorLM שומר את הטקסט השמיש. באישורך הוא שולח את תמונות העמודים שנבחרו לזיהוי טקסט בשירות {azure}. אזור העיבוד מוצג בדף החשבון. המקור נשאר בסביבת העבודה. הזיהוי האוטומטי מתאים גם לשילוב שפות ואינו תלוי בשפת הכתיבה. אין צורך בחבילת שפה.",
+    fr: "EditorLM conserve le texte exploitable. Avec votre accord, il envoie les images des pages sélectionnées à {azure} pour la reconnaissance de texte. La page du compte indique la région de traitement. Les originaux restent dans votre espace de travail. La détection automatique reconnaît plusieurs langues, quelle que soit votre langue de rédaction. Aucun module linguistique n’est nécessaire.",
+    es: "EditorLM conserva el texto utilizable. Con su aprobación, envía imágenes de las páginas seleccionadas a {azure} para reconocer el texto. La página de la cuenta indica la región de procesamiento. Los originales permanecen en su espacio de trabajo. La detección automática admite varios idiomas independientemente del idioma de redacción. No se necesita un paquete de idioma.",
+    ar: "يحتفظ EditorLM بالنص القابل للاستخدام. بموافقتك، يرسل صور الصفحات المحدّدة إلى {azure} للتعرّف على النص. تظهر منطقة المعالجة في صفحة الحساب. تبقى الملفات الأصلية في مساحة عملك. يمكن للتعرّف التلقائي التعامل مع عدة لغات بصرف النظر عن لغة الكتابة. لا حاجة إلى حزمة لغة.",
   },
   scanPermission: {
     en: "Choose whether to allow OCR", he: "בחירה אם לאשר זיהוי טקסט", fr: "Autoriser ou refuser l’OCR", es: "Decidir si autoriza el OCR", ar: "اختيار السماح بالتعرّف على النص أو رفضه",
   },
   scanPermissionText: {
-    en: "When connecting, read the terms. If offered, choose {approveOcr} to allow OCR or {skipOcr} to continue with available text. You can review this later under {myAccount}, then {ocrApproval}. Approval alone sends no pages.",
-    he: "בעת החיבור קוראים את התנאים. אם מוצעת בחירה, אפשר לאשר זיהוי דרך {approveOcr} או להמשיך עם הטקסט הזמין דרך {skipOcr}. ניתן לבדוק זאת בהמשך תחת {myAccount} ואז {ocrApproval}. האישור עצמו אינו שולח עמודים.",
-    fr: "Lors de la connexion, lisez les conditions. Si le choix est proposé, sélectionnez {approveOcr} pour autoriser l’OCR ou {skipOcr} pour continuer avec le texte disponible. Vous pourrez revoir cette option dans {myAccount}, puis {ocrApproval}. L’accord seul n’envoie aucune page.",
-    es: "Al conectar la cuenta, lea las condiciones. Si se ofrece la opción, elija {approveOcr} para autorizar el OCR o {skipOcr} para continuar con el texto disponible. Puede revisarlo después en {myAccount} y luego en {ocrApproval}. La aprobación por sí sola no envía páginas.",
-    ar: "اقرأ الشروط عند الربط. إذا ظهر الخياران، فاختر {approveOcr} للسماح بالتعرّف على النص أو {skipOcr} للمتابعة بالنص المتاح. يمكنك مراجعة ذلك لاحقًا ضمن {myAccount} ثم {ocrApproval}. لا تُرسل أي صفحة بمجرّد الموافقة.",
+    en: "Read the terms when connecting. If offered, choose {approveOcr} to allow OCR or continue with the available text. You can review OCR processing approval later in My Account. Approval alone sends no pages.",
+    he: "קראו את התנאים בעת החיבור. אם מוצעת בחירה, אפשר לאשר זיהוי טקסט באמצעות {approveOcr} או להמשיך עם הטקסט הזמין. בהמשך אפשר לעיין ב״אישור עיבוד OCR״ תחת ״החשבון שלי״. האישור עצמו אינו שולח עמודים.",
+    fr: "Lors de la connexion, lisez les conditions. Si le choix est proposé, sélectionnez {approveOcr} pour autoriser l’OCR ou continuez avec le texte disponible. Vous pourrez revoir l’autorisation du traitement par OCR dans « Mon compte ». L’accord seul n’envoie aucune page.",
+    es: "Lea las condiciones al conectar la cuenta. Si se ofrece la opción, elija {approveOcr} para autorizar el OCR o continúe con el texto disponible. Después podrá revisar la autorización del procesamiento por OCR en «Mi cuenta». La aprobación por sí sola no envía páginas.",
+    ar: "اقرأ الشروط عند الربط. إذا ظهر الخيار، فاختر {approveOcr} للسماح بالتعرّف على النص أو تابع بالنص المتاح. يمكنك لاحقًا مراجعة الموافقة على معالجة النصوص بالتعرّف الضوئي على الحروف (OCR) في «حسابي». لا تُرسل أي صفحة بمجرّد الموافقة.",
   },
   scanProblem: {
     en: "A scan is missing or hard to read", he: "סריקה חסרה או קשה לקריאה", fr: "Numérisation absente ou peu lisible", es: "Falta un escaneo o es difícil de leer", ar: "صفحة ممسوحة ضوئيًا مفقودة أو صعبة القراءة",
@@ -300,41 +300,38 @@ export const helpTopicMessages = {
     ar: "يمكنك تغيير اللغة في أي وقت. يتولّى EditorLM تثبيت المساعدين. سجّل الدخول إلى كل مساعد في لوحته.",
   },
   languagesText: {
-    en: "In EditorLM Settings, choose the display language, the language of the assistant’s replies and the writing language separately. The language picker here applies only to this Help tab. The editor and each assistant control their own menus and sign-in screens.",
-    he: "בהגדרות EditorLM בוחרים בנפרד את שפת התצוגה, את שפת התשובות של הסוכן ואת שפת הכתיבה. בורר השפה כאן משפיע רק על לשונית העזרה הזו. העורך וכל סוכן קובעים את השפה בתפריטים ובמסכי הכניסה שלהם.",
-    fr: "Dans les paramètres d’EditorLM, choisissez séparément la langue d’affichage, celle des réponses de l’assistant et celle de rédaction. Le sélecteur ici concerne uniquement cet onglet d’aide. L’éditeur et chaque assistant gèrent la langue de leurs menus et écrans de connexion.",
-    es: "En la configuración de EditorLM, elija por separado el idioma de la interfaz, el de las respuestas del asistente y el de redacción. El selector de esta pestaña solo cambia el idioma de la ayuda. El editor y cada asistente controlan sus menús y pantallas de acceso.",
-    ar: "اختر في إعدادات EditorLM لغة الواجهة ولغة ردود المساعد ولغة الكتابة كلًّا على حدة. يغيّر محدّد اللغة هنا لغة علامة تبويب المساعدة هذه فقط. يتحكّم المحرّر وكل مساعد في لغة قوائمه وشاشات تسجيل الدخول الخاصة به.",
+    en: "In EditorLM Settings, choose separate languages for the interface, the assistant’s replies and your writing. The picker here changes only this Help tab. The website has its own language picker. The editor and each assistant control their own menus and sign-in screens.",
+    he: "בהגדרות EditorLM בוחרים בנפרד את שפת הממשק, את שפת התשובות של הסוכן ואת שפת הכתיבה. הבורר כאן משפיע רק על לשונית העזרה הזו. לאתר יש בורר שפה משלו. העורך וכל סוכן קובעים את שפת התפריטים ומסכי הכניסה שלהם.",
+    fr: "Dans les paramètres d’EditorLM, choisissez séparément la langue de l’interface, celle des réponses de l’assistant et celle de rédaction. Le sélecteur ici concerne uniquement cet onglet d’aide. Le site dispose de son propre sélecteur de langue. L’éditeur et chaque assistant gèrent la langue de leurs menus et écrans de connexion.",
+    es: "En la configuración de EditorLM, elija por separado el idioma de la interfaz, el de las respuestas del asistente y el de redacción. El selector de esta pestaña solo cambia el idioma de la ayuda. El sitio web tiene su propio selector de idioma. El editor y cada asistente controlan sus menús y pantallas de acceso.",
+    ar: "اختر في إعدادات EditorLM لغة الواجهة ولغة ردود المساعد ولغة الكتابة كلًّا على حدة. يغيّر محدّد اللغة هنا لغة علامة تبويب المساعدة هذه فقط. للموقع محدّد لغة خاص به. يتحكّم المحرّر وكل مساعد في لغة قوائمه وشاشات تسجيل الدخول الخاصة به.",
   },
   browser: {
     en: "Connect your EditorLM account", he: "חיבור חשבון EditorLM", fr: "Connecter votre compte EditorLM", es: "Conectar su cuenta de EditorLM", ar: "ربط حساب EditorLM",
   },
   browserText: {
-    en: "The account site is in English. If asked, choose {sendCode} and enter the latest code in the same browser. Check the email address and window number before confirming with {signConnect} or {connect}, whichever appears. For the wrong account, choose {anotherAccount}.",
-    he: "אתר החשבון באנגלית. אם התבקשת, בחר {sendCode} והזן את הקוד האחרון באותו דפדפן. בדוק את כתובת המייל ומספר החלון לפני אישור ב־{signConnect} או ב־{connect}, בהתאם לכפתור שמופיע. אם מופיע חשבון אחר, בחר {anotherAccount}.",
-    fr: "Le site du compte est en anglais. Si nécessaire, choisissez {sendCode} et saisissez le dernier code dans le même navigateur. Vérifiez l’adresse e-mail et le numéro de fenêtre avant de choisir {signConnect} ou {connect}, selon le bouton affiché. Si le compte est incorrect, choisissez {anotherAccount}.",
-    es: "El sitio de la cuenta está en inglés. Si se le pide, elija {sendCode} e introduzca el último código en el mismo navegador. Verifique la dirección de correo y el número de ventana antes de elegir {signConnect} o {connect}, según el botón que aparezca. Si la cuenta es incorrecta, elija {anotherAccount}.",
-    ar: "موقع الحساب باللغة الإنجليزية. إذا طُلب منك ذلك، فاختر {sendCode} وأدخل أحدث رمز في المتصفح نفسه. تحقّق من البريد الإلكتروني ورقم النافذة قبل اختيار {signConnect} أو {connect} بحسب الزر الظاهر. إذا ظهر حساب آخر، فاختر {anotherAccount}.",
+    en: "To change the website language, use the picker at the top of the page if available. If prompted, request a sign-in code and enter the latest code in the same browser. Check your email address and window number before confirming the connection. If the account is wrong, sign in with a different one.",
+    he: "כדי לשנות את שפת האתר, השתמשו בבורר שבראש הדף אם הוא מופיע. אם נדרש קוד כניסה, בקשו אותו והזינו את הקוד האחרון באותו דפדפן. בדקו את כתובת המייל ואת מספר החלון לפני אישור החיבור. אם מופיע חשבון שגוי, היכנסו בחשבון אחר.",
+    fr: "Pour changer la langue du site, utilisez le sélecteur en haut de la page s’il est visible. Si nécessaire, demandez un code de connexion et saisissez le dernier code reçu dans le même navigateur. Vérifiez l’adresse e-mail et le numéro de fenêtre avant de confirmer la connexion. Si le compte est incorrect, connectez-vous avec un autre compte.",
+    es: "Para cambiar el idioma del sitio, use el selector de la parte superior de la página si aparece. Si se le solicita, pida un código de acceso e introduzca el último código recibido en el mismo navegador. Compruebe el correo electrónico y el número de ventana antes de confirmar la conexión. Si la cuenta es incorrecta, inicie sesión con otra.",
+    ar: "لتغيير لغة الموقع، استخدم محدّد اللغة أعلى الصفحة إن ظهر. إذا طُلب منك رمز تسجيل الدخول، فاطلبه وأدخل آخر رمز وصلك في المتصفّح نفسه. تحقّق من عنوان البريد الإلكتروني ورقم النافذة قبل تأكيد الربط. إذا ظهر حساب غير صحيح، فسجّل الدخول بحساب آخر.",
   },
   browserProblem: {
     en: "A code expired or the editor did not reopen", he: "הקוד פג או העורך לא נפתח מחדש",
     fr: "Code expiré ou éditeur qui ne se rouvre pas", es: "El código ha caducado o el editor no vuelve a abrirse", ar: "انتهاء صلاحية الرمز أو تعذّر فتح المحرّر مجددًا",
   },
   browserProblemText: {
-    en: "If the code failed, choose {resend} when available. For a mismatched window number or expired session, restart sign-in in the correct EditorLM window. To return from the browser, choose {reopen} if shown and wait for the app to finish connecting.",
-    he: "אם הקוד לא התקבל, בוחרים {resend} כשהאפשרות זמינה. אם מספר החלון אינו תואם או שהחיבור פג, מתחילים כניסה מחדש בחלון EditorLM הנכון. כדי לחזור מהדפדפן, בוחרים {reopen} אם הקישור מופיע וממתינים עד שהחיבור ביישום הושלם.",
-    fr: "Si le code ne fonctionne pas, choisissez {resend} dès que possible. Si le numéro de fenêtre ne correspond pas ou si la session a expiré, recommencez la connexion dans la bonne fenêtre EditorLM. Pour revenir du navigateur, choisissez {reopen} si ce lien apparaît, puis attendez la fin de la connexion.",
-    es: "Si falla el código, elija {resend} cuando esté disponible. Si el número de ventana no coincide o la sesión ha caducado, vuelva a iniciar sesión desde la ventana correcta de EditorLM. Para volver desde el navegador, elija {reopen} si aparece y espere a que la aplicación termine de conectarse.",
-    ar: "إذا لم يعمل الرمز، فاختر {resend} عند توفّره. إذا اختلف رقم النافذة أو انتهت صلاحية الجلسة، فابدأ تسجيل الدخول من جديد في نافذة EditorLM الصحيحة. للعودة من المتصفح، اختر {reopen} إن ظهر وانتظر حتى يكتمل الاتصال في التطبيق.",
+    en: "If the code fails, request a new email when that option appears. If the window number differs or the session expires, restart sign-in in the correct EditorLM window. To return from the browser, follow the link to reopen the editor if shown. Wait for the app to finish connecting.",
+    he: "אם הקוד לא עובד, בקשו הודעת מייל חדשה כשהאפשרות זמינה. אם מספר החלון אינו תואם או שהחיבור פג, התחילו כניסה מחדש בחלון EditorLM הנכון. כדי לחזור מהדפדפן, השתמשו בקישור לפתיחת העורך מחדש אם הוא מופיע והמתינו להשלמת החיבור ביישום.",
+    fr: "Si le code ne fonctionne pas, demandez un nouvel e-mail dès que possible. Si le numéro de fenêtre diffère ou si la session a expiré, recommencez la connexion dans la bonne fenêtre EditorLM. Dans le navigateur, suivez le lien pour rouvrir l’éditeur s’il apparaît, puis attendez la fin de la connexion.",
+    es: "Si falla el código, solicite otro correo cuando esté disponible esa opción. Si el número de ventana no coincide o la sesión ha caducado, vuelva a iniciar sesión desde la ventana correcta de EditorLM. Si el navegador muestra un enlace para volver a abrir el editor, sígalo y espere a que la aplicación termine de conectarse.",
+    ar: "إذا لم يعمل الرمز، فاطلب رسالة جديدة عندما يتاح الخيار. إذا اختلف رقم النافذة أو انتهت صلاحية الجلسة، فأعد تسجيل الدخول من نافذة EditorLM الصحيحة. للعودة من المتصفّح، اتبع رابط إعادة فتح المحرّر إن ظهر وانتظر حتى يكتمل الاتصال في التطبيق.",
   },
 } satisfies MessageTable;
 
 const terms = helpTerms({
   sources: "sources/", work: "work/", templates: "sources/templates/",
   azure: "Microsoft Azure Document Intelligence", approveOcr: "Approve OCR and connect",
-  skipOcr: "Continue without enabling OCR", myAccount: "My Account", ocrApproval: "OCR processing approval",
-  sendCode: "Send sign-in code", signConnect: "Sign in and connect EditorLM", connect: "Connect this account to the app", anotherAccount: "Sign in with another account",
-  resend: "Send a new email", reopen: "Open the editor again",
 });
 
 export type GuideLabel = Exclude<keyof typeof helpTopicMessages, "step" | "steps">;
