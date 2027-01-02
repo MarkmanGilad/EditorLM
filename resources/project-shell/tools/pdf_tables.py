@@ -10,6 +10,7 @@ import ctypes
 from dataclasses import dataclass, field
 import math
 import re
+import unicodedata
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as raw
@@ -23,23 +24,28 @@ _JOIN = 2.0
 _MAX_CELLS = 4096
 _MAX_SEGMENTS = 32000
 _MAX_CROSSINGS = 250000
-_RTL = re.compile(r'[\u0590-\u08ff\ufb1d-\ufeff]')
 _NUMBER = re.compile(r'^[\s(]*[+\-−]?\s*[$€₪£]?\s*\d')
 _SCALE = r'(?:אלף|אלפים|אלפי|מיליון|מיליונים|מיליוני|מיליארד|מיליארדים|מיליארדי|thousands?|millions?|billions?)'
 _CURRENCY = r'(?:ש(?:["״]|\x27\x27)ח|שקלים|USD|EUR|NIS|ILS|[₪$€£])'
 # A scale is part of a currency unit. Preserve the exact printed words and
 # the currency together, including a Hebrew ב prefix outside the unit.
 _UNIT = re.compile(
-    r'[%‰₪$€£]|(?:(?<![^\W\d_])|(?<=\bב))(?:' + _SCALE + r'(?:\s+' + _CURRENCY + r')?|'
+    r'[%٪‰₪$€£]|(?:(?<![^\W\d_])|(?<=\bב))(?:' + _SCALE + r'(?:\s+' + _CURRENCY + r')?|'
     + _CURRENCY + r'|ק["״]ג|ק["״]מ|ס["״]מ|מ["״]ר|מ["״]מ|מ["״]ג|'
     r'אחוזים|שעות|ימים|kg|mg|mm|km|cm|ml|kWh|°[CF])(?!\w)', re.I)
 _SCALE_PREFIX = re.compile(_SCALE + r'(?=\s|$)', re.I)
-_MULTIPLE_NUMBERS = re.compile(r'(?:[+\-−]?\d[\d,.]*%?\s+){2,}[+\-−]?\d[\d,.]*%?')
+_MULTIPLE_NUMBERS = re.compile(r'(?:[+\-−]?\d[\d,.٫٬]*[%٪]?\s+){2,}[+\-−]?\d[\d,.٫٬]*[%٪]?')
 
 
 # A single cell may print both an absolute amount and a percentage on
 # separate lines. Never apply just the last suffix to the entire cell.
-_QUANTITY = re.compile(r'(?<!\S)[+\-−]?\d+(?:[.,]\d+)*\s*(?P<unit>' + _UNIT.pattern + r')(?=\s|$)', re.I)
+_QUANTITY = re.compile(r'(?<!\S)[+\-−]?\d+(?:[.,٫٬]\d+)*\s*(?P<unit>' + _UNIT.pattern + r')(?=\s|$)', re.I)
+
+
+def has_rtl_letters(text):
+    """Arabic-Indic dates, punctuation and vowel signs alone do not determine the writing direction."""
+    return not text.isascii() and any(c.isalpha() and c != 'ـ' and unicodedata.bidirectional(c) in ('R', 'AL')
+                                      for c in text)
 
 
 class _Limit(Exception):
@@ -315,7 +321,9 @@ def _headers(cells):
     return depth
 
 
-_UNIT_COLUMN = {'unit', 'units', 'unit of measure', 'יחידה', 'יחידות', 'יחידת מידה', 'יחידות מידה'}
+_UNIT_COLUMN = {'unit', 'units', 'unit of measure', 'יחידה', 'יחידות', 'יחידת מידה', 'יחידות מידה',
+                'unité', 'unités', 'unité de mesure', 'unidad', 'unidades', 'unidad de medida',
+                'وحدة', 'الوحدة', 'وحدات', 'الوحدات', 'وحدة القياس', 'وحدات القياس'}
 
 
 def _labels(cells, width, depth, unit_cols, rtl):
@@ -432,7 +440,7 @@ def _associations(cells, slots, width, depth, stub, unit_cols):
                 parts = _parts(cell.text, units)
             if not parts:
                 cell.reason = 'table_unit_uncertain'
-        if units and not parts and not cell.reason and re.search(r'\d%?\s+[+\-−]?\d', cell.text):
+        if units and not parts and not cell.reason and re.search(r'\d[%٪]?\s+[+\-−]?\d', cell.text):
             cell.reason = 'table_unit_uncertain'
         if cell.reason:
             yield {'role': 'unresolved'}
@@ -490,7 +498,7 @@ def _read_grid(xs, ys, slots, glyphs, decode, bands, turn):
                  and c.text.strip().casefold() in _UNIT_COLUMN}
     # Determine direction from the header band independently of which cells
     # contain prose. A page of codes can have all numbers on its leading edge.
-    rtl = any(_RTL.search(c.text) for c in cells if c.row < (depth or 1))
+    rtl = any(has_rtl_letters(c.text) for c in cells if c.row < (depth or 1))
     stub = _labels(cells, width, depth, unit_cols, rtl)
     if rtl:
         for cell in cells:

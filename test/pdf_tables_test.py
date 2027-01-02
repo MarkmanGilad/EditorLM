@@ -195,7 +195,7 @@ class PdfTableTest(unittest.TestCase):
                 self.assertIn('20', text)
                 self.assertIn('table_header_changed', {w['reason'] for w in method['warnings']})
 
-    def _grid(self, rows):
+    def _grid(self, rows, alphabet=None):
         """Physical left-to-right cells, including a second page with separate glyphs."""
         def paint(commands, draw, separate):
             width = len(rows[0])
@@ -208,11 +208,26 @@ class PdfTableTest(unittest.TestCase):
             for r, row in enumerate(rows):
                 for c, word in enumerate(row):
                     draw(word, 57+170*c, 685-45*r)
-        digital_pdf(self.path, paint=paint)
+        digital_pdf(self.path, paint=paint, alphabet=alphabet)
         with PdfTextExtractor(read_pdf(self.path)[0]) as reader:
             for n in (1, 2):
                 text, meta = reader.page(n)
                 yield meta, values(text.splitlines(), meta)
+
+    def test_arabic_french_and_spanish_unit_columns_preserve_exact_literals(self):
+        for rows, direction, header, first, second in [
+            ([('الوحدة'[::-1], 'القيمة'[::-1], 'البيان'[::-1]), ('kg', '١٢٫٥', 'صباح'[::-1]),
+              ('٪', '٧٠', 'مساء'[::-1])], 'rtl', 'القيمة', 'صباح', 'مساء'),
+            ([('période', 'quantité', 'unité'), ('matin', '١٢٫٥', 'kg'), ('soir', '٧٠', '٪')],
+             'ltr', 'quantité', 'matin', 'soir'),
+            ([('período', 'cantidad', 'unidad'), ('mañana', '١٢٫٥', 'kg'), ('tarde', '٧٠', '٪')],
+             'ltr', 'cantidad', 'mañana', 'tarde'),
+        ]:
+            alphabet = ''.join(dict.fromkeys(c for row in rows for word in row for c in word if not c.isascii()))
+            with self.subTest(heading=header):
+                for meta, found in self._grid(rows, alphabet):
+                    self.assertEqual(meta['tables'][0]['direction'], direction)
+                    self.assertEqual(found, [('١٢٫٥', [header], first, 'kg'), ('٧٠', [header], second, '٪')])
 
     def test_trailing_notes_cannot_turn_identifier_codes_into_percentages(self):
         # A Hebrew code is on the right, its explanation on the left. An
