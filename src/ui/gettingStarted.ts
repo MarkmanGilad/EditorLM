@@ -41,7 +41,7 @@ export function gettingStartedHtml(locale: string, hosts: readonly AgentHost[] =
   ${editorGuideStyles}${userGuideStyles}${guide.css}
   .topic-title{font-size:24px;margin:0 0 8px}
   </style></head><body><main><div class="help-head"><p class="eyebrow">EditorLM</p><h1>${t("Help", "עזרה")}</h1><p class="hint">${t("Short topics with screenshots. For anything else, ask your assistant.", "נושאים קצרים עם צילומי מסך. לכל שאלה אחרת, שאל את הסוכן.")}</p>
-    <button type="button" class="plain" data-command="credit-prices">${t("Transcription prices", "מחירון תמלול")}</button></div>
+    <button type="button" class="plain" data-command="credit-prices">${t("Transcription prices", "מחירון תמלול (באנגלית)")}</button></div>
   <nav class="topics" aria-label="${t("Help topics", "נושאי עזרה")}"><button type="button" class="topic" data-topic="start" aria-controls="topic-start" aria-pressed="true"><span class="num">1</span><strong>${t("Getting started", "תחילת העבודה")}</strong><small>${t("Where each file goes, and how to reach your assistant.", "היכן שמים כל קובץ, ואיך פונים לסוכן.")}</small><span class="count">${t("1 page", "דף אחד")}</span></button>${guide.tiles}</nav>
   <section class="topic-panel" id="topic-start" data-panel="start"><header><h2 class="topic-title">${t("Getting started with your sources", "תחילת העבודה עם המקורות")}</h2><section class="explorer-notice" aria-labelledby="explorer-title"><h2 id="explorer-title">${explorerIcon}${t("First: show your project folders", "הצעד הראשון: הצגת תיקיות הפרויקט")}</h2>
   <p>${t("Click the Explorer icon in the side bar to see your project folders and add your sources to", "לחץ על סמל סייר הקבצים (Explorer) בסרגל הצד כדי לראות את תיקיות הפרויקט ולהוסיף מקורות אל")} <code>sources/</code>.</p>

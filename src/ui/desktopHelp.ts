@@ -99,7 +99,7 @@ export function desktopHelpHtml(locale: string, hosts: readonly AgentHost[], ima
     }
     </style></head><body><main>
     <header class="help-head"><h1>${t("Help", "עזרה")}</h1>
-      <button type="button" class="plain" data-command="credit-prices">${t("Transcription prices", "מחירון תמלול")}</button>
+      <button type="button" class="plain" data-command="credit-prices">${t("Transcription prices", "מחירון תמלול (באנגלית)")}</button>
       <button type="button" class="plain" data-command="help-language" lang="${he?"en":"he"}">${he?"English":"עברית"}</button>
       <button type="button" class="plain" data-command="close">${t("Close", "סגירה")}</button></header>
     <nav class="topics" data-directory hidden aria-label="${t("Help topics","נושאי עזרה")}">

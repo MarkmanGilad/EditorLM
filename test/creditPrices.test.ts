@@ -16,6 +16,7 @@ function prices(read: (signal: AbortSignal) => Promise<TranscriptionRates>) {
   const timers = new Set<() => void>();
   function createWebviewPanel(id: string, title: string, _where: number, options: import("vscode").WebviewOptions) {
     assert.equal(id, "editorlm.creditPrices");
+    assert.equal(title, "EditorLM price list");
     assert.equal(options.enableCommandUris, false);
     assert.equal(options.localResourceRoots?.length, 0);
     const page = { title, visible: true, reveals: 0, reveal() { this.reveals++; },
@@ -53,14 +54,14 @@ test("the palette shows one localized price command and both Help pages open the
   for (const locale of ["en", "he"]) {
     const id = locale === "he" ? "editorlm.creditPricesHe" : "editorlm.creditPrices";
     const item = commands.find((c: { command: string }) => c.command === id);
-    assert.match(item.title, locale === "he" ? /מחירון תמלול/ : /transcription credit price list/i);
+    assert.match(item.title, locale === "he" ? /מחירון תמלול בקרדיטים \(באנגלית\)/ : /transcription credit price list/i);
     assert.doesNotMatch(item.title, locale === "he" ? /[a-z]/i : /[א-ת]/);
     const visible = manifest.menus.commandPalette.filter((c: { command: string }) => c.command === id);
     assert.equal(visible.length, 1);
     assert.equal(visible[0].when, locale === "he" ? "editorlm.interfaceLocale == he" : "editorlm.interfaceLocale != he");
     for (const page of [desktopHelpHtml(locale, []), gettingStartedHtml(locale)]) {
       assert.equal(page.match(/data-command="credit-prices"/g)?.length, 1);
-      assert.match(page, locale === "he" ? />מחירון תמלול</ : />Transcription prices</);
+      assert.match(page, locale === "he" ? />מחירון תמלול \(באנגלית\)</ : />Transcription prices</);
       assert.doesNotMatch(page, /microcreditsPerMinute|Credits per minute of audio|קרדיטים לדקת שמע/);
       const button = { dataset: { command: "credit-prices" }, onclick() {} };
       const actions: string[] = [];
@@ -76,7 +77,32 @@ test("the palette shows one localized price command and both Help pages open the
   }
 });
 
-test("registration is passive, prices are exact, reopening reuses one localized panel, disabled never means free", async () => {
+function assertEnglishPage(page: { title: string; webview: { html: string } }) {
+  const body = page.webview.html;
+  assert.equal(page.title, "EditorLM price list");
+  assert.match(body, /<html lang="en" dir="ltr">/);
+  assert.doesNotMatch(body, /[א-ת]|dir="rtl"|<a\s|https?:/);
+  assert.ok(body.includes("Each AI provider sets its own prices for agent use. EditorLM does not set those prices."));
+  assert.match(body, /audio track of a video/);
+  assert.match(body, /My Account.*Credit history.*OCR charges.*Embedding usage details.*indexing charges/);
+}
+
+test("every language opens one English page even when rates are unavailable", async () => {
+  let calls = 0;
+  const ui = prices(async () => { calls++; return { openai: null, azure: null }; });
+  for (const locale of ["he", "en", "es", "fr", "ar", undefined]) {
+    ui.open(locale);
+    assertEnglishPage(ui.pages[0]);
+    await tick();
+    assertEnglishPage(ui.pages[0]);
+    assert.equal(ui.pages[0].webview.html.match(/>Unavailable</g)?.length, 2);
+    assert.match(ui.pages[0].webview.html, />Refresh prices</);
+  }
+  assert.equal(ui.pages.length, 1);
+  assert.equal(calls, 6);
+});
+
+test("registration is passive, prices are exact, reopening reuses one English panel, disabled never means free", async () => {
   const responses = [{ openai: "1", azure: "999999999999999999" }, { openai: null, azure: "1250000" },
     { openai: "1000000", azure: null }, { openai: null, azure: null }];
   const ui = prices(async () => responses.shift()!);
@@ -84,21 +110,23 @@ test("registration is passive, prices are exact, reopening reuses one localized 
   assert.equal(responses.length, 4);
   ui.open("he");
   const page = ui.pages[0];
-  assert.match(page.webview.html, /טוען/);
+  assertEnglishPage(page);
+  assert.match(page.webview.html, /Loading prices/);
   await tick();
-  const he = page.webview.html;
-  assert.match(he, /lang="he" dir="rtl"/);
-  assert.match(he, /קרדיטים לדקת שמע/);
-  assert.match(he, /OpenAI.*>0\.000001</);
-  assert.match(he, /Microsoft Azure.*>999999999999\.999999</);
-  const policy = /default-src 'none'; form-action 'none'; style-src 'nonce-([^']+)'; script-src 'nonce-\1';/.exec(he)!;
-  assert.ok(policy && he.includes('<script nonce="' + policy[1] + '">'));
-  assert.doesNotMatch(he, /fetch\(|https?:|command:|localStorage|<input|<form|embedding|OCR/);
+  const body = page.webview.html;
+  assertEnglishPage(page);
+  assert.match(body, /Credits per minute of audio/);
+  assert.match(body, /OpenAI.*>0\.000001</);
+  assert.match(body, /Microsoft Azure.*>999999999999\.999999</);
+  const policy = /default-src 'none'; form-action 'none'; style-src 'nonce-([^']+)'; script-src 'nonce-\1';/.exec(body)!;
+  assert.ok(policy && body.includes('<script nonce="' + policy[1] + '">'));
+  assert.doesNotMatch(body, /fetch\(|https?:|command:|localStorage|<input|<form|microcredits|per page|per token/i);
+  assert.equal(body.match(/<td>/g)?.length, 2);
   ui.open("bad-locale");
   await tick();
   assert.equal(ui.pages.length, 1);
   assert.equal(page.reveals, 1);
-  assert.equal(page.title, "Transcription credit prices");
+  assertEnglishPage(page);
   assert.doesNotMatch(page.webview.html, /[א-ת]/);
   assert.match(page.webview.html, /OpenAI.*>Unavailable</);
   assert.match(page.webview.html, /Microsoft Azure.*>1\.25</);
@@ -116,7 +144,7 @@ test("registration is passive, prices are exact, reopening reuses one localized 
   assert.match(page.webview.html, /Microsoft Azure.*>Unavailable</);
   ui.open("he");
   await tick();
-  assert.equal(page.webview.html.match(/>לא זמין</g)?.length, 2);
+  assert.equal(page.webview.html.match(/>Unavailable</g)?.length, 2);
   assert.doesNotMatch(page.webview.html, />0</);
   assert.equal(ui.timers.size, 0);
 });
@@ -135,6 +163,7 @@ test("account changes, stale responses, timeouts and closing never restore obsol
   ui.account.displaySessionRevision++;
   pending[1].finish(rates); pending[0].finish(rates);
   await tick();
+  assertEnglishPage(page);
   assert.match(page.webview.html, /Account details changed/);
   assert.doesNotMatch(page.webview.html, /3\.79/);
   ui.open(); ui.open("he");
@@ -149,6 +178,7 @@ test("account changes, stale responses, timeouts and closing never restore obsol
   assert.ok(pending[4].signal.aborted);
   pending[4].finish(rates);
   await tick();
+  assertEnglishPage(page);
   assert.match(page.webview.html, /Try again/);
   page.message("refresh");
   page.dispose();
@@ -171,7 +201,8 @@ test("only validated numerical rates, never response metadata or errors, can rea
   const failed = prices(async () => { throw Error("server/private-fixture"); });
   failed.open("he");
   await tick();
-  assert.match(failed.pages[0].webview.html, /ניסיון חוזר/);
+  assertEnglishPage(failed.pages[0]);
+  assert.match(failed.pages[0].webview.html, /Try again/);
   assert.doesNotMatch(failed.pages[0].webview.html, /private-fixture|server|<table/);
 });
 
