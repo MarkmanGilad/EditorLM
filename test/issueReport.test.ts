@@ -226,12 +226,19 @@ test("both approval paths show one line only and never turn silence or stale res
   }
 });
 
-test("compiled native bridge prompts only for the two fixed questions in the selected trusted project", async () => {
+test("native bridge accepts only the two fixed requests and shows the privacy question in the current interface language", async () => {
   const compiled = await readFile("out/src/integrations/editorLmBridge.js", "utf8");
   const start = compiled.indexOf("async function handleBridgeLine(");
   const end = compiled.indexOf("async function handleWorkspaceBridgeRequest(", start);
   assert.ok(start >= 0 && end > start);
   const workspace = { isTrusted: true, workspaceFolders: [{ uri: { fsPath: "fixture" } }] };
+  const questions = {
+    ...issueQuestion,
+    fr: "Envoyer un rapport sur ce problème ? Il ne contient que des informations techniques, sans données personnelles ni contenu des documents ou des conversations.",
+    es: "¿Enviar un informe sobre este problema? Solo incluye información técnica, sin datos personales ni contenido de documentos o conversaciones.",
+    ar: "هل تريد إرسال تقرير عن هذه المشكلة؟ يتضمن التقرير معلومات تقنية فقط، من دون بيانات شخصية أو محتوى المستندات أو المحادثات.",
+  };
+  const shown = new Map<string, string>();
   let locale = "en", allow = false, prompts = 0;
   let changed: (() => void) | undefined;
   let switchDuringPrompt = false;
@@ -242,7 +249,8 @@ test("compiled native bridge prompts only for the two fixed questions in the sel
       return {dispose() { changed = undefined; }};
     }},
     vscode: { workspace, window: { showInformationMessage: async (message: string, options: {modal: boolean}, action: string) => {
-      assert.equal(message, locale === "he" ? issueQuestion.he : issueQuestion.en);
+      if (shown.has(locale)) assert.equal(message, shown.get(locale));
+      shown.set(locale, message);
       assert.equal(options.modal, true);
       assert.deepEqual(Object.keys(options), ["modal"]);
       assert.equal(action, desktopMessages.desktopText(locale, "sendReport"));
@@ -259,7 +267,9 @@ test("compiled native bridge prompts only for the two fixed questions in the sel
   const request = (host: string, summary: string) => handle(JSON.stringify({
     method: "confirm_issue_report", secret: "fixture-key", projectRoot: "fixture", host, params: { summary },
   }), "fixture-key", {}, { globalState: { get: () => assert.fail("a previous project's language cannot control this prompt") } });
-  await assert.rejects(request("codex", "legacy free text"), /invalid_tool_request/);
+  for (const summary of ["legacy free text", questions.fr, questions.es, questions.ar]) {
+    await assert.rejects(request("codex", summary), /invalid_tool_request/);
+  }
   await assert.rejects(request("unknown", issueQuestion.en), /invalid_tool_request/);
   workspace.isTrusted = false;
   await assert.rejects(request("codex", issueQuestion.en), /workspace_trust_required/);
@@ -267,17 +277,20 @@ test("compiled native bridge prompts only for the two fixed questions in the sel
   workspace.isTrusted = true;
   for (const host of ["codex", "claude-code", "github-copilot"]) {
     for (locale of locales) {
-      allow = false;
-      assert.equal(await request(host, issueQuestion.en), "decline");
-      allow = true;
-      assert.equal(await request(host, issueQuestion.he), "accept");
+      for (const summary of [issueQuestion.en, issueQuestion.he]) {
+        allow = false;
+        assert.equal(await request(host, summary), "decline");
+        allow = true;
+        assert.equal(await request(host, summary), "accept");
+        switchDuringPrompt = true;
+        assert.equal(await request(host, summary), "decline");
+        switchDuringPrompt = false;
+      }
       assert.equal(changed, undefined);
     }
   }
-  assert.equal(prompts, 30);
-  switchDuringPrompt = true;
-  assert.equal(await request("codex", issueQuestion.en), "decline");
-  assert.equal(changed, undefined);
+  assert.equal(prompts, 90);
+  assert.deepEqual(Object.fromEntries(shown), questions);
 });
 
 test("a definitive refusal retires the attempt even after a lost receipt", async () => {

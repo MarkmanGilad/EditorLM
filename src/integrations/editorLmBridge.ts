@@ -188,7 +188,7 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
       let replaced = false;
       const language = onInterfaceLocaleChanged(() => { replaced = true; });
       try {
-        const answer = await vscode.window.showInformationMessage(locale === "he" ? issueQuestion.he : issueQuestion.en,
+        const answer = await vscode.window.showInformationMessage(desktopText(locale, "reportQuestion"),
           { modal: true }, action);
         return !replaced && answer === action ? "accept" : "decline";
       } finally { language.dispose(); }
