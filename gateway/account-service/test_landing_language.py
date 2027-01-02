@@ -96,3 +96,15 @@ class PublicHomepageTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r"<button\b[^>]*\bdisabled\b", self.response.text)), 2)
         self.assertNotIn("<form", self.response.text)
         self.assertNotIn("?ui_lang", self.response.text)
+
+    def test_plan_pages_are_public_without_making_account_or_nested_routes_public(self):
+        for path in ("/pricing", "/terms", "/privacy"):
+            response = self.client.get(self.public + path)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            self.assertIn("default-src 'none'", response.headers["content-security-policy"])
+            self.assertNotIn("set-cookie", response.headers)
+            for private in (path + "/account", path + "-other"):
+                redirect = self.client.get(self.public + private)
+                self.assertEqual(redirect.status_code, 307)
+                self.assertEqual(redirect.headers["location"], "https://app.editorlm.com" + private)

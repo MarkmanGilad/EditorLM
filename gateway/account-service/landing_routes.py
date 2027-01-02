@@ -9,6 +9,7 @@ from brand import logo
 
 DESKTOP_DOWNLOAD_URL = "https://account.editorlm.com/download"
 DOWNLOAD_PLATFORMS = frozenset(("windows", "macos"))
+PUBLIC_PLAN_PAGES = ("/pricing", "/terms", "/privacy")
 
 
 def register_landing_routes(app, account_origin, page):
@@ -24,6 +25,20 @@ def register_landing_routes(app, account_origin, page):
         if request.url.hostname == "app.editorlm.com":
             return RedirectResponse("https://editorlm.com/", 308)
         return HTMLResponse(content)
+
+    # The public plan preview is independent of account consent and checkout.
+    def plan_page(path):
+        document = (folder / (path[1:] + ".html")).read_text(encoding="utf-8").replace("{{logo}}", logo("/"))
+
+        def show(request: Request):
+            if request.url.hostname == "app.editorlm.com":
+                return RedirectResponse("https://editorlm.com" + path, 308)
+            return HTMLResponse(document)
+
+        return show
+
+    for path in PUBLIC_PLAN_PAGES:
+        app.get(path, name="desktop_" + path[1:], include_in_schema=False)(plan_page(path))
 
     @app.get("/download", include_in_schema=False)
     def download(request: Request):

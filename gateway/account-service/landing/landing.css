@@ -258,3 +258,50 @@ html:lang(ar) :is(h1,h2,h3,.kicker) { letter-spacing: normal; line-height: 1.35;
   .hero-action .fineprint { margin: 0; }
 }
 @media (max-width: 520px) { .hero-actions { grid-template-columns: minmax(0, 1fr); } }
+
+/* Public Desktop Personal information. No checkout controls. */
+.plan-page { background: radial-gradient(ellipse 62% 440px at 90% 4%, #e8efff, transparent), var(--bg); }
+.plan-page .topnav a[aria-current] { color: var(--blue); text-decoration: underline; text-underline-offset: 6px; }
+.plan-page main a { text-underline-offset: 3px; }
+.plan-main { max-width: 860px; padding-block: clamp(32px, 5vw, 64px) 52px; overflow-wrap: anywhere; }
+.plan-main h1 { font-size: clamp(34px, 4.2vw, 50px); letter-spacing: -.035em; }
+.plan-main h2 { font-size: clamp(21px, 2.3vw, 25px); line-height: 1.25; }
+.plan-main h3 { font-size: 18px; margin-block: 22px 6px; }
+.plan-status { display: flex; gap: 4px 12px; flex-wrap: wrap; align-items: center; margin-block-end: 16px; font-size: 15px; font-weight: 700; color: var(--blue); }
+.plan-status span { font-weight: 500; color: var(--muted); }
+.plan-lead { margin-block-start: 14px; font-size: clamp(17px, 1.8vw, 20px); color: var(--muted); }
+.plan-offer, .plan-policy {
+  margin-block-start: 30px; background: var(--card); border: 1px solid var(--line);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.plan-offer { display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.45fr); overflow: hidden; }
+.plan-price, .plan-allowance, .plan-policy { padding: clamp(22px, 3.2vw, 36px); }
+.plan-price {
+  display: flex; flex-direction: column; justify-content: center; color: #eef3ff;
+  background: radial-gradient(ellipse at 100% 0, #294795, transparent 75%), var(--navy);
+}
+.plan-price h2 { color: #fff; font-size: 18px; }
+.plan-price p { margin-block-start: 5px; }
+.plan-price h2 + p { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin-block: 16px 10px; }
+.plan-price strong { color: #ffce78; font-size: clamp(54px, 5.2vw, 70px); line-height: 1; letter-spacing: -.055em; }
+.plan-allowance p, .plan-policy h2 + p, .plan-policy p + p, .plan-copy p, .plan-columns p { margin-block-start: 10px; }
+.plan-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 44px; margin-block-start: 36px; }
+.plan-columns h2, .plan-copy h2 { font-size: 21px; }
+.plan-columns a { display: inline-block; margin-block-start: 8px; }
+.plan-policy { border-block-start: 4px solid var(--blue); }
+.plan-copy { max-width: 75ch; margin-block-start: 32px; }
+.plan-copy section + section { margin-block-start: 26px; }
+.plan-links {
+  display: flex; flex-wrap: wrap; gap: 10px 26px; margin-block-start: 32px; padding-block-start: 22px;
+  border-block-start: 1px solid #ced7ea; font-weight: 600;
+}
+.plan-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; overflow-wrap: anywhere; }
+@media (min-width: 761px) and (max-width: 1200px) {
+  html { scroll-padding-top: 170px; }
+  .plan-page .topnav { width: auto; margin: 0 0 0 auto; order: 0; }
+}
+@media (max-width: 760px) {
+  .plan-offer, .plan-columns { grid-template-columns: minmax(0, 1fr); }
+  .plan-links { flex-direction: column; align-items: flex-start; }
+  .plan-footer { flex-direction: column; }
+}

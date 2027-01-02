@@ -2,6 +2,10 @@
   const messages = {
     "description": ["Write from your own sources in a local project folder with EditorLM Desktop. Work with your choice of AI.","Avec EditorLM Desktop, rédigez à partir de vos sources dans un dossier de projet sur votre ordinateur. Choisissez votre assistant IA.","Escriba a partir de sus propias fuentes en una carpeta local de EditorLM Desktop. Elija su asistente de IA.","اكتب بالاستناد إلى مصادرك في مجلد مشروع محلي باستخدام EditorLM Desktop. اختر مساعد الذكاء الاصطناعي الذي تفضّله.","כתבו על סמך המקורות שלכם בתיקיית פרויקט מקומית ב־EditorLM Desktop. בחרו את סוכן הבינה המלאכותית שלכם."],
     "main": ["Main","Navigation principale","Navegación principal","التنقّل الرئيسي","ניווט ראשי"],
+    "plan_pricing": ["Pricing","Tarifs (anglais)","Precios (inglés)","الأسعار (بالإنجليزية)","מחירים (באנגלית)"],
+    "plan_terms": ["Terms","Conditions (anglais)","Condiciones (inglés)","الشروط (بالإنجليزية)","תנאים (באנגלית)"],
+    "plan_privacy": ["Privacy","Confidentialité (anglais)","Privacidad (inglés)","الخصوصية (بالإنجليزية)","פרטיות (באנגלית)"],
+    "plan_refunds": ["Cancellation and refunds","Annulation et remboursements (anglais)","Cancelación y reembolsos (inglés)","الإلغاء واسترداد الأموال (بالإنجليزية)","ביטול והחזרים (באנגלית)"],
     "assistant_choice": ["Choose your AI assistant","Choisissez votre assistant IA","Elija su asistente de IA","اختر مساعد الذكاء الاصطناعي","בחירת סוכן בינה מלאכותית"],
     "flow": ["From your sources, through the agent, to your document","De vos sources à votre document, avec votre assistant","De las fuentes al documento con su asistente","من مصادرك إلى مستندك مع مساعدك الذكي","מהמקורות דרך הסוכן אל המסמך"],
     "highlights": ["Highlights","Points forts","Ventajas","أبرز المزايا","יתרונות עיקריים"],
@@ -108,7 +112,7 @@
     "closing_intro": ["Choose a workspace and add the sources you want to write from.","Choisissez un espace de travail et ajoutez les sources qui serviront à la rédaction.","Elija un espacio de trabajo y añada las fuentes en las que quiera basarse para escribir.","اختر مساحة عمل وأضف المصادر التي تريد الاستناد إليها في الكتابة.","בחרו סביבת עבודה והוסיפו את המקורות שעליהם תרצו לבסס את הכתיבה."],
     "credit": ["Created by Gilad Markman","Créé par Gilad Markman","Creado por Gilad Markman","من إعداد Gilad Markman","נוצר על ידי גלעד מרקמן"],
     "terms": ["Desktop trial terms","Conditions de l’essai sur ordinateur","Condiciones de la prueba de escritorio","شروط تجربة إصدار الحاسوب","תנאי הניסיון במחשב"],
-    "privacy": ["Desktop privacy","Confidentialité sur ordinateur","Privacidad de la versión de escritorio","الخصوصية في إصدار الحاسوب","פרטיות בגרסת המחשב"],
+    "privacy": ["Desktop trial privacy","Confidentialité de l’essai sur ordinateur","Privacidad de la prueba de escritorio","خصوصية تجربة إصدار الحاسوب","פרטיות בניסיון למחשב"],
     "desktop_account": ["My desktop account","Mon compte Desktop","Mi cuenta de escritorio","حسابي لإصدار الحاسوب","החשבון שלי בגרסת המחשב"],
     "original_account": ["Original cloud account","Compte cloud d’origine","Cuenta original en la nube","حساب السحابة الأصلي","חשבון הענן המקורי"]
   };
