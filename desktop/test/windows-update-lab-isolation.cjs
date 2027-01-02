@@ -22,7 +22,7 @@ const candidate=Object.freeze({
   tree:'77e7e425e921b2da0e3b0414ebc5c12761e8a6e8c9c886c0a6efe2529ab1ff1f'
 });
 function identity(mode) {
-  check((mode==='active'||mode==='retry') && candidate && candidate.version==='2.8.1' &&
+  check((mode==='active'||mode==='retry'||mode==='expiry') && candidate && candidate.version==='2.8.1' &&
     Number.isSafeInteger(candidate.count) && candidate.count>0 && candidate.count<3000 &&
     Number.isSafeInteger(candidate.bytes) && candidate.bytes>0 && candidate.bytes<64000000 &&
     /^[a-f0-9]{40}$/.test(candidate.source) &&
@@ -353,7 +353,7 @@ async function retryExperiment(win,readiness,note,readRows,has,marker,closing) {
   check(false,'retry-review-timeout');
 }
 
-function verifyCorePhase(spec,lab,readiness) {
+function verifiedCoreInputs(spec,lab) {
   try {
     if(!same(spec,identity(spec.mode)) || !same(lab.labCore,spec) || lab.releaseEligible!==false ||
        lab.liveBilling!==false || lab.mode!=='development-component-only' || lab.accountScenario!=='loopback-fixture' ||
@@ -378,6 +378,105 @@ function verifyCorePhase(spec,lab,readiness) {
       before.events.some(e=>e.event.startsWith('retry-') || e.event==='qa-core-active') ||
       rows.some(e=>['sample-saved','source-open','preview-open','retry-coverage-lost'].includes(e.event)) ||
       fixture.outage!==(spec.mode==='retry'?true:undefined)) return false;
+    return true;
+  } catch { return false; }
+}
+
+// Observational only. This is intentionally ineligible for verifyCorePhase,
+// which requires the normal post-update actions and a usable account.
+function expiryObservation(lab,readiness) {
+  const spec=identity('expiry');
+  check(verifiedCoreInputs(spec,lab) && lab.passed===false,'expiry-component');
+  const [before,after]=lab.runs, rows=after.events, stats=lab.provider;
+  const p=stats.expiry, f=stats.syntheticAccount;
+  const inv=lab.inventory, a=inv?.before?.installed, b=inv?.after?.installed;
+  check(a?.exact===true && same(a,before.componentObservation.installed.inventory) &&
+    same(a,inv.before.installedRecheck) && same(a,inv.before.copy) && same(a,inv.before.copyRecheck) &&
+    b?.eligibleForObservation===true && same(b,after.componentObservation.installed.inventory) &&
+    same(b,inv.after.installedRecheck) && (b.exact===true || (b.onlyPriorIcon===true && inv.strict==='failed')),
+    'expiry-inventory');
+  // One genuine first lease, followed by renewal failure with enough lease
+  // remaining that the scheduled renewal (one minute before expiry) cannot run.
+  const ordered=(...values)=>values.every((n,i)=>Number.isSafeInteger(n) && n>0 && (!i || n>=values[i-1]));
+  check(stats.redemptions===1 && stats.fixtureRejectedByInstalledKey===true && stats.entitlements>=1 &&
+    f.source==='loopback-fixture' && f.grantsServiceAccess===false && f.liveBilling===false &&
+    f.before.invalidSessionRejected===1 && Number.isSafeInteger(f.before.accepted) && f.before.accepted>0 &&
+    f.before.rejected===0 && before.phase==='before' && after.phase==='after' &&
+    same(f.after,{invalidSessionRejected:0,accepted:0,rejected:0}) && p?.seconds===360 && p.denied===0 &&
+    ordered(before.startedAt,p.issuedAt,p.firstLeaseAt,f.before.refusedAt,f.before.firstReadAt,before.closedAt,
+      p.firstLeaseAt+360000,after.startedAt,p.firstUnavailableAt,p.lastUnavailableAt,after.closedAt,p.leaseEndsAt-60000) &&
+    p.firstLeaseAt+360000<after.startedAt && after.closedAt<p.leaseEndsAt-60000,'expiry-lease');
+  const one=event=>{
+    const list=rows.filter(e=>e.event===event);
+    check(list.length===1 && Number.isSafeInteger(list[0].at),'expiry-event');
+    return list[0];
+  };
+  let pending=0,sessions=0,renewals=0,responses=0;
+  for(const row of rows) {
+    const name=row.event;
+    check(!['expiry-resume','expiry-transport-error','expiry-no-visible-editor','expiry-other-action','lab-billing-rpc','/update','/download-update','explicit-open',
+      'expiry-frame-missed','lab-context-unavailable'].includes(name) && !name.startsWith('retry-'),'expiry-interference');
+    if (name==='expiry-session-start') {
+      check(responses>=1,'expiry-startup-renewal');
+      pending++;
+    }
+    if (name==='expiry-renewal') {
+      // Exactly one admission check precedes the first broker call. All
+      // additional checks must be inside unfinished /session requests.
+      check(row.pending===pending && (renewals ? pending>0 : !pending && !sessions),'expiry-renewal-source');
+      renewals++;
+    }
+    if (name==='expiry-renewed-response') {
+      check(responses<renewals && row.status===503 && (!responses || pending>0),'expiry-refresh-status');
+      responses++;
+    }
+    if (name==='expiry-session-end') {
+      check(pending>0 && responses>1 && row.status===401,'expiry-session');
+      pending--;sessions++;
+    }
+  }
+  const firstSession=rows.find(e=>e.event==='expiry-session-end');
+  const core=one('qa-core-active'), start=one('restore-watch-start'), end=one('tabs-at-measurement');
+  const final=one('expiry-final-tabs'), geometry=one('pane-geometry');
+  check(!pending && sessions>0 && responses===renewals && renewals===p.unavailable && one('/ready').status===200 &&
+    one('/workspace-ready').status===200 && core.exactPath===true && core.version===spec.version &&
+    [core,firstSession,one('/ready'),one('/workspace-ready'),one('editor-visible'),one('editor-usable')]
+      .every(e=>ordered(after.startedAt,e?.at,start.at)) &&
+    ordered(start.at,end.at,geometry.at,final.at,one('expiry-saved-on-disk').at,after.closedAt) &&
+    end.at-start.at>=readiness.restoreWatchMs,'expiry-presentation');
+  const samples=rows.filter(e=>e.event==='expiry-geometry');
+  const frames=[...samples,geometry];
+  check(samples.length>=2 && samples[0].at<=start.at && ordered(...frames.map(e=>e.at)) &&
+    frames.every(e=>e.panes?.length===2) && [start,end,final].every(e=>e.source===1 && e.preview===1 &&
+      !e.custom && e.groups?.length===2 && e.groups.filter(g=>g.focused).length===1),'expiry-panes');
+  const context=rows.findLast(e=>e.event==='lab-context' && e.at<=final.at);
+  check(context?.trusted===true && context.folder===false && context.workspaceFile===false &&
+    context.owner===true && context.session===true && context.coreActive===true,'expiry-context');
+  const fixed=same(start.groups,end.groups) && same(start.groups,final.groups);
+  const pair=fixed && !rows.some(e=>e.event==='restore-interrupted') &&
+    frames.every(e=>readiness.visiblePair(final,e.panes)) && readiness.visiblePair(start,geometry.panes) &&
+    readiness.visiblePair(end,geometry.panes);
+  const i=final.groups.findIndex(g=>g.tabs.includes('source-text'));
+  const j=final.groups.findIndex(g=>g.active==='preview');
+  const covered=fixed && i>=0 && final.groups[i].active==='welcome' && final.displayed===0 &&
+    frames.every(e=>e.panes[i].welcome===true && e.panes[i].sourceHit===false);
+  const sourceVisible=fixed && i>=0 && final.groups[i].active==='source-text' && final.displayed===1 &&
+    frames.every(e=>e.panes[i].sourceHit===true && e.panes[i].sourceText===true);
+  return {diagnosticOnly:true,releaseEligible:false,inventoryExact:b.exact,
+    renewal503:renewals,session401:sessions,billingRequests:0,coreReady:true,workspaceReady:true,
+    savedOnDisk:true,modelRestored:rows.some(e=>e.event==='restored-content'),
+    watchMs:end.at-start.at,frames:frames.length,
+    maxFrameGapMs:Math.max(...samples.map((e,k)=>frames[k+1].at-e.at)),
+    activeEditor:context.activeEditor,selected:final.groups.find(g=>g.focused).active,
+    sourceTab:i>=0,sourceVisible,coveredByWelcome:covered,pairVisible:pair,
+    previewVisible:fixed && j>=0 && rows.some(e=>e.event==='restored-preview-rendered' && e.at<=start.at) &&
+      frames.every(e=>e.panes[j].previewHit===true && e.panes[j].previewText===true)};
+}
+
+function verifyCorePhase(spec,lab,readiness) {
+  try {
+    if (!verifiedCoreInputs(spec,lab) || spec.mode==='expiry' || lab.provider.expiry!==undefined) return false;
+    const after=lab.runs[1], rows=after.events, fixture=lab.provider.syntheticAccount;
     const one=key=>{
       const found=rows.filter(e=>e.event===key);
       if(found.length!==1 || !Number.isSafeInteger(found[0].at)) throw Error('Expected exactly one observation');
@@ -407,4 +506,4 @@ function rowsBeforeOpenClear(rows) {
     !events.some(e=>e.event==='lab-context' && e.groups?.some(g=>g.selected==='welcome'));
 }
 module.exports={identity,observedTree,testEnvelope,stageWithLoader,stageTestCore,archiveScript,retryControl,initialPair,
-  retryExperiment,verifyCorePhase};
+  retryExperiment,verifyCorePhase,expiryObservation};

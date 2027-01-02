@@ -406,7 +406,8 @@ async function launch(phase, version, deployment, stats, repeat=0, account) {
     run.events.findIndex(e=>e.event==='present-request')<run.events.findIndex(e=>e.event==='editor-visible') &&
     !run.events.some(e=> /^(recovery|\/workspace-(failed|trust|consent|agent-recovery))$/.test(e.event)),'window-usability');
   check(stats.redemptions===1 && stats.browserReturns===1 && stats.fixtureRejectedByInstalledKey,'callback-isolation');
-  const tabs=run.events.find(e=>e.event===(phase==='before'?'dirty-tab-counts':'tabs-before-explicit-open'));
+  const expiry=core?.mode==='expiry';
+  const tabs=run.events.find(e=>e.event===(phase==='before'?'dirty-tab-counts':expiry?'expiry-final-tabs':'tabs-before-explicit-open'));
   const panes=run.events.find(e=>e.event==='pane-geometry')?.panes;
   run.panesVisible=visiblePair(tabs,panes);
   run.windowKind='no-workspace';
@@ -434,6 +435,11 @@ async function launch(phase, version, deployment, stats, repeat=0, account) {
       has('gate-quit') && run.events.filter(e=>e.event==='sample-saved').length===1,'normal-update-quit');
     passed('gateQuit');
   } else {
+    if (expiry) {
+      check(has('expiry-saved-on-disk') && !has('explicit-open') && !has('sample-saved') &&
+        !run.startup.agentDownload && !run.startup.agentFiles && !run.startup.componentDownload,'expiry-reopen');
+      return;
+    }
     check(has('verified-saved-document') && !run.startup.agentDownload && !run.startup.agentFiles &&
       !run.startup.componentDownload && !run.startup.failed,'reopen');
     result.windowRestore=run.panesVisible && has('restored-source')?'observed':'unverified';
@@ -598,6 +604,8 @@ async function exercise() {
     check(cfg.syntheticAccount===true && !cfg.nativeRelaunch && !cfg.measureStartup && requiresReview(target),'account-mode');
     result.accountScenario='loopback-fixture';
   }
+  const expiry=cfg.labCore?.mode==='expiry';
+  if (expiry) check(inventoryReferences,'expiry-requires-inventory');
   if (cfg.labCore!==undefined) {
     check(cfg.syntheticAccount===true && !cfg.nativeRelaunch && !cfg.measureStartup &&
       base==='2.7.65' && target==='2.8.0' &&
@@ -643,7 +651,7 @@ async function exercise() {
     fs.mkdirSync(folder,{recursive:true});fs.copyFileSync(vsix,join(folder,id+'.vsix'),fs.constants.COPYFILE_EXCL);
   }
   const lab=await startLab({media,offer,leaseExpiry:lease.leaseExpiry,installedKey:production.publicKey,
-    synthetic:cfg.syntheticAccount===true,accountOutage:cfg.labCore?.mode==='retry'});
+    synthetic:cfg.syntheticAccount===true,accountOutage:cfg.labCore?.mode==='retry',expireAfter:expiry});
   result.provider=lab.stats;
   try {
     const measure=cfg.measureStartup===true;
@@ -694,6 +702,17 @@ async function exercise() {
       }
       save();
     }
+    if (expiry) {
+      stage('waiting-for-token-expiry');
+      const p=lab.stats.expiry;
+      check(p.seconds===360 && Number.isSafeInteger(p.firstLeaseAt) && p.firstLeaseAt<=Date.now() &&
+        p.firstLeaseAt+360000<p.leaseEndsAt && !p.denied && !p.unavailable,'expiry-not-issued');
+      // A normal redeem and the signed 30-minute lease are already on disk.
+      // Do not read or modify that profile, its tokens, the clock or the gate.
+      const until=p.firstLeaseAt+360000;
+      while (Date.now()<=until) {verifyScope();await wait(1000);}
+      check(Date.now()+330000<p.leaseEndsAt-60000,'expiry-lease-too-short');
+    }
     await launch('after',target,lab.deployment,lab.stats,0,lab.account);
     await restarts('after',target);
     windows('after-reopen');
@@ -702,6 +721,22 @@ async function exercise() {
     passed('agentReused');
     check(lab.stats.redemptions===1 && lab.stats.challenges===1 && lab.stats.downloads===3 &&
       await digest(media)===cfg.sha256 && /^ZoneId=3\s*$/mi.test(text(downloaded+':Zone.Identifier')),'source-state');
+    if (expiry) {
+      stage('inspect-expired-token');
+      const observed=require('./windows-update-lab-isolation.cjs')
+        .expiryObservation(result,require('./windows-update-lab-readiness.cjs'));
+      result.expiryObservation=observed;
+      result.windowRestore=observed.pairVisible?'observed':'unverified';
+      result.previewRestore=observed.previewVisible?'observed':'unverified';
+      if (observed.inventoryExact) result.inventory.strict='passed';
+      save();
+      check(observed.savedOnDisk && observed.modelRestored && observed.pairVisible && observed.sourceVisible &&
+        observed.previewVisible && result.runs.every(r=>r.panesVisible),'automatic-restore');
+      check(observed.inventoryExact,'installed-component-extra');
+      // This passive observation intentionally never performs the regular
+      // update check, explicit open or live review. It cannot pass those gates.
+      check(false,'expiry-observation-only');
+    }
     // Finish the independent registry and protocol checks even when a
     // background tab fails the restore requirement. Never pass that run.
     const after=result.runs[1].events;

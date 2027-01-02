@@ -16,7 +16,7 @@ param(
     # Relaunch is a separate installer-only trial. It cannot replace Offline.
     [ValidateSet('Check','Offline','Relaunch')][string]$Mode = 'Check',
     [object]$Credential, [switch]$NewGuest, [switch]$MeasureStartup, [switch]$SyntheticAccount, [switch]$InspectInventory,
-    [ValidateSet('active','retry')][string]$LabCore, [string]$LabVsix,
+    [ValidateSet('active','retry','expiry')][string]$LabCore, [string]$LabVsix,
     [ValidatePattern('^\d+\.\d+\.\d{1,4}$')][string]$PreviousBase
 )
 $ErrorActionPreference = 'Stop'
@@ -129,7 +129,8 @@ try {
         throw 'Synthetic account observations require a separate Offline -NewGuest run'
     }
     if ($LabCore -or $LabVsix) {
-        if (!$SyntheticAccount -or $PreviousBase -cne '2.7.65' -or $LabCore -cnotin @('active','retry') -or !$LabVsix) {
+        if (!$SyntheticAccount -or $PreviousBase -cne '2.7.65' -or $LabCore -cnotin @('active','retry','expiry') -or !$LabVsix -or
+            ($LabCore -ceq 'expiry' -and !$InspectInventory)) {
             throw 'Only the separate isolated development-core experiment is supported'
         }
         Confirm-LocalInput $LabVsix

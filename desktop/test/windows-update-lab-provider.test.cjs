@@ -78,9 +78,9 @@ for (const truncated of [false,true]) test(truncated ?
 
 const {accountTransport,stageAccount,accountEntry,verifiedAccount} = require('./windows-update-lab-provider.cjs');
 
-async function billingFixture(t,synthetic=true,accountOutage=false) {
+async function billingFixture(t,synthetic=true,accountOutage=false,expireAfter=false) {
   const installedKey=generateKeyPairSync('ed25519').publicKey.export({format:'pem',type:'spki'});
-  const lab=await startLab({offer:{version:'2.8.0',file:'inert'},leaseExpiry,installedKey,synthetic,accountOutage});
+  const lab=await startLab({offer:{version:'2.8.0',file:'inert'},leaseExpiry,installedKey,synthetic,accountOutage,expireAfter});
   t.after(()=>lab.close());
   const {origin}=lab.deployment;
   assert.match(origin,/^http:\/\/127\.0\.0\.1:\d+$/);
@@ -91,10 +91,136 @@ async function billingFixture(t,synthetic=true,accountOutage=false) {
   const {url}=await (await post('start',{state,challenge,callback_uri:'editorlm://account/sign-in'})).json();
   assert.equal(new URL(url).origin,origin);
   const code=/code=([\w-]{43})/.exec(await (await fetch(url,{redirect:'error'})).text())[1];
-  const {accessToken}=await (await post('redeem',{code,state,verifier})).json();
-  const grant=async()=>assert.equal((await post('entitlement',{},accessToken)).status,200);
-  return {lab,origin,grant,accessToken};
+  const credentials=await (await post('redeem',{code,state,verifier})).json();
+  const {accessToken}=credentials;
+  const grant=async()=>{
+    const response=await post('entitlement',{},accessToken);
+    assert.equal(response.status,200);
+    return response.json();
+  };
+  return {lab,origin,grant,accessToken,credentials,post};
 }
+
+test('expiry is separate from the standard token, billing outage and early renewal',async t=>{
+  for(const [synthetic,outage] of [[false,false],[true,true]])
+    await assert.rejects(billingFixture(t,synthetic,outage,true),/Unexpected expiry scenario/);
+  const ordinary=await billingFixture(t);
+  assert.equal(ordinary.credentials.expiresIn,3600);
+  assert.equal(ordinary.lab.stats.expiry,undefined);
+  const {lab,credentials,grant,post}=await billingFixture(t,true,false,true);
+  assert.equal(credentials.expiresIn,360);
+  lab.account.stage('before');
+  await grant();
+  const p=lab.stats.expiry;
+  assert.ok(p.issuedAt<=p.firstLeaseAt && p.firstLeaseAt+360000<p.leaseEndsAt);
+  const body={user_id:credentials.userId,refresh_token:credentials.refreshToken};
+  assert.equal((await post('refresh',body)).status,403);
+  assert.equal(p.denied,1);
+  assert.equal(p.unavailable,0);
+  for(const secret of [credentials.userId,credentials.accessToken,credentials.refreshToken])
+    assert.equal(JSON.stringify(lab.stats).includes(secret),false);
+});
+
+test('expiry service refuses malformed, early, out-of-lease and pre-restart renewals',()=>{
+  const {renewalStatus}=require('./windows-update-lab-provider.cjs');
+  const valid={user_id:'fixture',refresh_token:'synthetic'};
+  for(const [after,body,now,expected] of [[true,valid,360011,503],[false,valid,360011,403],
+    [true,valid,360010,403],[true,valid,1800010,403],[true,{},360011,403],
+    [true,{...valid,extra:true},360011,403],[true,{...valid,user_id:'other'},360011,403],
+    [true,{...valid,refresh_token:'other'},360011,403]]) {
+    const record={seconds:360,firstLeaseAt:10,leaseEndsAt:1800010,unavailable:0,denied:0};
+    assert.equal(renewalStatus(record,after,body,'fixture','synthetic',now),expected);
+    assert.equal(record.unavailable,Number(expected===503));
+    assert.equal(record.denied,Number(expected===403));
+  }
+});
+
+// Evaluate the production lease decision, token return and broker response
+// branches in memory. Stop at the lease boundary before any native work.
+function gateDecision(config,post) {
+  const gate=fs.readFileSync(require.resolve('../access/gate.cjs'),'utf8');
+  const broker=fs.readFileSync(require.resolve('../access/session-broker.cjs'),'utf8');
+  function between(source,left,right) {
+    source=source.replace(/\r\n/g,'\n');
+    const start=source.indexOf(left),end=source.indexOf(right,start+left.length);
+    assert.ok(start>=0 && end>start);
+    return source.slice(start,end);
+  }
+  const until=between(gate,'  const expiry = () => leaseExpiry','  function persist()');
+  const check=between(gate,'  async function check(forceRefresh','    if (closing) {');
+  const response=between(gate,"        if (action === '/refresh' ||",'\n      });');
+  const reply=between(broker,'    try {\n      const result = await handle(req.url);','\n  });');
+  return require('node:vm').runInNewContext(`async session=>{
+    let timer,accountOnline,locked=false,brokerStatus;
+    const admitted=false,closing=false,startup=null,run=f=>f(),record=()=>{},persist=()=>{},status=()=>{};
+    const show=()=>{locked=true;};
+    ${until}
+    ${check}
+      return true;
+    }
+    if (!await check()) return {locked,retained:!!expiry()};
+    async function handle(action) {${response}}
+    const req={url:'/session'},res={writeHead(code){brokerStatus=code;return this;},end(){}};
+    ${reply}
+    return {locked,retained:!!expiry(),brokerStatus};
+  }`, {config,leaseExpiry,post,clearTimeout});
+}
+
+test('expiry gate keeps a signed lease on 503, denies an expired token and blocks invalid or revoked leases',async t=>{
+  const {lab,grant,credentials}=await billingFixture(t);
+  const lease=await grant();
+  const session={...credentials,tokenEnd:Date.now()-1,lease};
+  const pair=generateKeyPairSync('ed25519'),key=pair.publicKey.export({format:'pem',type:'spki'});
+  const now=Math.floor(Date.now()/1000);
+  const payload=Buffer.from(JSON.stringify({aud:'editorlm-desktop',sub:session.userId,iat:now-60,exp:now-1})).toString('base64url');
+  const stale={payload,signature:require('node:crypto').sign(null,Buffer.from(payload),pair.privateKey).toString('base64url')};
+  for(const [input,status,issuer,locked] of [[session,503,lab.deployment,false],
+    [session,401,lab.deployment,true],[session,403,lab.deployment,true],
+    [{...session,lease:undefined},503,lab.deployment,true],[session,503,{publicKey:key},true],
+    [{...session,userId:'other'},503,lab.deployment,true],[{...session,lease:stale},503,{publicKey:key},true]]) {
+    const calls=[];
+    const result=await gateDecision(issuer,async route=>{
+      calls.push(route);
+      throw Object.assign(Error('synthetic'),{status});
+    })({...input});
+    assert.equal(result.locked,locked);
+    assert.equal(result.retained,!locked);
+    assert.equal(result.brokerStatus,locked?undefined:401);
+    assert.deepEqual(calls,Array(locked?1:2).fill('/api/desktop/refresh'));
+  }
+});
+
+// Explicit, slow loopback control. No clock or profile adjustments.
+if (process.env.EDITORLM_TEST_EXPIRY_WAIT==='1') test('expiry real-time loopback control',async t=>{
+  const {lab,credentials,grant,origin}=await billingFixture(t,true,false,true);
+  const before=lab.account.stage('before');
+  const lease=await grant(),p=lab.stats.expiry;
+  const {target,init}=callFor(before,credentials.accessToken);
+  const read=accountTransport(before,origin,async(url,options)=>{
+    if(url!==origin+'/fixture/account/before') throw Error('unexpected request');
+    return fetch(url,options);
+  },()=>{});
+  assert.equal((await read(target,init)).status,200);
+  const deadline=p.firstLeaseAt+p.seconds*1000;
+  while(Date.now()<=deadline) await require('node:timers/promises').setTimeout(500);
+  lab.account.stage('after');
+  const calls=[];
+  const post=async(route,body)=>{
+    if(route!=='/api/desktop/refresh') throw Error('unexpected request');
+    const res=await fetch(origin+route,{method:'POST',redirect:'error',headers:{'content-type':'application/json'},
+      body:JSON.stringify(body)});
+    calls.push(res.status);
+    throw Object.assign(Error('synthetic'),{status:res.status});
+  };
+  const result=await gateDecision(lab.deployment,post)({...credentials,lease,tokenEnd:deadline});
+  assert.equal(result.locked,false);
+  assert.equal(result.retained,true);
+  assert.equal(result.brokerStatus,401);
+  assert.deepEqual(calls,[503,503]);
+  assert.equal(p.denied,0);
+  assert.equal(p.unavailable,2);
+  assert.deepEqual(lab.stats.syntheticAccount.after,{invalidSessionRejected:0,accepted:0,rejected:0});
+});
 
 function callFor(fixture,accessToken) {
   const target='https://'+fixture.deployment.accountDeployment.projectRef+'.supabase.co/rest/v1/rpc/get_current_editorlm_credit_billing';

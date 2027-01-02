@@ -620,7 +620,7 @@ if (require.main === module) {
       must(args[0]==='offline','unexpected-account-fixture');
       args.pop();
     }
-    const coreFlag=/^--lab-core-(active|retry)$/.exec(args.at(-1));
+    const coreFlag=/^--lab-core-(active|retry|expiry)$/.exec(args.at(-1));
     if (coreFlag) {
       must(synthetic && args[3]==='2.7.65' && args.length===5,'unexpected-core-experiment');
       args.pop();

@@ -225,7 +225,25 @@ function accountStatusMarker(stats,runs) {
   return s.active;
 }
 
-async function startLab({media, offer, leaseExpiry, installedKey, synthetic=false, accountOutage=false}) {
+// Only the independently selected expiry fixture shortens the token. The
+// existing signed lease and production verifier keep their normal lifetimes.
+function renewalStatus(row, after, body, subject, secret, now) {
+  if (!after || row.denied || !Number.isSafeInteger(row.firstLeaseAt) ||
+      !(row.firstLeaseAt+row.seconds*1000 < now && now < row.leaseEndsAt) ||
+      !body || Object.keys(body).sort().join(',')!=='refresh_token,user_id' ||
+      body.user_id!==subject || body.refresh_token!==secret) {
+    row.denied++;
+    return 403;
+  }
+  row.firstUnavailableAt??=now;
+  row.lastUnavailableAt=now;
+  row.unavailable++;
+  return 503;
+}
+
+async function startLab({media, offer, leaseExpiry, installedKey, synthetic=false, accountOutage=false, expireAfter=false}) {
+  if (typeof expireAfter!=='boolean' || (expireAfter && (synthetic!==true || accountOutage || offer?.version!=='2.8.0')))
+    throw Error('Unexpected expiry scenario');
   if (typeof accountOutage!=='boolean' || (accountOutage && synthetic!==true))
     throw Error('Outage requires explicit synthetic account mode');
   const pair = generateKeyPairSync('ed25519');
@@ -234,6 +252,8 @@ async function startLab({media, offer, leaseExpiry, installedKey, synthetic=fals
   const stats = {challenges:0, browserReturns:0, redemptions:0, entitlements:0,
     downloads:0, grants:0, disconnections:0, fixtureRejectedByInstalledKey:false};
   const account=synthetic===true?syntheticAccount(token,stats,accountOutage):undefined;
+  const expiry=expireAfter?(stats.expiry={seconds:360,denied:0,unavailable:0}):undefined;
+  const renew=expiry && code();
   const blob = 'https://editorlmpilotfilesilc.blob.core.windows.net/desktop-installers/' +
     offer.version + '/windows/' + offer.file + '?sp=r&sr=b&spr=https&sig=' + ticket;
   let challenge, origin;
@@ -244,6 +264,13 @@ async function startLab({media, offer, leaseExpiry, installedKey, synthetic=fals
     };
     if (req.socket.remoteAddress !== '127.0.0.1' || 'http://' + req.headers.host !== origin)
       return reply(403, {});
+    // After the expired-token restart even a previously valid access token
+    // must never authorize billing, a new entitlement or another download.
+    const restarted=!!(expiry && stats.syntheticAccount.after);
+    if (restarted && !(req.method==='POST' && req.url==='/api/desktop/refresh')) {
+      expiry.denied++;
+      return reply(403,{});
+    }
     if (req.method === 'POST') {
       let source = '';
       for await (const bytes of req) {
@@ -252,6 +279,10 @@ async function startLab({media, offer, leaseExpiry, installedKey, synthetic=fals
       }
       if (account && req.url.startsWith('/fixture/account/')) return account.read(req,source,reply);
       const body = JSON.parse(source);
+      if (expiry && req.url==='/api/desktop/refresh') {
+        const exact=restarted && !req.headers.authorization && req.headers['content-type']==='application/json';
+        return reply(renewalStatus(expiry,exact,body,subject,renew,Date.now()),{});
+      }
       if (req.url === '/api/desktop/start' && !challenge && body.callback_uri === callback &&
           /^[a-f0-9]{64}$/.test(body.state) && /^[\w-]{43}$/.test(body.challenge)) {
         challenge = {state:body.state, digest:body.challenge};
@@ -262,7 +293,8 @@ async function startLab({media, offer, leaseExpiry, installedKey, synthetic=fals
           !stats.redemptions && body.state === challenge.state && body.code === onceCode &&
           typeof body.verifier === 'string' && hash(body.verifier) === challenge.digest) {
         ++stats.redemptions;
-        return reply(200, {userId:subject,accessToken:token,refreshToken:code(),expiresIn:3600});
+        if (expiry) expiry.issuedAt=Date.now();
+        return reply(200, {userId:subject,accessToken:token,refreshToken:renew||code(),expiresIn:expiry?.seconds??3600});
       }
       if (req.url === '/api/desktop/entitlement' && stats.redemptions === 1 &&
           req.headers.authorization === 'Bearer ' + token) {
@@ -272,6 +304,12 @@ async function startLab({media, offer, leaseExpiry, installedKey, synthetic=fals
           releases:{windows:offer}};
         if (leaseExpiry(lease, installedKey, subject) || leaseExpiry(lease, publicKey, subject) <= Date.now())
           return reply(403, {});
+        if (expiry) {
+          // The first authenticated entitlement is sent only once tokenEnd
+          // has been assigned. Waiting from this later stamp is conservative.
+          expiry.firstLeaseAt??=Date.now();
+          expiry.leaseEndsAt=leaseExpiry(lease, publicKey, subject);
+        }
         stats.fixtureRejectedByInstalledKey = true;
         ++stats.entitlements;
         return reply(200, lease);
@@ -336,4 +374,4 @@ function integrityRejected(stats,events,offer) {
     /^[a-f0-9]{64}$/.test(bad.sha256) && bad.sha256 !== offer.sha256 && ok.sha256 === offer.sha256 &&
     events.some(row => row.event === 'checksum-rejected' && row.bytes === offer.bytes && row.expectedSha256 === offer.sha256));
 }
-module.exports = {startLab,integrityRejected,stageAccount,verifiedAccount,accountStatusMarker,accountEntry,accountTransport};
+module.exports = {startLab,renewalStatus,integrityRejected,stageAccount,verifiedAccount,accountStatusMarker,accountEntry,accountTransport};

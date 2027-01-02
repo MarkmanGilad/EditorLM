@@ -770,6 +770,96 @@ test('an otherwise successful observation never turns a leftover icon into an ex
   const exact=verify('pending');
   assert.equal(exact.passed,true);assert.equal(exact.inventory.strict,'passed');
 });
+function expiryCase(covered) {
+  const lab=componentEvidence('expiry'),[before,after]=lab.runs, t=360010;
+  const prior={exact:true},next={exact:false,eligibleForObservation:true,onlyPriorIcon:true};
+  before.componentObservation.installed.inventory=prior;
+  after.componentObservation.installed.inventory=next;
+  lab.inventory={strict:'failed',before:{installed:prior,installedRecheck:prior,copy:prior,copyRecheck:prior},
+    after:{installed:next,installedRecheck:next}};
+  lab.passed=false;
+  lab.provider.syntheticAccount.after={invalidSessionRejected:0,rejected:0,accepted:0};
+  Object.assign(lab.provider,{redemptions:1,fixtureRejectedByInstalledKey:true,entitlements:7,expiry:{
+    seconds:360,issuedAt:1,firstLeaseAt:2,leaseEndsAt:1800002,denied:0,unavailable:2,
+    firstUnavailableAt:t+2,lastUnavailableAt:t+4}});
+  const shape=isolatedPair(),tabs=shape[5],panes=shape[8].panes;
+  if(covered) {
+    tabs.displayed=0;
+    tabs.groups[0].active='welcome';
+    tabs.groups[0].tabs.push('welcome');
+    Object.assign(panes[0],{welcome:true,sourceText:false,sourceHit:false});
+  }
+  after.startedAt=t;
+  after.closedAt=t+5530;
+  after.events=[
+    {event:'expiry-renewal',at:1,pending:0},{event:'expiry-renewed-response',at:2,status:503},
+    {event:'expiry-session-start',at:3},{event:'expiry-renewal',at:4,pending:1},
+    {event:'expiry-renewed-response',at:5,status:503},{event:'expiry-session-end',at:6,status:401},
+    {event:'editor-visible',at:9},...shape.slice(0,5),
+    {event:'lab-context',at:15,trusted:true,folder:false,workspaceFile:false,owner:true,session:true,
+      coreActive:true,activeEditor:covered?'none':'sample',sampleVisible:!covered},
+    {event:'expiry-geometry',at:20,panes}, {...tabs,at:23},
+    ...Array.from({length:14},(_,i)=>({event:'expiry-geometry',at:23+(i+1)*350,panes:structuredClone(panes)})),
+    ...(covered?[{event:'restore-interrupted',at:5025}]:[]),
+    {...tabs,event:'tabs-at-measurement',at:5050},
+    {event:'pane-geometry',at:5300,panes},
+    {...tabs,event:'expiry-final-tabs',at:5301},
+    {event:'restored-content',at:5302},{event:'expiry-saved-on-disk',at:5303}
+  ].map(e=>({...e,at:e.at+t}));
+  return lab;
+}
+
+test('expiry diagnostics separate a retained model from active source and preview and never certify a release',()=>{
+  for(const covered of [true,false]){
+    const lab=expiryCase(covered);
+    const proof=isolatedCore.expiryObservation(lab,labReadiness);
+    assert.equal(proof.diagnosticOnly,true);
+    assert.equal(proof.savedOnDisk,true);
+    assert.equal(proof.modelRestored,true);
+    assert.equal(proof.sourceVisible,!covered);
+    assert.equal(proof.coveredByWelcome,covered);
+    assert.equal(proof.pairVisible,!covered);
+    assert.equal(proof.previewVisible,true);
+    assert.equal(proof.selected,covered?'welcome':'source-text');
+    assert.equal(proof.renewal503,2);
+    assert.equal(proof.session401,1);
+    assert.equal(proof.billingRequests,0);
+    assert.equal(proof.inventoryExact,false);
+    assert.equal(lab.inventory.strict,'failed');
+    assert.equal(lab.passed,false);
+    assert.equal(isolatedCore.verifyCorePhase(lab.labCore,lab,labReadiness),false);
+    assert.equal(require('./windows-update-lab-provider.cjs').verifiedAccount(lab.provider,lab.runs),false);
+  }
+  for(const hidden of ['sourceHit','previewHit']){
+    const lab=expiryCase(false);
+    lab.runs[1].events.find(e=>e.event==='expiry-geometry').panes[hidden==='previewHit'?1:0][hidden]=false;
+    assert.equal(isolatedCore.expiryObservation(lab,labReadiness).pairVisible,false);
+  }
+});
+
+test('expiry diagnostics reject heartbeat ambiguity, unrelated denials, short coverage or a changed component',()=>{
+  for(const change of [
+    x=>x.labCore.mode='active',x=>x.coreProof.testKeyAccepted=false,x=>x.releaseEligible=true,
+    x=>x.inventory.strict='passed',x=>x.provider.expiry.denied=1,x=>x.provider.expiry.unavailable=1,
+    x=>x.provider.expiry.firstLeaseAt=100,x=>x.provider.expiry.leaseEndsAt=375000,
+    x=>x.provider.syntheticAccount.after.accepted=1,x=>x.provider.syntheticAccount.after.invalidSessionRejected=1,
+    (x,e)=>e.find(r=>r.event==='expiry-session-end').status=403,
+    (x,e)=>e.findLast(r=>r.event==='expiry-renewed-response').status=401,
+    (x,e)=>e.findLast(r=>r.event==='expiry-renewal').pending=0,
+    (x,e)=>e.find(r=>r.event==='restore-watch-start').at+=100,
+    (x,e)=>e.find(r=>r.event==='lab-context').folder=true,
+    (x,e)=>e.find(r=>r.event==='qa-core-active').exactPath=false,
+    ...['/ready','/workspace-ready','expiry-saved-on-disk','expiry-session-end','editor-visible','editor-usable']
+      .map(key=>(x,e)=>e.splice(e.findIndex(r=>r.event===key),1)),
+    ...['expiry-resume','expiry-transport-error','expiry-no-visible-editor','expiry-other-action','explicit-open','expiry-frame-missed','sample-saved',
+      'lab-billing-rpc','/update','retry-pressed'].map(event=>(x,e)=>e.push({event,at:e.at(-1).at}))
+  ]) {
+    const lab=expiryCase(false);
+    change(lab,lab.runs[1].events);
+    assert.throws(()=>isolatedCore.expiryObservation(lab,labReadiness),/expiry-/,String(change));
+  }
+});
+
 test('active and recovered reports cannot be exchanged or qualify an installed release',()=>{
   const provider=require('./windows-update-lab-provider.cjs');
   for(const mode of ['active','retry']){

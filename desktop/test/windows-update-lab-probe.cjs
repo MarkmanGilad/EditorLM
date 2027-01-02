@@ -60,7 +60,10 @@ exports.activate = function (context) {
     log('profile-settings');
     const api = require(path.join(core.extensionPath,'out/src/gateway/desktopSession.js'));
     step = 'update-check';
-    const status = ordinal ? undefined : await api.desktopCheckForUpdates();
+    // A manual /update also requests renewal. Keep the expiry observation
+    // passive through shutdown, including when the restored tab is covered.
+    const expiry=fixture?.mode==='expiry';
+    const status = ordinal || expiry ? undefined : await api.desktopCheckForUpdates();
     const uri = vscode.Uri.file(file);
     const same = candidate => candidate?.scheme==='file' && candidate.fsPath.toLowerCase()===uri.fsPath.toLowerCase();
     const kind = input => {
@@ -124,6 +127,10 @@ exports.activate = function (context) {
         // The home review can fall back to a setup tab after four seconds.
         // Start only after real presentation and Codex usability, keeping
         // this extra observation out of the independently recorded wait.
+        if (expiry) {
+          fs.writeFileSync(flag('expiry-watch'),'1',{flag:'wx'});
+          await until('expiry-first-frame',()=>fs.existsSync(flag('expiry-first-frame')));
+        }
         noteCounts('restore-watch-start');
         const end=Date.now()+restoreWatchMs;
         let lost=false;
@@ -160,12 +167,18 @@ exports.activate = function (context) {
           check(finish && Date.now()>=finish && fs.existsSync(flag('retry-finished')) && clean(),'retry-insufficient');
         }
       }
-      await snapshot('tabs-before-explicit-open');
+      await snapshot(expiry?'expiry-final-tabs':'tabs-before-explicit-open');
       const {source,preview,displayed}=counts();
       const restored=vscode.workspace.textDocuments.find(d=>same(d.uri));
       if (source===1 && displayed===1) log('restored-source');
       if (preview===1 && fs.existsSync(flag('preview-rendered'))) log('restored-preview');
       if (restored && !restored.isDirty && restored.getText()===text+addition) log('restored-content');
+      if (expiry) {
+        check(!saves && fs.readFileSync(file,'utf8')===text+addition,'expiry-file-changed');
+        log('expiry-saved-on-disk');
+        fs.writeFileSync(flag('confirmed'),'1',{flag:'wx'});
+        return;
+      }
     }
     log('explicit-open');
     const doc = await vscode.workspace.openTextDocument(uri);

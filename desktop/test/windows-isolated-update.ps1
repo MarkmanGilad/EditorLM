@@ -173,7 +173,8 @@ try {
  }
  if ($LabCore -or $LabVsix) {
   if(!$SyntheticAccount -or !$LabCore -or !$LabVsix -or $Base -cne '2.7.65' -or $Target -cne '2.8.0' -or
-     $LabCore.mode -cnotin @('active','retry') -or $LabCore.version -cne '2.8.1' -or
+     $LabCore.mode -cnotin @('active','retry','expiry') -or $LabCore.version -cne '2.8.1' -or
+     ($LabCore.mode -ceq 'expiry' -and !$InspectInventory) -or
      (Split-Path -Leaf $LabVsix) -cne 'editorlm-2.8.1.vsix' -or $LabVsix -match 'Dropbox' -or
      (Get-Item -LiteralPath $LabVsix).LinkType -or (Get-Item -LiteralPath $LabVsix).Length -ne $LabCore.bytes -or
      $LabCore.vsixSha256 -cnotmatch '^[a-f0-9]{64}$' -or

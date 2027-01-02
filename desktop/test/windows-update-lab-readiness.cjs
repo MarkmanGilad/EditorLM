@@ -312,13 +312,13 @@ function observeLifetime(app,win,note,expected) {
     return false;
   };
 }
-async function observeWorkbench(win,note,marker,stage,closing,panesRequested=()=>false,checkReview=false,layout=false) {
+async function observeWorkbench(win,note,marker,stage,closing,panesRequested=()=>false,checkReview=false,layout=false,expiryWatch=()=>false) {
   const evaluate=async (frame,fn,...args)=>{
     const params=['document',...args.map(x=>JSON.stringify(x))].join(',');
     try {return await Promise.race([frame.executeJavaScript('('+fn.toString()+')('+params+')'),wait(600,null)]);}
     catch {return null;}
   };
-  let rendered=false, measured=false, samples=0, reload=false, agentSamples=0, agentReload=false;
+  let rendered=false, measured=false, samples=0, reload=false, agentSamples=0, agentReload=false, firstFrame=false;
   const deadline=Date.now()+300000;
   while (!closing() && Date.now()<deadline) {
     const main=win.webContents.mainFrame;
@@ -339,7 +339,8 @@ async function observeWorkbench(win,note,marker,stage,closing,panesRequested=()=
         if (observed && !agentReload) {note('codex-reload-visible');agentReload=true;}
         if (agentSamples===1 || agentSamples%5===0) note('codex-reload-sample',{samples:agentSamples,seen:agentReload});
       }
-      if (!measured && panesRequested()) {
+      const final=!measured && panesRequested();
+      if (final || (!measured && expiryWatch())) {
         let url=null,point=null;
         for (const frame of main.framesInSubtree) {
           if (frame.detached || frame.isDestroyed?.() || !markdownFrame(frame.url)) continue;
@@ -350,7 +351,7 @@ async function observeWorkbench(win,note,marker,stage,closing,panesRequested=()=
           point=null;
         }
         let review,reviewLayout;
-        if (checkReview) {
+        if (final && checkReview) {
           let hits=0;
           for(const frame of main.framesInSubtree) {
             if(frame.detached || frame.isDestroyed?.() || !usageFrame(frame.url)) continue;
@@ -376,7 +377,12 @@ async function observeWorkbench(win,note,marker,stage,closing,panesRequested=()=
         }
         const panes=await evaluate(main,paneGeometry,url,point);
         if (closing()) return;
-        if (panes) {
+        if (!final) {
+          if (panes && win.isVisible() && !win.isMinimized()) {
+            note('expiry-geometry',{panes});
+            if (!firstFrame) {firstFrame=true;marker('expiry-first-frame');}
+          } else note('expiry-frame-missed');
+        } else if (panes) {
           note('pane-geometry',{panes,review,...(review && layout ? {reviewLayout}:{})});
           marker('panes');
           measured=true;

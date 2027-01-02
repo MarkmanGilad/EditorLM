@@ -100,12 +100,25 @@ dialog.showMessageBox = async (parent, options) => {
   return {response: offers === 1 ? 1 : 0};
 };
 const inert = handoff.openWindowsUpdate;
+// Count only request metadata. An unsolicited renewal must not be
+// mistaken for a renewal requested for a particular broker session.
+const expiring=stage==='after' && settings.labCore?.mode==='expiry';
+const brokerSessions=new Set();
 const actualFetch = globalThis.fetch;
 const prefix = 'https://editorlmpilotfilesilc.blob.core.windows.net/desktop-installers/' +
   settings.offer.version + '/windows/' + settings.offer.file;
 globalThis.fetch = (input, init) => {
   const url = new URL(input.url || input);
-  if (url.origin === origin) return actualFetch(input,init);
+  if (url.origin === origin) {
+    if (expiring && url.pathname==='/api/desktop/refresh' && init?.method==='POST') {
+      note('expiry-renewal',{pending:brokerSessions.size});
+      const response=actualFetch(input,init);
+      // Observe the actual reply, returning the original promise and body.
+      void response.then(r=>note('expiry-renewed-response',{status:r.status}),()=>note('expiry-transport-error'));
+      return response;
+    }
+    return actualFetch(input,init);
+  }
   if (url.origin + url.pathname !== prefix || init?.redirect !== 'error' ||
       new Headers(init.headers).has('authorization') || !/^[\w-]{43}$/.test(url.searchParams.get('sig')))
     return Promise.reject(Error('External network forbidden in lab'));
@@ -146,10 +159,25 @@ function observe() {
     if (core && workspace && !ready) { ready = true; marker('ready'); }
   };
   let progress = 0, inspection;
+  if (expiring) app.once('before-quit',()=>{
+    if (!inspection) {
+      const account=require('node:url').pathToFileURL(join(__dirname,'editorlm-access/account.html')).href;
+      const accountVisible=BrowserWindow.getAllWindows().some(win=>!win.isDestroyed() &&
+        win.isVisible() && !win.isMinimized() && win.webContents.getURL()===account);
+      note('expiry-no-visible-editor',{accountVisible,core,workspace});
+    }
+  });
   dc.channel('http.server.request.start').subscribe(({request})=>{
+    if (expiring && request?.method==='POST') {
+      if (request.url==='/session') {
+        brokerSessions.add(request);
+        note('expiry-session-start');
+      } else if (['/refresh','/update','/download-update','/sign-out'].includes(request.url)) note('expiry-other-action');
+    }
     if(request?.method==='POST' && request.url==='/workspace-ready') note('present-request');
   });
   dc.channel('http.server.response.finish').subscribe(({request,response}) => {
+    if (expiring && brokerSessions.delete(request)) note('expiry-session-end',{status:response.statusCode});
     if (request?.method !== 'POST' || !watched.test(request.url)) return;
     note(request.url,{status:response.statusCode});
     if (response.statusCode === 200) {
@@ -180,7 +208,12 @@ function observe() {
             fs.existsSync(join(root,name+'-confirmed')) && fs.existsSync(join(root,name+'-quit')));
           const panesRequested=()=>fs.existsSync(join(root,name+'-request-panes'));
           const checkReview=!ordinal && stage==='after' && requiresReview(settings.offer.version);
-          observeWorkbench(win,note,marker,ordinal?'after':stage,closing,panesRequested,checkReview,!!settings.labCore).catch(()=>invalid('workbench-observer'));
+          const expiryWatch=()=>expiring && fs.existsSync(join(root,name+'-expiry-watch'));
+          if (expiring) for (const action of ['hide','minimize']) win.on(action,()=>{
+            if (expiryWatch() && !fs.existsSync(join(root,name+'-panes'))) note('expiry-frame-missed');
+          });
+          observeWorkbench(win,note,marker,ordinal?'after':stage,closing,panesRequested,checkReview,!!settings.labCore,expiryWatch)
+            .catch(()=>invalid('workbench-observer'));
           if (checkReview && settings.labCore?.mode==='retry' && settings.syntheticAccount===true &&
               !settings.measureStartup && settings.base==='2.7.65' && settings.offer?.version==='2.8.0') {
             const isolation=require('./lab-isolation.cjs');
@@ -199,6 +232,7 @@ function observe() {
     });
   });
   app.once('ready', () => {
+    if (expiring) require('electron').powerMonitor.on('resume',()=>note('expiry-resume'));
     if (path.relative(profile, app.getPath('userData'))) return invalid('profile');
     app.setPath('home',home);
     app.setPath('documents',join(home,'Documents'));
