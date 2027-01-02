@@ -32,6 +32,24 @@ export function hasVisibleDesktopDocument(): boolean {
   });
 }
 
+// A selected Markdown preview may have no activeTextEditor. Only its visible
+// source in another group makes this a restored editing split, in either order.
+export function hasRestoredMarkdownSplit(): boolean {
+  if (!process.env.EDITORLM_DESKTOP_SESSION_FILE || !vscode.workspace.isTrusted ||
+      vscode.workspace.workspaceFolders?.length || vscode.workspace.workspaceFile) return false;
+  const groups = vscode.window.tabGroups;
+  const selected = groups.activeTabGroup?.activeTab?.input;
+  const preview = (input: unknown): input is vscode.TabInputCustom =>
+    input instanceof vscode.TabInputCustom && input.viewType === "vscode.markdown.preview.editor";
+  if (!(selected instanceof vscode.TabInputText || preview(selected)) || selected.uri.scheme !== "file") return false;
+  return groups.all.some(group => {
+    const other = group.activeTab?.input;
+    if (!((selected instanceof vscode.TabInputText && preview(other)) ||
+          (preview(selected) && other instanceof vscode.TabInputText))) return false;
+    return other.uri.scheme === "file" && other.uri.toString() === selected.uri.toString();
+  });
+}
+
 export class DesktopStartup {
   stage: DesktopStartStage = "preparing";
   private active?: Promise<void>;
@@ -64,7 +82,9 @@ export class DesktopStartup {
   }
 
   async selectFolder(): Promise<boolean> {
-    if (vscode.workspace.workspaceFolders?.length || vscode.workspace.workspaceFile || vscode.window.activeTextEditor) return false;
+    const occupied = () => vscode.workspace.workspaceFolders?.length || vscode.workspace.workspaceFile ||
+      vscode.window.activeTextEditor || hasRestoredMarkdownSplit();
+    if (occupied()) return false;
     const selection = await chooseDesktopFolder(process.env.EDITORLM_DESKTOP_DOCUMENTS!, this.saved());
     const {open, ...saved} = selection;
     // A verified return reuses the same saved choice. A new or incomplete
@@ -80,6 +100,9 @@ export class DesktopStartup {
     } else {
       await this.context.globalState.update(this.key, saved);
     }
+    // A split or a user-selected editor can arrive while the folder is being
+    // chosen. Keep any new starter's ownership record, without replacing it.
+    if (process.env.EDITORLM_DESKTOP_SESSION_FILE && occupied()) return false;
     await vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(open), false);
     return true;
   }
