@@ -11,6 +11,7 @@ const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
 const { ReadingSession } = require('../out/src/tagging/readingSession.js');
 const { viewerChannel } = require('../out/src/tagging/viewerPorts.js');
+const { getInterfaceLocale, setInterfaceLocale } = require('../out/src/ui/interfaceLocale.js');
 const puppeteer = require(path.join(root, 'vendor/rtf-markdown-editor/node_modules/puppeteer-core'));
 const report = process.env.EDITORLM_TEST_REPORT;
 const plain = path.join(root, 'resources/pdf-viewer/assets');
@@ -296,7 +297,9 @@ async function run(browser, lab, origin, format, size) {
     details: async id => { viewed.push(id); },
     openText: async (uri, page) => { opened.push({ uri, page }); },
   };
-  const reader = new ReadingSession(port, hooks, () => 'he', () => true,
+  const previousLocale = getInterfaceLocale();
+  setInterfaceLocale('he');
+  const reader = new ReadingSession(port, hooks, getInterfaceLocale, () => true,
     () => destination, dummy, () => errors.push('host dispatch failed'));
   const go = async id => {
     const ack = new Promise(resolve => {
@@ -350,6 +353,34 @@ async function run(browser, lab, origin, format, size) {
     assert.ok(Math.abs(Math.min(...placement.map(p => p[0])) - area.left) < 5 &&
       Math.abs(Math.max(...placement.map(p => p[1])) - area.right) < 5, 'complete extent');
     await drag(page, area.from, area.to);
+    if (format === 'pdf' && !actions) {
+      await page.waitForSelector(tip, { visible: true, timeout: 3000 });
+      const checkpoint = events.length;
+      const marks = await count();
+      const labels = { ar: 'إضافة وسم إلى المقطع…', es: 'Etiquetar pasaje…', he: 'תייג קטע…',
+        fr: 'Étiqueter le passage…', en: 'Tag passage…' };
+      for (const [locale, label] of Object.entries(labels)) {
+        setInterfaceLocale(locale);
+        await page.evaluate(locale => window.postMessage({ action: 'setLocale', locale }, '*'), locale);
+        await page.waitForFunction((locale, label, selector) => {
+          const row = document.querySelector('.elm-reading-ui');
+          const button = document.querySelector(selector);
+          return document.documentElement.lang === locale && row.lang === locale &&
+            row.dir === (['ar', 'he'].includes(locale) ? 'rtl' : 'ltr') &&
+            !button.hidden && button.textContent === label;
+        }, { timeout: 3000 }, locale, label, tip);
+        assert.equal(await page.evaluate(() => String(getSelection()).trim()), quote);
+        assert.equal(await count(), marks, 'language switch retained the existing marks');
+        if (locale === 'ar' || locale === 'fr') await screenshot('selection-' + locale);
+      }
+      await page.keyboard.press('Escape');
+      await page.waitForSelector(tip, { hidden: true, timeout: 2000 });
+      assert.deepEqual(selected, [], 'cancelling the selection must not write a tag');
+      assert.ok(!events.slice(checkpoint).some(e => e.out === 'clear' || e.in === 'unload' || e.in === 'tag'));
+      await page.evaluate(() => window.getSelection()?.removeAllRanges());
+      await drag(page, area.from, area.to);
+      console.log('PDF reading controls retained selection and highlights across five languages. Escape cancelled without a tag.');
+    }
     if (actions) {
       await checkActionRow(page, format, 'selection');
       await screenshot('actions');
@@ -628,6 +659,7 @@ async function run(browser, lab, origin, format, size) {
     throw error;
   } finally {
     reader.dispose();
+    setInterfaceLocale(previousLocale);
     fs.writeFileSync(path.join(report, format + (size === undefined ? '' : '-' + size) + '-events.json'), JSON.stringify({ events, errors, selected, opened, viewed }, null, 2));
     await page.close();
   }

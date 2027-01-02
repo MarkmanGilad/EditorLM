@@ -4,10 +4,13 @@ import * as vscode from "vscode";
 import { createPdfPrintServer } from "./pdfBrowserPrint";
 import { trackPdfView } from "../tagging/viewerPorts.js";
 import { pdfFragmentPage } from "./pdfPageNavigation";
+import { direction, getInterfaceLocale, onInterfaceLocaleChanged, type InterfaceLocale } from "../ui/interfaceLocale.js";
+import { pdfPrintFailure } from "../ui/pdfLinkMessages.js";
 
 export const editorLmPdfViewType = "editorlm.pdfView";
 
 interface PdfViewerConfig {
+  locale: InterfaceLocale;
   url: string;
   docBaseUrl: string;
   resourceRoot: string;
@@ -157,7 +160,10 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
     panel.onDidDispose(() => this.openPanels.delete(panel));
     const change = document.onDidChange(() => panel.webview.postMessage({ action: "reload" }));
     const deletion = document.onDidDelete(() => panel.dispose());
-    panel.onDidDispose(() => { change.dispose(); deletion.dispose(); });
+    const initialLocale = getInterfaceLocale();
+    const updateLocale = () => panel.webview.postMessage({ action: "setLocale", locale: getInterfaceLocale() });
+    const language = onInterfaceLocaleChanged(() => { void updateLocale(); });
+    panel.onDidDispose(() => { change.dispose(); deletion.dispose(); language.dispose(); });
 
     const documentDirectory = vscode.Uri.joinPath(document.uri.with({ query: "", fragment: "" }), "..");
     const resourceRoot = panel.webview.asWebviewUri(documentDirectory).toString().replace(/\/?$/, "/");
@@ -167,12 +173,14 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
       localResourceRoots: [documentDirectory, viewerRoot],
     };
     trackPdfView(document.uri, panel);
-    panel.webview.html = this.getHtml(document.uri, panel.webview, resourceRoot, initialPage);
+    panel.webview.html = this.getHtml(document.uri, panel.webview, resourceRoot, initialPage, initialLocale);
     let printing = false;
     panel.webview.onDidReceiveMessage(async (message: unknown) => {
       if (!message || typeof message !== "object") return;
       if ("pdfViewerReady" in message && message.pdfViewerReady === true) {
         if (view.requestedPage !== undefined) await panel.webview.postMessage({ action: "goToPage", page: view.requestedPage });
+        // Hidden webviews can restart with their original HTML and miss change events.
+        if (initialLocale !== getInterfaceLocale()) await updateLocale();
         return;
       }
       if ("printPdf" in message && message.printPdf === true && vscode.env.uiKind === vscode.UIKind.Web) {
@@ -185,9 +193,9 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
           const external = await vscode.env.asExternalUri(vscode.Uri.parse(endpoint.url));
           if (!await vscode.env.openExternal(external)) throw new Error("The browser could not open the PDF.");
           panel.onDidDispose(endpoint.dispose);
-        } catch (error) {
+        } catch {
           endpoint?.dispose();
-          void vscode.window.showErrorMessage(`Could not open PDF for printing: ${error instanceof Error ? error.message : String(error)}`);
+          void vscode.window.showErrorMessage(pdfPrintFailure());
         } finally { printing = false; }
         return;
       }
@@ -225,13 +233,15 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
     });
   }
 
-  private getHtml(documentUri: vscode.Uri, webview: vscode.Webview, resourceRoot: string, initialPage?: number): string {
+  private getHtml(documentUri: vscode.Uri, webview: vscode.Webview, resourceRoot: string, initialPage?: number,
+      locale = getInterfaceLocale()): string {
     const assets = (...segments: string[]) => webview.asWebviewUri(
       vscode.Uri.joinPath(this.context.extensionUri, "resources", "pdf-viewer", "assets", ...segments),
     );
     const sourceUri = documentUri.with({ query: "", fragment: "" });
     const configuration = vscode.workspace.getConfiguration("editorlm", sourceUri);
     const config: PdfViewerConfig = {
+      locale,
       url: webview.asWebviewUri(sourceUri).toString(),
       docBaseUrl: webview.asWebviewUri(sourceUri).toString(),
       resourceRoot,
@@ -247,6 +257,7 @@ export class EditorLmPdfViewerProvider implements vscode.CustomReadonlyEditorPro
       .replace(/>/g, "&gt;");
 
     return this.viewerHtml
+      .replace('<html dir="ltr"', `<html lang="${locale}" dir="${direction(locale)}"`)
       .replace('<link rel="resource" type="application/l10n" href="locale/locale.json" />', "")
       .replace('<script src="../build/pdf.mjs" type="module"></script>', "")
       .replace('<script src="viewer.mjs" type="module"></script>', "")

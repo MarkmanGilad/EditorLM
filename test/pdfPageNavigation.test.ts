@@ -6,8 +6,10 @@ import { createRequire } from "node:module";
 import { runInNewContext } from "node:vm";
 
 import { buildPdfPageLink, splitDesktopEvidenceQuery, resolvePdfPageTarget } from "../src/integrations/pdfPageNavigation.js";
+import { getInterfaceLocale, locales, setInterfaceLocale } from "../src/ui/interfaceLocale.js";
 
-test("separate PDF citation views keep their own pages when resolved out of order or restored", async () => {
+test("separate PDF citation views keep their own pages when resolved out of order or restored", async t => {
+  const originalLocale = getInterfaceLocale();
   class Uri {
     constructor(readonly fsPath: string, readonly query = "", readonly fragment = "") {}
     static file(file: string) { return new Uri(file); }
@@ -39,16 +41,30 @@ test("separate PDF citation views keep their own pages when resolved out of orde
   const second = provider.prepareOpenAtPage(source, 91);
   const messages: number[] = [];
   const panels: any[] = [];
+  t.after(() => {
+    for (const panel of panels) panel.dispose();
+    setInterfaceLocale(originalLocale);
+  });
   let openedConfig: { initialPage: number } | undefined;
   function resolvePanel(uri: Uri) {
+    const disposed = new Set<() => void>();
+    const changes: string[] = [];
     const panel = { receive: async (_message: unknown) => {}, active: false, visible: true, viewColumn: 1, lastPage: undefined as number | undefined,
-      onDidDispose() {}, reveal() { panel.active = true; }, webview: {
+      changes, onDidDispose(listener: () => void) { disposed.add(listener); },
+      dispose() { for (const callback of disposed) callback(); disposed.clear(); },
+      reveal() { panel.active = true; }, webview: {
       options: {}, html: "", asWebviewUri: (value: Uri) => value,
       onDidReceiveMessage(listener: (message: unknown) => Promise<void>) { panel.receive = listener; },
-      postMessage(message: { page: number }) { panel.lastPage = message.page; messages.push(message.page); },
+      postMessage(message: { action: string; page: number; locale: string }) {
+        if (message.action === "setLocale") { changes.push(message.locale); return; }
+        assert.equal(message.action, "goToPage");
+        panel.lastPage = message.page;
+        messages.push(message.page);
+      },
     } };
     panels.push(panel);
-    provider.resolveCustomEditor({ uri, onDidChange() {}, onDidDelete() {} }, panel);
+    const subscribe = () => ({ dispose() {} });
+    provider.resolveCustomEditor({ uri, onDidChange: subscribe, onDidDelete: subscribe }, panel);
     const encoded = /data-config="([^"]+)"/.exec(panel.webview.html)![1];
     return JSON.parse(encoded.replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">"));
   }
@@ -96,6 +112,34 @@ test("separate PDF citation views keep their own pages when resolved out of orde
   assert.equal(panels.length, count + 1);
   assert.equal(openedConfig?.initialPage, 3);
   assert.equal(resolvePanel(source.with({ query: "editorlmPdfView=v&page=8", fragment: "page=2" })).initialPage, 8);
+
+  const multilingual = Uri.file(path.resolve("sources", "تقرير – données (2027).pdf"));
+  for (const locale of locales) {
+    setInterfaceLocale(locale);
+    const opened = resolvePanel(multilingual.with({ fragment: "page=5" }));
+    const viewer = panels.at(-1);
+    assert.equal(opened.locale, locale);
+    assert.equal(opened.initialPage, 5);
+    assert.match(viewer.webview.html, new RegExp(`<html lang="${locale}" dir="${["ar", "he"].includes(locale) ? "rtl" : "ltr"}"`));
+    assert.match(opened.url, /تقرير – données \(2027\)\.pdf$/);
+  }
+  setInterfaceLocale("he");
+  resolvePanel(multilingual);
+  const active = panels.at(-1);
+  const html = active.webview.html;
+  // Explicitly target the active panel when multiple tabs share a source.
+  for (const candidate of panels) candidate.active = candidate === active;
+  await provider.openPreviewPage(multilingual.with({ fragment: "page=19" }));
+  setInterfaceLocale("es");
+  assert.deepEqual(active.changes, ["es"]);
+  assert.equal(active.webview.html, html, "live locale changes must leave the document and edits in place");
+  assert.equal(active.lastPage, 19);
+  await active.receive({ pdfViewerReady: true });
+  assert.deepEqual(active.changes, ["es", "es"], "replay a missed update when reviving a hidden tab");
+  assert.equal(active.lastPage, 19);
+  active.dispose();
+  setInterfaceLocale("ar");
+  assert.deepEqual(active.changes, ["es", "es"], "a closed view must not receive further updates");
 });
 
 test("PDF page links retain a Unicode project-relative path and exact page", () => {

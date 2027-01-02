@@ -1,4 +1,5 @@
 import type * as vscode from "vscode";
+import { isLocale, onInterfaceLocaleChanged } from "../ui/interfaceLocale.js";
 import type { ReadingPort } from "./viewerPorts.js";
 import type { ViewerHooks, ViewerSnapshot } from "./viewerContract.js";
 import { Projection, currentMarks, matchSelection, maxGroupSize, maxPageItems, pdfUnits, physicalPage, unitLocations, wordLocations,
@@ -35,6 +36,7 @@ function number(n: number): boolean { return Number.isSafeInteger(n) && n > 0 &&
 export class ReadingSession implements vscode.Disposable {
   private generation = 0;
   private instance = "";
+  private announcedLanguage = "";
   private readonly retired = new Set<string>();
   private retried?: number;
   private paper?: Paper;
@@ -57,6 +59,9 @@ export class ReadingSession implements vscode.Disposable {
   ) {
     this.pdf = /\.pdf$/i.test(port.uri.path);
     this.subscriptions.push(
+      onInterfaceLocaleChanged(() => {
+        if (this.paper?.connected && this.port.visible && this.trusted()) void this.sendLanguage();
+      }),
       port.onMessage(packet => { void this.receive(packet).catch(() => { if (!this.disposed) this.onError(); }); }),
       port.onVisible(() => {
         // A hidden webview may drop the binding reply or lose its DOM. Invalidate
@@ -74,6 +79,14 @@ export class ReadingSession implements vscode.Disposable {
     if (this.disposed) return false;
     try { return await this.port.send({ action, instance: this.instance, gen: this.generation, ...fields }); }
     catch { return false; } // The editor may have been closed, or replaced its iframe.
+  }
+
+  private async sendLanguage(initial = false) {
+    const value = this.locale();
+    const language = isLocale(value) ? value : "en";
+    if (!initial && language === this.announcedLanguage) return;
+    this.announcedLanguage = language;
+    await this.send("begin", { language });
   }
 
   dispose() {
@@ -116,7 +129,7 @@ export class ReadingSession implements vscode.Disposable {
         for (const m of marks) if (!firstById.has(m.id)) firstById.set(m.id, m.start);
         this.paper = { snapshot, units, marks, firstById, pdf: pdfUnits(units),
           word: new Map(), pages: new Map(), connected: false };
-        await this.send("begin", { language: this.locale() === "he" ? "he" : "en" });
+        await this.sendLanguage(true);
       }
     } finally { this.busy = false; }
   }
@@ -171,6 +184,7 @@ export class ReadingSession implements vscode.Disposable {
       if (!this.pdf) paper.word = wordLocations(paper.units, m.positions as WordPosition[]);
       paper.connected = true;
       await this.send("render", { hasMarks: paper.marks.length > 0 });
+      if (this.paper === paper) await this.sendLanguage(); // The language may have changed during binding.
       if (this.paper === paper) this.navigate();
       return;
     }

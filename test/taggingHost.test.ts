@@ -8,7 +8,8 @@ import { identityName } from "../src/usage/projectIdentity.js";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { readTags, tagDatabase } from "../src/tagging/store.js";
-import { setInterfaceLocale } from "../src/ui/interfaceLocale.js";
+import { locales, setInterfaceLocale } from "../src/ui/interfaceLocale.js";
+import { tagAdminMessages } from "../src/tagging/tagAdminMessages.js";
 import type { PanelAction, PanelState } from "../src/tagging/panelContract.js";
 import { sandbox } from "./taggingFixture.js";
 
@@ -222,6 +223,24 @@ test("trusted native controls and Hebrew Explorer panel share one live tag state
   await assert.rejects(fs.access(path.join(h.root, tagDatabase)));
   await h.open();
   assert.equal((await h.state()).passages.length, 0);
+  // Dismiss the whole-document and dirty-file prompts in each language.
+  // Neither dismissal may start a picker, save a file, or create tag storage.
+  for (const locale of locales) {
+    setInterfaceLocale(locale);
+    h.selection(0, 0);
+    assert.equal(await h.command("passage"), false);
+    assert.equal(h.notices.pop(), tagAdminMessages.chooseWhole[locale]);
+    assert.equal(await h.command("details"), false);
+    assert.equal(h.notices.pop(), tagAdminMessages.noTags[locale]);
+    h.selection(0, 5);
+    h.editor.document.isDirty = true;
+    assert.equal(await h.command("passage"), false);
+    assert.equal(h.notices.pop(), tagAdminMessages.saveBeforeTagging[locale]);
+    assert.equal(h.editor.document.isDirty, true);
+    h.editor.document.isDirty = false;
+  }
+  setInterfaceLocale("he");
+  assert.deepEqual(h.warnings, []);
   await assert.rejects(fs.access(path.join(h.root, tagDatabase)));
 
   const second = text.lastIndexOf("אור"), first = text.indexOf("אור");

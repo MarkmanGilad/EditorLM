@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
+import { readFile } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
+import { getInterfaceLocale, setInterfaceLocale } from "../src/ui/interfaceLocale.js";
 import type { ViewerHooks, ViewerSnapshot, ViewerSelection } from "../src/tagging/viewerContract.js";
 import type { ReadingPort } from "../src/tagging/viewerPorts.js";
 import { ReadingSession, type Destination } from "../src/tagging/readingSession.js";
@@ -11,7 +14,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function setup() {
+function setup(locale: () => string = () => "he") {
   const uri = { path: "/sources/מסמך.pdf", scheme: "file" } as ReadingPort["uri"];
   const sha = "f".repeat(64);
   let snapshot = {
@@ -46,7 +49,7 @@ function setup() {
     async openText(_uri, page) { called.opened.push(page ?? 0); },
     async details(id) { called.details.push(id); }
   };
-  const session = new ReadingSession(port, hooks, () => "he", () => trust.granted, () => destination,
+  const session = new ReadingSession(port, hooks, locale, () => trust.granted, () => destination,
     () => { called.closed++; }, () => { called.error++; });
   let instance = "instance-one";
   async function post(action: string, extra: object = {}) {
@@ -69,6 +72,58 @@ function setup() {
     newFrame() { instance = "instance-two"; },
     replace(doc: ViewerSnapshot) { snapshot = doc; } };
 }
+
+test("changing reading labels keeps the same generation, highlights, selection and canonical offsets", async t => {
+  const original = getInterfaceLocale();
+  setInterfaceLocale("ar");
+  const v = setup(getInterfaceLocale);
+  t.after(() => { v.session.dispose(); setInterfaceLocale(original); });
+  await v.post("ready");
+  assert.equal(v.sent.at(-1).language, "ar");
+  const generation = v.sent.at(-1).gen;
+  setInterfaceLocale("es");
+  await v.post("bound", { sha256: v.sha });
+  assert.equal(v.sent.at(-1).language, "es", "apply a change during binding");
+  await v.page(1);
+  const count = v.sent.length;
+  for (const locale of ["fr", "he", "en", "ar"]) {
+    setInterfaceLocale(locale);
+    assert.deepEqual(v.sent.at(-1), { action: "begin", gen: generation, instance: "instance-one", language: locale });
+  }
+  assert.equal(v.sent.length, count + 4);
+  assert.equal(v.called.snapshots, 1);
+  await v.post("details", { id: "same", page: 1 });
+  assert.deepEqual(v.called.details, ["same"]);
+  await v.tag();
+  assert.equal(v.called.tags[0].quote, "test");
+  assert.equal(v.called.tags[0].start, 4);
+  assert.equal(v.called.tags[0].end, 8);
+  v.session.dispose();
+  const final = v.sent.length;
+  setInterfaceLocale("fr");
+  assert.equal(v.sent.length, final);
+});
+
+test("PDF tag runs sort RTL letters spatially and preserve numeric and marked text", async () => {
+  const adapter = await readFile("resources/pdf-viewer/assets/pdfReadingTags.mjs", "utf8");
+  const read = runInNewContext(adapter.replace(/^import .*;/m, "").replace("export function", "function") + "\nreadPage", {
+    NodeFilter: { SHOW_TEXT: 1, SHOW_ELEMENT: 2 }, Node: { TEXT_NODE: 3 },
+    document: { createTreeWalker: (surface: { nodes: object[] }) => ({ nextNode: () => surface.nodes.shift() }) },
+  });
+  function line(boxes: string[]) {
+    const nodes = boxes.map((data, index) => ({
+      data, length: data.length, nodeType: 3,
+      parentElement: { textContent: data, offsetTop: 0, offsetLeft: index * 50, closest: () => null },
+    }));
+    const [result] = read({ surface: { matches: () => true, nodes } });
+    for (const run of result.runs) assert.equal(result.text.slice(run.start, run.end), run.node.data);
+    return result.text;
+  }
+  assert.equal(line(["١٢٣٤٥٦٫٧٨", " USD"]), "١٢٣٤٥٦٫٧٨ USD");
+  assert.equal(line(["Été", " ٢٠٢٧"]), "Été ٢٠٢٧");
+  assert.equal(line(["٢٠٢٧", "تَقْرِير "]), "تَقْرِير ٢٠٢٧");
+  assert.equal(line(["52%", "סִיכּוּם "]), "סִיכּוּם 52%");
+});
 
 test("a webview can select only mapped active ranges; no raw note, arbitrary path, offset or HTML crosses the port", async t => {
   const v = setup();

@@ -1,12 +1,13 @@
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import * as vscode from "vscode";
+import { tagAdminText } from "./tagAdminMessages.js";
 import { Positions, overlap, type EditTrail, type Span, type TextChange } from "./anchors.js";
 import { visibleTranscriptPath } from "../transcription/visibleTranscript.js";
 import type { Selection } from "./actions.js";
 import { openedRange, TagFiles, type OpenedText, type TagDocument } from "./files.js";
 import { checkedTarget, defaultTagColor, documentFor, markdown, pathKey, sha, TagError, type Anchor, type TagState } from "./model.js";
-import { explanation, tr } from "./presentation.js";
+import { explanation } from "./presentation.js";
 import { verifyTags } from "./review.js";
 import { tagToken } from "./store.js";
 
@@ -47,7 +48,7 @@ function editorRange(document: vscode.TextDocument, positions: Positions, span: 
 export function markStyle(data: TagState, id: string) {
   const row = data.passages.get(id);
   const tags = row?.links.map(link => data.tags.get(link.tagId)!) ?? [];
-  const label = tags.map(t => t.name).join(" · ") || tr("קטע שמור", "Saved passage");
+  const label = tags.map(t => t.name).join(" · ") || tagAdminText("passage");
   return { color: tags[0]?.color ?? defaultTagColor, label };
 }
 
@@ -139,8 +140,8 @@ export class TagTextEditors implements vscode.Disposable, vscode.TextDocumentCon
     if (!editor || !this.pathOf(editor.document.uri) || editor.selection.isEmpty || editor.selections.length !== 1) return;
     const doc = editor.document, selection = editor.selection, original = doc.getText(selection);
     if (doc.isDirty) {
-      const save = tr("שמור והמשך", "Save and continue");
-      const answer = await vscode.window.showInformationMessage(tr("לפני התיוג צריך לשמור את המסמך.", "Save the document before tagging."),
+      const save = tagAdminText("saveAndContinue");
+      const answer = await vscode.window.showInformationMessage(tagAdminText("saveBeforeTagging"),
         { modal: true }, save);
       if (answer !== save) return;
       // A save prompt can outlive its project, even if the absolute path still exists.
@@ -314,7 +315,7 @@ export class TagTextEditors implements vscode.Disposable, vscode.TextDocumentCon
     } else {
       const current = [...this.virtual].find(([, name]) => pathKey(name) === pathKey(doc.identity.path));
       uri = current ? vscode.Uri.parse(current[0]) : vscode.Uri.from({
-        scheme: textScheme, path: "/" + randomUUID() + "/" + path.basename(doc.identity.path) + tr(" · טקסט לתיוג", " · Text for tagging"),
+        scheme: textScheme, path: "/" + randomUUID() + "/" + path.basename(doc.identity.path) + " · " + tagAdminText("textForTagging"),
       });
       this.virtual.set(uri.toString(), doc.identity.path);
     }

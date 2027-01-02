@@ -10,11 +10,13 @@ function readPage({ surface }) {
   function finish() {
     if (!line.length) return;
     // PDF.js normalizes each directional span, but Word and Chromium PDFs
-    // can leave the spans on a Hebrew line in left-to-right paint order.
+    // can leave the spans on an RTL line in left-to-right paint order.
     // Reorder the *boxes*, never characters or the pieces of a search hit.
     // Coordinates here precede PDF.js's parent rotation. The host must still
     // match every grapheme of the whole physical page before accepting it.
-    const sample = line.map(part => part.box.textContent).join('');
+    // Arabic-Indic digits, punctuation and combining marks are not strong
+    // letters. Keep them in the actual runs, but never use them to sort boxes.
+    const sample = line.map(part => part.box.textContent).join('').replace(/[^\p{L}]/gu, '');
     const rtl = (sample.match(/[\p{Script=Hebrew}\p{Script=Arabic}]/gu) || []).length;
     const latin = (sample.match(/\p{Script=Latin}/gu) || []).length;
     if (line.length > 1 && rtl > latin && line.every(r => Math.abs(r.top - line[0].top) <= 2)) {

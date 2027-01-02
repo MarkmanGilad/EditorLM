@@ -53,7 +53,7 @@
       this.noticeFocus = undefined;
       notice.replaceChildren();
       if (text) {
-        const dismiss = key(tool(t("Dismiss","סגור"),"clear",() => this.message("")),"dismiss");
+        const dismiss = key(tool(t("dismiss"),"clear",() => this.message("")),"dismiss");
         notice.append(element("span","grow",text),...actions,dismiss);
         if (this.compact) this.scroll.scrollTop = 0;
       } else if (top === 0 && this.noticeTop) {
@@ -84,14 +84,14 @@
         this.batchUndo = undefined;
         this.state = data.state;
         const retry = () => this.state ? this.perform({type:"refresh"}) : api.postMessage({type:"retry"});
-        const error = this.state?.error || t("Could not load tagging data.", "לא ניתן לטעון את נתוני התיוג.");
+        const error = this.state?.error || t("loadFailed");
         notice.replaceChildren();
         live.replaceChildren();
         root.setAttribute("aria-busy","false");
         root.replaceChildren(element("section","blank",element("p","warning",error),
-          button(t("Try again","נסה שוב"),retry,"primary"),
-          this.state && button(t("Backups…","גיבויים…"), () => this.perform({type:"backups"}),"link"),
-          this.state && button(t("Restore…","שחזור…"), () => this.perform({type:"restore"}),"link")));
+          button(t("retry"),retry,"primary"),
+          this.state && button(t("backupList"), () => this.perform({type:"backups"}),"link"),
+          this.state && button(t("restore"), () => this.perform({type:"restore"}),"link")));
         return;
       }
       if (data.type === "result") return this.finish(data);
@@ -104,17 +104,14 @@
       if (removed && this.selectedOnly && !this.checked.size) this.revealChecks(false);
       if (this.filter.tag && !this.index.tags.has(this.filter.tag)) {
         this.filter.tag = undefined;
-        this.message(t("This tag was removed.", "התגית הוסרה."));
+        this.message(t("removed"));
       }
       if (data.focus) {
         this.render();
         this.focus(data.focus);
       } else this.render();
       if (removed) {
-        const text = t(removed === 1 ? "One changed or unavailable item was deselected." :
-          removed + " changed or unavailable items were deselected.",
-          removed === 1 ? "פריט שהשתנה או אינו זמין הוסר מהבחירה." :
-            removed + " פריטים שהשתנו או אינם זמינים הוסרו מהבחירה.");
+        const text = t(removed === 1 ? "deselectedOne" : "deselectedMany", {count:removed});
         // A simultaneous focus request may already be asking before a scope change.
         if (data.focus && notice.childNodes.length) notice.prepend(element("span","grow",text));
         else this.message(text);
@@ -159,11 +156,11 @@
       if (status === "cancelled") return;
       if (status !== "done") {
         this.failureText = status === "stale"
-          ? t("The list changed. Review your selection.", "הרשימה השתנתה. בדקו את הבחירה.")
-          : action.type === "copy" ? t("Copy failed. Refresh and try again.", "ההעתקה נכשלה. רעננו ונסו שוב.")
-          : t("The action did not finish. Refresh and try again.", "הפעולה לא הושלמה. רעננו ונסו שוב.");
+          ? t("changed")
+          : action.type === "copy" ? t("copyFailed")
+          : t("actionFailed");
         this.failureId = action.id;
-        this.message(this.failureText, button(t("Refresh","רענן"), () => this.perform({type:"refresh"}), "link"));
+        this.message(this.failureText, button(t("refresh"), () => this.perform({type:"refresh"}), "link"));
         this.render();
         return;
       }
@@ -173,25 +170,24 @@
         const documentCount = new Set(this.checked.values()).size;
         this.endSelection();
         const count = action.ids.length, docs = action.type.endsWith("Documents");
-        const passages = t(count === 1 ? "1 passage" : count + " passages",count === 1 ? "קטע אחד" : count + " קטעים");
-        const documents = t(documentCount === 1 ? "1 document" : documentCount + " documents",
-          documentCount === 1 ? "מסמך אחד" : documentCount + " מסמכים");
+        const passages = t(count === 1 ? "passageOne" : "passageMany", {count});
+        const documents = t(documentCount === 1 ? "documentOne" : "documentMany", {count:documentCount});
         const details = docs ? documents : passages + " · " + documents;
         const actions = [];
-        if (action.type === "tagPassages") actions.push(button(t("Show tagged passages", "הצג קטעים שתויגו"),
+        if (action.type === "tagPassages") actions.push(button(t("showTagged"),
           () => this.focus({passageIds:action.ids}), "link"));
-        if (action.type === "tagDocuments") actions.push(button(t("Show passages from these documents", "הצג קטעים ממסמכים אלה"),
+        if (action.type === "tagDocuments") actions.push(button(t("showFromDocuments"),
           () => this.fromDocuments(action.ids), "link"));
-        const undo = button(t("Undo tagging", "בטל תיוג"), () => {
+        const undo = button(t("undo"), () => {
           if (this.batchUndo?.button === undo && this.state?.canUndo && this.state.undoBatchFor === from)
             this.perform({type:"undo"});
         }, "link");
-        this.message(t("Saved · ", "נשמר · ") + details, ...actions, undo);
+        this.message(t("saved",{details}), ...actions, undo);
         this.batchUndo = {from, button:undo};
         this.syncBatchUndo();
       }
       if (action.type === "approve" || action.type === "reselect") this.skip(action.id);
-      if (action.type === "copy") live.textContent = t("Copied with reference", "הועתק עם הפניה");
+      if (action.type === "copy") live.textContent = t("copied");
       this.render();
     }
 
@@ -202,9 +198,8 @@
         change();
         return;
       }
-      this.message(t(this.compact ? "Finish or clear selection to switch." : "Finish or clear the selection before switching.",
-        "סיימו או נקו את הבחירה לפני המעבר."),
-        button(t("Clear and continue","נקה בחירה והמשך"), () => {
+      this.message(t(this.compact ? "finishShort" : "finish"),
+        button(t("clearContinue"), () => {
           this.message("");
           this.endSelection();
           change();
@@ -264,7 +259,7 @@
       if (request.passageId) {
         const id = request.passageId, item = this.index.rows.get(id);
         if (!item || this.index.docs.get(item.documentId)?.issue) {
-          this.message(t("This passage is unavailable.", "הקטע אינו זמין כרגע."));
+          this.message(t("passageUnavailable"));
           return;
         }
         if (!this.visible.has(id) || this.tab === "docs") {
@@ -341,7 +336,7 @@
         const item = button(tag.name, () => this.chooseTag(tag.id), "option");
         item.id = "option-" + i;
         item.tabIndex = -1;
-        item.title = tag.definition || tag.name;
+        item.title = plainText(tag.definition || tag.name);
         item.setAttribute("role","option");
         item.setAttribute("aria-selected",String(this.filter.tag === tag.id));
         item.setAttribute("aria-setsize",String(matches.length));
@@ -350,13 +345,13 @@
         return item;
       });
       list.replaceChildren(...tags);
-      if (matches.length > tags.length) list.append(button(t("More tags","עוד תגיות"),
+      if (matches.length > tags.length) list.append(button(t("moreTags"),
         () => { this.tagLimit += 36; this.refreshDictionary(); input.focus(); }, "link"));
       if (!tags.length) list.append(element("div","muted",
-        this.anywhere ? t("No matching tags.", "אין תגיות מתאימות.") : t("No tags starting with ","אין תגיות שמתחילות ב־"), !this.anywhere && isolated(this.name)));
+        this.anywhere ? t("noTags") : t("noPrefix"), !this.anywhere && isolated(this.name)));
       list.scrollTop = 0;
       this.markTag();
-      live.textContent = t("Matching tags", "תגיות מתאימות") + " · " + matches.length;
+      live.textContent = t("matchingTags") + " · " + numberText(matches.length);
     }
 
     markTag() {
@@ -483,24 +478,23 @@
         if (count || !(counts.agent || counts.uncertain)) {
           const matched = sourceDocuments, total = docs.size;
           const contextual = !!(this.filter.docTag || this.filter.documents);
-          const suffix = contextual && total !== matched ? t(" of " + total, " מתוך " + total) : "";
-          const where = matched === 1 && !suffix ? t(" in 1 document", " במסמך אחד") :
-            t(" in " + matched + suffix + " documents", " ב־" + matched + suffix + " מסמכים");
-          details.append(t(count === 1 ? "1 passage" : count + " passages",count === 1 ? "קטע אחד" : count + " קטעים") + where);
+          const passages = t(count === 1 ? "passageOne" : "passageMany", {count});
+          const key = contextual && total !== matched ? "summarySubset" : matched === 1 ? "summaryOne" : "summaryMany";
+          details.append(t(key,{passages, count:matched, total}));
         }
-        if (counts.agent) details.append(element("div", "", t("Agent additions","תוספות סוכן") + " · " + counts.agent));
-        if (counts.uncertain) details.append(element("div", "", t("Uncertain origin","מקור לא ודאי") + " · " + counts.uncertain));
+        if (counts.agent) details.append(element("div", "", t("agentAdditions") + " · " + numberText(counts.agent)));
+        if (counts.uncertain) details.append(element("div", "", t("unknownOrigin") + " · " + numberText(counts.uncertain)));
         heading.append(details);
       } else if (this.tab === "docs" && direct.length) {
-        heading.append(button(t("Show passages from these documents","הצג קטעים ממסמכים אלה"), () => {
+        heading.append(button(t("showFromDocuments"), () => {
           if (this.filter.tag) this.changeScope({...defaults(),docTag:this.filter.tag,tag:undefined,passages:undefined});
           else this.fromDocuments(direct.map(doc=>doc.id));
         }, "link grow"));
       } else if (this.tab === "review") {
-        heading.append(t("Saved passages awaiting review","קטעים שממתינים לבדיקת שיוך") + " · " + reviews.length);
+        heading.append(t("awaitingReview") + " · " + numberText(reviews.length));
       }
       if (!this.multi && this.tab !== "review" && (this.tab === "docs" ? direct.length : this.results.groups.length)) {
-        heading.append(key(button(t("Select multiple", "בחר כמה"), () => {
+        heading.append(key(button(t("multiple"), () => {
           this.multi = true;
           this.render("end");
           live.textContent = root.querySelector(".selection strong").textContent;
@@ -511,12 +505,12 @@
 
     groupHeader(group) {
       const collapsed = this.closed.has(group.key);
-      const control = key(button(group.doc.path, () => {
+      const control = key(button(pathTitle(group.doc.path), () => {
         if (collapsed) this.closed.delete(group.key); else this.closed.add(group.key);
         this.render();
       },"group"),"group:" + group.key);
       control.setAttribute("aria-expanded",String(!collapsed));
-      control.replaceChildren(icon(collapsed ? "closed" : "down"),fileLabel(this,group.doc),isolated(String(group.rows.length),"count"));
+      control.replaceChildren(icon(collapsed ? "closed" : "down"),fileLabel(this,group.doc),isolated(numberText(group.rows.length),"count"));
       return control;
     }
 
@@ -527,7 +521,7 @@
       for (const [position,{group,row}] of entries.entries()) {
         if (group && previous !== group) {
           if (kind !== group.kind && ["agent","uncertain"].includes(group.kind)) rows.append(element("h3", "",
-            group.kind === "agent" ? t("Agent additions", "תוספות סוכן") : t("Uncertain origin","מקור לא ודאי")));
+            group.kind === "agent" ? t("agentAdditions") : t("unknownOrigin")));
           container = element("section", "result-group");
           rows.append(container);
           if (this.tab === "review") container.append(element("div","group",icon("file"),fileLabel(this,group.doc)));
@@ -538,12 +532,12 @@
         if (row) container.append(this.tab === "docs" ? documentRow(this,row,position) : passageRow(this,row,position));
       }
       if (!entries.length) {
-        const text = this.tab === "review" ? t("No matches to review.", "אין שיוכים לבדיקה.") :
-          this.tab === "docs" ? t("No directly tagged documents.", "אין מסמכים שתויגו ישירות.") :
-          t("No passages match these filters.", "אין קטעים במסננים האלה.");
+        const text = this.tab === "review" ? t("noReviews") :
+          this.tab === "docs" ? t("noDirectTags") :
+          t("noFiltered");
         rows.append(element("p","muted empty", text));
         if (this.tab === "passages" && this.results.direct.length) {
-          rows.append(button(t("Show directly tagged documents", "הצג מסמכים שתויגו ישירות"), () => this.switchTab("docs"), "link"));
+          rows.append(button(t("showDirect"), () => this.switchTab("docs"), "link"));
         }
       }
       if (this.pages > 1) {
@@ -553,22 +547,22 @@
           this.render(first.row ? "row:" + first.row.id : "group:" + first.group.key,true);
           this.scroll.querySelector(".results")?.scrollIntoView();
         };
-        const prev = button(t("Previous page","עמוד קודם"), () => move(-1),"link");
-        const next = button(t("Next page","עמוד הבא"), () => move(1),"link");
+        const prev = button(t("previousPage"), () => move(-1),"link");
+        const next = button(t("nextPage"), () => move(1),"link");
         prev.disabled = this.page === 0;
         next.disabled = this.page + 1 === this.pages;
-        rows.append(element("div","pages",prev,isolated((this.page+1) + " / " + this.pages),next));
+        rows.append(element("div","pages",prev,isolated(numberText(this.page+1) + " / " + numberText(this.pages)),next));
       }
       if (this.tab === "passages" && !this.selectedOnly) {
         const add = (title,docs) => {
           if (!docs.length) return;
-          const block = element("details","footnote",element("summary","",title + " · " + docs.length));
+          const block = element("details","footnote",element("summary","",title + " · " + numberText(docs.length)));
           let start = 0;
-          const more = button(t("More documents","עוד מסמכים"), () => append(), "link");
+          const more = button(t("moreDocuments"), () => append(), "link");
           const append = () => {
             more.remove();
             for (const doc of docs.slice(start,start+pageSize)) {
-              const action = button(doc.path, () => this.perform({type:"openDocument",id:doc.id}),"link");
+              const action = button(pathTitle(doc.path), () => this.perform({type:"openDocument",id:doc.id}),"link");
               action.replaceChildren(fileLabel(this,doc));
               block.append(element("div","",action,doc.issue && isolated(doc.issue,"warning")));
             }
@@ -578,8 +572,8 @@
           block.ontoggle = () => { if (block.open && !start) append(); };
           rows.append(block);
         };
-        add(t("Could not verify","לא ניתן לאמת את הקטעים"),this.results.unavailable);
-        if (this.filter.documents || this.filter.docTag) add(t("No matching passages","ללא קטעים מתאימים"),this.results.missing);
+        add(t("cannotVerify"),this.results.unavailable);
+        if (this.filter.documents || this.filter.docTag) add(t("noPassages"),this.results.missing);
       }
       return rows;
     }
@@ -588,12 +582,12 @@
       const index = this.list.findIndex(item => item.id === this.active);
       if (index < 0 || this.tab !== "passages") return;
       const go = offset => this.open(this.list[index + offset].id);
-      const prev = key(tool(t("Previous","הקודם"),"previous",() => go(-1)),"prev");
-      const next = key(tool(t("Next","הבא"),"next",() => go(1)),"next");
-      const back = key(button(t("Back to passage","חזרה לקטע"), () => this.jump(this.active),"link"),"back");
+      const prev = key(tool(t("previous"),"previous",() => go(-1)),"prev");
+      const next = key(tool(t("next"),"next",() => go(1)),"next");
+      const back = key(button(t("backPassage"), () => this.jump(this.active),"link"),"back");
       prev.disabled = index === 0;
       next.disabled = index + 1 >= this.list.length;
-      const status = element("span", "position", t((index+1) + " of " + this.list.length,(index+1) + " מתוך " + this.list.length));
+      const status = element("span", "position", t("position",{current:index+1, total:this.list.length}));
       status.setAttribute("role","status");
       return element("nav", "",prev,status,next,back);
     }
@@ -640,7 +634,7 @@
       this.scroll = scroll;
       const quick = this.state.quickTagName;
       if (quick && !this.selectedOnly) {
-        const label = t("Tag passage as “", "תייג את הקטע כ״") + quick + t("”","״");
+        const label = t("quickTag", {name:plainText(quick)});
         const action = key(button(label, () => this.perform({type:"quickTag"}),"primary quick"),"quick");
         action.replaceChildren(icon("tag"), isolated(label));
         scroll.append(action);
@@ -648,15 +642,14 @@
       if (!this.selectedOnly) scroll.append(dictionary(this));
       const empty = !this.index.tags.size && !this.index.rows.size && !this.filter.documents && !this.filter.passages;
       if (empty) {
-        scroll.append(element("p","blank",t("Select words in a document and choose Tag passage, or select files in Explorer to tag entire documents.",
-          "סמנו מילים במסמך ובחרו תייג קטע, או בחרו קבצים בסייר כדי לתייג מסמכים שלמים.")));
+        scroll.append(element("p","blank",t("empty")));
       } else {
         if (!this.selectedOnly && this.filter.documents?.size === 1 && this.tab === "passages") {
           const doc = this.index.docs.get([...this.filter.documents][0]);
-          if (doc) scroll.append(element("div", "doc-tags", element("span","muted",t("On this document","על המסמך")), labels(this,doc)));
+          if (doc) scroll.append(element("div", "doc-tags", element("span","muted",t("onDocument")), labels(this,doc)));
         }
         if (!this.selectedOnly) scroll.append(scopeLabels(this),tabBar(this),filterControls(this),this.summary());
-        else scroll.append(button(t("Back to results","חזרה לתוצאות"), () => this.revealChecks(false), "link"));
+        else scroll.append(button(t("backResults"), () => this.revealChecks(false), "link"));
         scroll.append(this.resultRows());
         if (!this.index.tags.size) this.browse = false;
       }
@@ -690,7 +683,7 @@
       if (focus || ref && ref.dataset.key !== target) revealControl(ref,focus === "multi");
       if (this.active && !this.visible.has(this.active) && !this.closed.size && !this.selectedOnly) {
         this.active = undefined;
-        if (!notice.childNodes.length) this.message(t("The active item is no longer in these results.","הפריט הפעיל כבר אינו בתוצאות האלה."));
+        if (!notice.childNodes.length) this.message(t("activeGone"));
       }
     }
   }
@@ -734,9 +727,17 @@
       live.replaceChildren();
     }
     if (data.type !== "result") {
-      const locale = data.state?.locale || data.locale;
-      document.documentElement.lang = locale === "he" ? "he" : "en";
-      document.documentElement.dir = locale === "he" ? "rtl" : "ltr";
+      const requested = data.state?.locale || data.locale;
+      const locale = typeof requested === "string" && Object.hasOwn(panelLanguages, requested) ? requested : "en";
+      if (data.state && locale !== requested) data = {...data, state:{...data.state, locale}};
+      if (document.documentElement.lang !== locale) {
+        notice.replaceChildren();
+        live.replaceChildren();
+        panel.failureId = undefined;
+        panel.batchUndo = undefined;
+      }
+      document.documentElement.lang = locale;
+      document.documentElement.dir = panelLanguages[locale].dir;
     }
     panel.update(data);
   });

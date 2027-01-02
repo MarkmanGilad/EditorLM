@@ -1,7 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import * as vscode from "vscode";
-import { getInterfaceLocale } from "../ui/interfaceLocale.js";
+import { direction, getInterfaceLocale, message } from "../ui/interfaceLocale.js";
+import { tagDisplayPath } from "./tagMessages.js";
+import { tagPanelLanguages, tagPanelMessages } from "./tagPanelMessages.js";
 import { passageSearchKey, tagSearchKey, type PanelAction, type PanelFocus, type PanelHost,
   type PanelState, type TagView } from "./panelContract.js";
 
@@ -22,12 +24,13 @@ function passageUpdate(previous: PanelState | undefined, next: PanelState, base:
 }
 
 function viewHtml(webview: vscode.Webview, folder: vscode.Uri): string {
+  const locale = getInterfaceLocale();
   const nonce = randomBytes(24).toString("hex");
   const asset = (file: string) => webview.asWebviewUri(vscode.Uri.joinPath(folder, file)).toString();
   // Both normalizers are pure, self-contained functions shared with the native picker.
   // Project data only crosses postMessage, never HTML, JS, resource URLs or command URIs.
   return `<!doctype html>
-<html><head><meta charset="utf-8">
+<html lang="${locale}" dir="${direction(locale)}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'nonce-${nonce}'; style-src ${webview.cspSource}">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="${asset("panel.css")}"></head>
@@ -35,7 +38,9 @@ function viewHtml(webview: vscode.Webview, folder: vscode.Uri): string {
 <div id="notice" role="alert"></div>
 <main id="panel" aria-busy="true"></main>
 <div id="live" class="sr" role="status" aria-live="polite" aria-atomic="true"></div>
-<script nonce="${nonce}">const nameKey = ${tagSearchKey.toString()}, contentKey = ${passageSearchKey.toString()};</script>
+<script nonce="${nonce}">const panelLanguages = ${tagPanelLanguages()};
+const pathTitle = ${tagDisplayPath.toString()};
+const nameKey = ${tagSearchKey.toString()}, contentKey = ${passageSearchKey.toString()};</script>
 <script nonce="${nonce}" src="${asset("results.js")}"></script>
 <script nonce="${nonce}" src="${asset("rows.js")}"></script>
 <script nonce="${nonce}" src="${asset("toolbar.js")}"></script>
@@ -147,6 +152,7 @@ export function createTagView(context: vscode.ExtensionContext, host: PanelHost)
     try {
       const state = await host.state();
       if (generation !== ticket || current !== view) return;
+      current.title = message(tagPanelMessages, state.locale, "title");
       const scope = "scopeId" in state ? state.scopeId : undefined;
       if (scope !== previousScope) {
         // Never acknowledge an old project's operation in the new project.
@@ -168,7 +174,9 @@ export function createTagView(context: vscode.ExtensionContext, host: PanelHost)
       if (generation !== ticket || current !== view) return;
       last = undefined;
       delivered = undefined;
-      await post(current,{type:"unavailable", locale:getInterfaceLocale()});
+      const locale = getInterfaceLocale();
+      current.title = message(tagPanelMessages, locale, "title");
+      await post(current,{type:"unavailable", locale});
     }
   }
   async function receive(current: vscode.WebviewView, data: unknown) {
@@ -216,6 +224,7 @@ export function createTagView(context: vscode.ExtensionContext, host: PanelHost)
     resolveWebviewView(current) {
       release();
       view = current;
+      current.title = message(tagPanelMessages, getInterfaceLocale(), "title");
       const webview = current.webview;
       webview.options = {enableScripts:true, enableCommandUris:false, localResourceRoots:[folder]};
       handles.push(current.onDidDispose(release),
@@ -225,7 +234,10 @@ export function createTagView(context: vscode.ExtensionContext, host: PanelHost)
     },
   }, {webviewOptions:{retainContextWhenHidden:true}});
   return {
-    refresh() { void refresh(); },
+    refresh() {
+      if (view && !view.visible) view.title = message(tagPanelMessages, getInterfaceLocale(), "title");
+      void refresh();
+    },
     async show(focus) {
       if (disposed) return;
       pendingFocus = focus;

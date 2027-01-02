@@ -1,11 +1,12 @@
 import * as vscode from "vscode";
+import { tagAdminText } from "./tagAdminMessages.js";
 import { ProjectBoundary } from "../shared/projectBoundary.js";
 import { visibleTranscriptPath } from "../transcription/visibleTranscript.js";
 import { TagFiles, type TagDocument } from "./files.js";
 import { sameContent } from "./anchors.js";
 import { tagToken } from "./store.js";
 import { checkedTarget, documentFor, markdown, pathKey, TagError, type Anchor } from "./model.js";
-import { slideNumber, tr } from "./presentation.js";
+import { slideNumber } from "./presentation.js";
 import { verifyTags, type VerifiedTags } from "./review.js";
 import type { TagEditorState } from "./editorState.js";
 import { dirty, localPath, markStyle, type TagTextEditors } from "./textEditors.js";
@@ -125,8 +126,7 @@ export class TagNavigation {
     }
     if (shown) { this.last = id; return; }
     if (original || !forceText && /\.(pdf|docx)$/i.test(doc.identity.path)) {
-      void vscode.window.showInformationMessage(tr("לא ניתן לזהות בבטחה את המילים במציג. הקטע מסומן בטקסט המעובד.",
-        "An exact viewer match is unavailable. The passage is shown in the processed text."));
+      void vscode.window.showInformationMessage(tagAdminText("viewerMismatch"));
     }
     await this.text.show({ doc }, a);
     this.last = id;
