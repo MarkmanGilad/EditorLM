@@ -1,3 +1,4 @@
+import { isReportLanguage, issueMessages, reportQuestion, type ReportLanguage } from "./issueMessages.js";
 import { createHash, randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import * as os from "node:os";
@@ -22,10 +23,8 @@ export function supportOrigin(): string | undefined {
   return undefined;
 }
 const draftLifetimeMs = 7 * 24 * 60 * 60 * 1000;
-export const issueQuestion = {
-  he: "לשלוח דוח על התקלה? הדוח מכיל מידע טכני בלבד, בלי פרטים אישיים או תוכן מהמסמכים ומהשיחה.",
-  en: "Send a report about this problem? It contains technical information only, without personal details or content from documents or chats.",
-} as const;
+// Only these two canonical strings may cross the extension approval bridge.
+export const issueQuestion = { he: reportQuestion.he, en: reportQuestion.en } as const;
 
 // The wire contract still requires a title and description. Every outgoing
 // phrase is product-owned, even when an older client has cached the text schema.
@@ -82,7 +81,7 @@ export interface IssueReportEnvironment {
 interface IssueReportDraft {
   state: "draft" | "retry" | "reauthorize";
   reportId: string;
-  language: keyof typeof issueQuestion;
+  language: ReportLanguage;
   createdAt: number;
   body: string;
   contentSha256: string;
@@ -127,7 +126,7 @@ export function issueReportEnvironment(appVersion: string, agentHost: string, pl
 export function buildIssueReport(input: IssueReportInput, environment: IssueReportEnvironment): Record<string, string> {
   if (!input || !Object.hasOwn(input, "category") || !issueCategories.includes(input.category)
       || Object.keys(input).some(key => !["category", "errorCode", "language"].includes(key))
-      || (input.language !== undefined && !["he", "en"].includes(input.language))) {
+      || (input.language !== undefined && !isReportLanguage(input.language))) {
     throw failure("invalid_tool_request");
   }
   const action = issueActions[input.category as keyof typeof issueActions];
@@ -154,7 +153,7 @@ export type IssueReply =
   | { status: "received"; supportNumber: string; delivery: "pending" | "delivered" };
 export type IssueConsent = "accept" | "decline" | "unavailable";
 export type IssueFetch = (url: string, init: RequestInit) => Promise<Response>;
-export type IssueConfirm = (summary: string) => Promise<IssueConsent>;
+export type IssueConfirm = (summary: string, language?: ReportLanguage) => Promise<IssueConsent>;
 
 const failure = (code: string) => Object.assign(new Error(code), { code });
 
@@ -198,12 +197,12 @@ export class IssueReports {
     if (this.drafts.size >= 12) throw failure("issue_report_limit");
     const report = buildIssueReport(input, this.environment);
     const body = JSON.stringify({ attemptId: randomBytes(32).toString("hex"), channel: "agent", report });
-    const draft: IssueReportDraft = { reportId: randomBytes(16).toString("hex"), language: input.language === "he" ? "he" : "en",
+    const draft: IssueReportDraft = { reportId: randomBytes(16).toString("hex"), language: isReportLanguage(input.language) ? input.language : "en",
       createdAt: this.clock(), body, contentSha256: digest(body), state: "draft" };
     this.drafts.set(draft.reportId, draft);
     this.scheduleSweep();
-    return { status: "draft", report_id: draft.reportId, content_sha256: draft.contentSha256, summary: issueQuestion[draft.language],
-      approval: "Nothing sent. Ask only once. Use show_details=true only on request. Submit for separate native approval only if the user wants to report. Cancel on refusal." };
+    return { status: "draft", report_id: draft.reportId, content_sha256: draft.contentSha256, summary: reportQuestion[draft.language],
+      approval: issueMessages.approval[draft.language] };
   }
 
   async submit(id: string, sha: string, cancel = false, signal?: AbortSignal, showDetails = false): Promise<IssueReply> {
@@ -225,23 +224,20 @@ export class IssueReports {
     }
     if (showDetails) return {
       status: "details", payload: JSON.parse(draft.body),
-      notice: draft.language === "he"
-        ? "הצגת הפרטים אינה שולחת דבר. מזהה הניסיון אקראי לדוח הזה בלבד ומונע כפילויות. הוא אינו מזהה משתמש."
-        : "Viewing details sends nothing. The random attempt ID prevents duplicates for this report only. It does not identify a user.",
+      notice: issueMessages.details[draft.language],
     };
     if (!this.origin || !approvedSupportOrigin(this.origin)) return { status: "not_sent", reason: "service_unconfigured" };
     this.busy = true;
     try {
       if (draft.state !== "retry") {
-        const decision = await this.confirm(issueQuestion[draft.language]).catch((error: unknown) =>
+        const question = draft.language === "he" ? issueQuestion.he : issueQuestion.en;
+        const decision = await this.confirm(question, draft.language).catch((error: unknown) =>
           (error as { code?: string } | null)?.code === "workspace_trust_required" ? "workspace_trust_required" : "unavailable");
         if (decision !== "accept" || signal?.aborted) this.drafts.delete(id);
         if (signal?.aborted) return { status: "cancelled" };
         if (decision === "workspace_trust_required") return {
           status: "not_sent", reason: decision,
-          message: draft.language === "he"
-            ? "הדוח לא נשלח. התיקייה פתוחה במצב מוגבל ולכן לא ניתן להציג אישור שליחה."
-            : "Report not sent. Restricted Mode blocks the approval dialog.",
+          message: issueMessages.restricted[draft.language],
         };
         if (decision === "unavailable") return { status: "not_sent", reason: "approval_unavailable" };
         if (decision !== "accept") return { status: "cancelled" };

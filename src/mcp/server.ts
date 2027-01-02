@@ -8,6 +8,7 @@ import * as readline from "node:readline";
 import * as fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { IssueReports, issueCategories, issueErrorCodes, issueQuestion, issueReportEnvironment } from "../shared/issueReport.js";
+import { reportLanguages } from "../shared/issueMessages.js";
 import { IssueApproval } from "./issueApproval.js";
 
 import { EmbeddingBridgeError, EditorLmEmbeddingService, embeddingQuoteRequest, type EmbeddingEstimate } from "../embedding/embeddingService.js";
@@ -206,8 +207,8 @@ async function callTool(call: ToolCall, signal?: AbortSignal): Promise<unknown> 
       if (Object.hasOwn(fields, "show_details") && Object.hasOwn(fields, "cancel")) {
         throw Object.assign(new Error("Choose one local action."), { code: "invalid_tool_arguments" });
       }
-      reports ??= new IssueReports(issueReportEnvironment(editorLmClientVersion, agentHost), async summary => {
-        const decision = await supportApproval.request(summary);
+      reports ??= new IssueReports(issueReportEnvironment(editorLmClientVersion, agentHost), async (summary, language) => {
+        const decision = await supportApproval.request(summary, language);
         if (decision === "accept") assertReportingHost(projectRoot);
         return decision;
       });
@@ -460,7 +461,7 @@ const tools = [
   tool("editorlm_prepare_issue_report", issueInstructions + " Prepare a session-only draft locally. No data is sent.", {
     category: { type: "string", enum: issueCategories, description: "Use other when the failing operation is unclear." },
     error_code: { type: "string", enum: issueErrorCodes, description: "Omit unless this exact technical code was observed." },
-    language: { type: "string", enum: ["he", "en"], description: "Language for the local approval prompt." },
+    language: { type: "string", enum: reportLanguages, description: "Use the language of the user's request for local display only. Do not infer it from documents." },
   }, ["category"]),
   tool("editorlm_submit_issue_report", "Request native user confirmation to send a prepared report to EditorLM support. Pass the exact draft ID and hash. Only on request, use show_details=true to inspect the exact payload locally without sending or approving. Use cancel=true to discard a draft on refusal. Only 'received' confirms receipt. For 'unconfirmed' keep the same IDs. If requiresApproval is true stop until the user requests another attempt. Never bypass approval.", {
     show_details: { type: "boolean", const: true },

@@ -1,3 +1,4 @@
+import { isReportLanguage, issueMessages, reportQuestion, type ReportLanguage } from "../shared/issueMessages.js";
 import { randomUUID } from "node:crypto";
 import { issueQuestion, type IssueConfirm, type IssueConsent } from "../shared/issueReport.js";
 
@@ -24,20 +25,21 @@ export class IssueApproval {
 
   cancel() { this.pending?.finish("decline"); }
 
-  async request(summary: string): Promise<IssueConsent> {
+  async request(summary: string, language?: ReportLanguage): Promise<IssueConsent> {
     if (summary !== issueQuestion.en && summary !== issueQuestion.he) return "unavailable";
+    const locale = language === undefined ? (summary === issueQuestion.he ? "he" : "en") : language;
+    if (!isReportLanguage(locale) || (locale === "he") !== (summary === issueQuestion.he)) return "unavailable";
     if (!this.nativeMcp) return this.fallback(summary);
     if (this.pending) return "unavailable";
-    const he = /[\u0590-\u05ff]/.test(summary);
     const id = `support-${randomUUID()}`;
     return new Promise<IssueConsent>((resolve) => {
       const timer = setTimeout(() => this.cancel(), 90_000);
       const finish = (decision: IssueConsent) => { clearTimeout(timer); this.pending = undefined; resolve(decision); };
       this.pending = { id, finish };
       this.send({ jsonrpc: "2.0", id, method: "elicitation/create", params: {
-        message: summary,
+        message: reportQuestion[locale],
         requestedSchema: { type: "object", properties: { send: { type: "boolean",
-          title: he ? "שליחת הדיווח לצוות EditorLM" : "Send report to EditorLM support", default: false } }, required: ["send"] },
+          title: issueMessages.send[locale], default: false } }, required: ["send"] },
       } });
     });
   }

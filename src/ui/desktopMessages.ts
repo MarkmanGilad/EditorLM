@@ -1,16 +1,10 @@
 import { direction, message, type MessageTable } from "./interfaceLocale.js";
+import { reportQuestion } from "../shared/issueMessages.js";
 import { panelMessages } from "./panelMessages.js";
 
 /** Native EditorLM notifications. Host command names remain the labels users actually see. */
 export const desktopMessages = {
-  // Display only. The bridge still validates the two fixed report requests.
-  reportQuestion: {
-    en: "Send a report about this problem? It contains technical information only, without personal details or content from documents or chats.",
-    fr: "Envoyer un rapport sur ce problème ? Il ne contient que des informations techniques, sans données personnelles ni contenu des documents ou des conversations.",
-    es: "¿Enviar un informe sobre este problema? Solo incluye información técnica, sin datos personales ni contenido de documentos o conversaciones.",
-    ar: "هل تريد إرسال تقرير عن هذه المشكلة؟ يتضمن التقرير معلومات تقنية فقط، من دون بيانات شخصية أو محتوى المستندات أو المحادثات.",
-    he: "לשלוח דוח על התקלה? הדוח מכיל מידע טכני בלבד, בלי פרטים אישיים או תוכן מהמסמכים ומהשיחה.",
-  },
+  reportQuestion,
   sendReport: { en: "Send report", fr: "Envoyer le rapport", es: "Enviar informe", ar: "إرسال التقرير", he: "שליחת הדוח" },
   existingProject: {
     en: "This is an existing project. Its settings have been preserved.",

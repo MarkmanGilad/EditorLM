@@ -293,6 +293,78 @@ test("native bridge accepts only the two fixed requests and shows the privacy qu
   assert.deepEqual(Object.fromEntries(shown), questions);
 });
 
+test("one local language per report, the same two bridge questions and the same technical payload", async () => {
+  const expected = {
+    en: [/technical information only.*personal details.*documents or chats/, /Ask only once/, /Viewing details/, /Send report/],
+    fr: [/informations techniques.*données personnelles.*documents.*conversations/, /une seule fois/, /affichage des détails/i, /Envoyer le rapport/],
+    es: [/información técnica.*datos personales.*documentos.*conversaciones/, /una sola vez/, /Ver los detalles/, /Enviar el informe/],
+    ar: [/معلومات تقنية فقط.*بيانات شخصية.*المستندات.*المحادثات/, /مرة واحدة/, /عرض التفاصيل/, /إرسال التقرير/],
+    he: [/מידע טכני בלבד.*פרטים אישיים.*מהמסמכים ומהשיחה/, /פעם אחת/, /הצגת הפרטים/, /שליחת הדיווח/],
+  };
+  for (const native of [true, false]) {
+    let prompt: any;
+    const latestPrompt = () => prompt;
+    const bridge: string[] = [];
+    const approval = new IssueApproval(request => { prompt = request; }, async summary => { bridge.push(summary); return "decline"; });
+    approval.initialize({ capabilities: { elicitation: native ? { form: {} } : { url: {} } } });
+    const sent: string[] = [];
+    const reports = new IssueReports(env, (...args) => approval.request(...args),
+      async (_, options) => { sent.push(String(options.body)); return ok(); }, Date.now, origin);
+    for (const language of ["fr-CA", "EN", "en ", "xx", "", "__proto__", "constructor", "document.txt", ["es"], 42, null]) {
+      assert.throws(() => reports.prepare({ ...context, language } as typeof context), { code: "invalid_tool_request" });
+    }
+    const drafts = locales.map(language => ({ language, draft: reports.prepare({ ...context, language }) }));
+    for (const { language, draft } of drafts) {
+      const [question, advice, notice, title] = expected[language];
+      assert.match(draft.summary, question);
+      assert.equal(draft.summary, desktopMessages.desktopText(language, "reportQuestion"));
+      assert.match(draft.approval, advice);
+      assert.match(draft.approval, /show_details=true/);
+      const count = sent.length;
+      const before = bridge.length;
+      const details = await reports.submit(draft.report_id, draft.content_sha256, false, undefined, true);
+      assert.equal(details.status, "details");
+      assert.match(details.notice, notice);
+      assert.deepEqual(Object.keys(details.payload).sort(), ["attemptId", "channel", "report"]);
+      assert.deepEqual(details.payload.report, savedReport);
+      assert.equal(sent.length, count);
+      assert.equal(bridge.length, before);
+      assert.equal(latestPrompt(), undefined);
+      const waiting = reports.submit(draft.report_id, draft.content_sha256);
+      if (native) {
+        assert.equal(prompt.params.message, draft.summary);
+        const schema = prompt.params.requestedSchema;
+        assert.match(schema.properties.send.title, title);
+        assert.equal(schema.properties.send.default, false);
+        assert.deepEqual(schema.required, ["send"]);
+        assert.deepEqual(Object.keys(schema.properties), ["send"]);
+        approval.respond({ id: prompt.id, result: { action: "accept", content: { send: true } } });
+        assert.equal((await waiting).status, "received");
+        assert.equal(bridge.length, before);
+        assert.equal(sent.length, count + 1);
+        assert.equal(sent.at(-1), JSON.stringify(details.payload));
+        prompt = undefined;
+        for (const choice of ["cancel", "decline", "unchecked"]) {
+          const next = reports.prepare({ ...context, language });
+          const stopped = reports.submit(next.report_id, next.content_sha256);
+          if (choice === "cancel") approval.cancel();
+          else approval.respond({ id: prompt.id, result: { action: choice === "decline" ? "decline" : "accept", content: { send: false } } });
+          approval.respond({ id: prompt.id, result: { action: "accept", content: { send: true } } });
+          assert.equal((await stopped).status, "cancelled");
+          assert.equal(sent.length, count + 1);
+          prompt = undefined;
+        }
+      } else {
+        assert.equal((await waiting).status, "cancelled");
+        assert.equal(bridge.length, before + 1);
+        assert.equal(bridge.at(-1), language === "he" ? issueQuestion.he : issueQuestion.en);
+        assert.equal(sent.length, count);
+      }
+    }
+    reports.clear();
+  }
+});
+
 test("a definitive refusal retires the attempt even after a lost receipt", async () => {
   for (let status = 400; status < 500; status++) {
     if (status === 408) continue;
