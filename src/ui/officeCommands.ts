@@ -5,6 +5,7 @@ import { OfficeClient, OfficeError, officeSnapshot } from "../gateway/officeClie
 import type { EditorLmAccountService } from "../gateway/accountService.js";
 import { cloudDocumentsRoot } from "../project/setupFolder.js";
 import { getInterfaceLocale } from "./interfaceLocale.js";
+import { officeText } from "./officeMessages.js";
 
 export function registerOfficeCommands(context: vscode.ExtensionContext, account: EditorLmAccountService): void {
   const documents = cloudDocumentsRoot(process.platform, true, homedir());
@@ -24,7 +25,11 @@ export function registerOfficeCommands(context: vscode.ExtensionContext, account
   context.subscriptions.push(vscode.commands.registerCommand("editorlm.editInOffice", async (selected?: vscode.Uri) => {
     const he = getInterfaceLocale() === "he";
     const text = (en: string, hebrew: string) => he ? hebrew : en;
-    if (busy) { void vscode.window.showInformationMessage(text("An Office upload is already in progress.", "העלאה ל־Office כבר מתבצעת.")); return; }
+    if (busy) {
+      void vscode.window.showInformationMessage(desktop ? officeText(getInterfaceLocale(), "alreadyOpening")
+        : text("An Office upload is already in progress.", "העלאה ל־Office כבר מתבצעת."));
+      return;
+    }
     busy = true;
     try {
       const file = selected ?? vscode.window.activeTextEditor?.document.uri;
@@ -79,6 +84,11 @@ export function registerOfficeCommands(context: vscode.ExtensionContext, account
       if (!await vscode.env.openExternal(vscode.Uri.parse(url))) throw new OfficeError("office_browser_not_opened");
     } catch (error) {
       const code = error instanceof OfficeError ? error.code : "office_unavailable";
+      if (desktop) {
+        const key = code === "office_work_file_required" || code === "office_local_unavailable" ? code : "openFailed";
+        void vscode.window.showWarningMessage(officeText(getInterfaceLocale(), key));
+        return;
+      }
       if (["office_reconnect_required", "office_permission_required"].includes(code)) {
         const action = text("Connect Microsoft", "חיבור Microsoft");
         const message = code === "office_permission_required"
@@ -100,7 +110,7 @@ export function registerOfficeCommands(context: vscode.ExtensionContext, account
           office_file_size_or_type: text("Use an unencrypted DOCX, XLSX or PPTX file up to 20 MiB.", "נדרש קובץ DOCX, XLSX או PPTX לא מוצפן, עד 20 MiB."),
           office_file_changed: text("The file changed during reading. Finish saving and try again.", "הקובץ השתנה בזמן הקריאה. סיים לשמור ונסה שוב."),
           office_copy_uncertain: text("Upload completion could not be confirmed. Try Open existing OneDrive copy before creating another copy.", "לא ניתן לאשר שההעלאה הסתיימה. נסה לפתוח את העותק הקיים ב־OneDrive לפני יצירת עותק נוסף."),
-          office_local_unavailable: text("The Microsoft Office app for this document could not open. Check that it is installed on this computer.", "לא ניתן לפתוח את יישום Microsoft Office המתאים למסמך. יש לבדוק שהוא מותקן במחשב."),
+          office_local_unavailable: officeText(getInterfaceLocale(), "office_local_unavailable"),
           office_copy_incomplete: text("The OneDrive copy is missing or incomplete. Check OneDrive; you can explicitly create a new copy.", "העותק ב־OneDrive חסר או לא הושלם. בדוק ב־OneDrive; ניתן לבחור במפורש יצירת עותק חדש."),
           office_storage_full: text("Your OneDrive storage is full.", "האחסון ב־OneDrive שלך מלא."),
           office_drive_required: text("Set up OneDrive for your Microsoft account first.", "יש להפעיל תחילה את OneDrive בחשבון Microsoft שלך."),

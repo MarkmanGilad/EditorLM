@@ -108,6 +108,13 @@ export const officeMessages = {
     ar: "جارٍ الفتح في {app}…",
     he: "נפתח ב־{app}…",
   },
+  alreadyOpening: {
+    en: "An Office document is already opening.",
+    fr: "Un document Office est déjà en cours d’ouverture.",
+    es: "Ya se está abriendo un documento de Office.",
+    ar: "يجري حاليًا فتح مستند Office.",
+    he: "פתיחת מסמך Office כבר מתבצעת.",
+  },
   openingPdf: {
     en: "Opening PDF…",
     fr: "Ouverture du PDF…",
