@@ -4,6 +4,7 @@ const path = require('node:path');
 const { createRequire } = require('node:module');
 const { execFileSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
+require('./desktop-service-costs.cjs').enforce('package', require('../vendor/rtf-markdown-editor/package.json').version);
 const source = path.join(root, 'vendor/rtf-markdown-editor');
 const modules = path.resolve(process.env.EDITORLM_RTF_NODE_MODULES || path.join(source, 'node_modules'));
 const dependency = createRequire(path.join(modules, '../package.json'));

@@ -5,6 +5,7 @@ const os = require('node:os');
 const { createRequire } = require('node:module');
 const { execFileSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
+require('./desktop-service-costs.cjs').enforce('package', require('../vendor/email-reader/package.json').version);
 const source = path.join(root, 'vendor/email-reader');
 const modules = path.resolve(process.env.EDITORLM_EMAIL_NODE_MODULES || path.join(source, 'node_modules'));
 if (!fs.existsSync(modules)) {

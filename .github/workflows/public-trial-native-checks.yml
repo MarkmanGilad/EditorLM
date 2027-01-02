@@ -68,7 +68,7 @@ jobs:
       - name: Check shared VSIX and pinned Desktop viewer inputs
         run: python -B desktop/test/vsix-input.py
       - name: Check desktop viewer layout and external file refresh
-        run: node --test desktop/test/forward-version.test.cjs desktop/test/docx-story-spacing.test.cjs desktop/test/preview-refresh.test.cjs desktop/test/first-signin.test.cjs
+        run: node --test desktop/test/service-costs.test.cjs desktop/test/forward-version.test.cjs desktop/test/docx-story-spacing.test.cjs desktop/test/preview-refresh.test.cjs desktop/test/first-signin.test.cjs
       - name: Lease, save-before-lock and diagnostics checks
         run: node --test desktop/test/components.test.cjs desktop/test/diagnostics.test.cjs desktop/test/save-before-lock.test.cjs desktop/test/lease-renewal.test.cjs desktop/test/prepare-agents.test.cjs desktop/test/update-progress.test.cjs desktop/test/manual-update.test.cjs desktop/test/macos-update.test.cjs desktop/test/update-status.test.cjs desktop/test/inherited-git-config.test.cjs desktop/test/titlebar-window.test.cjs
       - name: Native entitlement locking and browser callback
@@ -142,9 +142,43 @@ jobs:
             ${{ runner.temp }}/entry-point-check/setup-*.log
           retention-days: 7
           if-no-files-found: warn
-  shared-extension:
+  service-cost-check:
+    outputs:
+      service_cost_pin: ${{ steps.package_costs.outputs.pin }}
+      service_cost_build: ${{ steps.package_costs.outputs.build_id }}
     needs: [native-access, native-agent-preparation, windows-entry-point]
     if: github.event_name == 'workflow_dispatch' && inputs.package_candidate && (github.event.repository.private || (inputs.public_pilot_candidate && github.repository == 'MarkmanGilad/EditorLM' && github.repository_id == 1335407330 && github.ref == 'refs/heads/desktop' && github.actor == 'MarkmanGilad'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Prepare an isolated next version for a live updater test
+        if: inputs.forward_update_test
+        run: node desktop/test/forward-version.cjs
+      - name: Check provider costs before packaging the shared VSIX
+        id: package_costs
+        env:
+          EDITORLM_SERVICE_COST_BUILD_ID: ${{ github.run_id }}.${{ github.run_attempt }}
+          EDITORLM_SERVICE_COSTS: ${{ secrets.EDITORLM_SERVICE_COSTS }}
+          EDITORLM_SERVICE_COST_BASELINE_SHA256: ${{ vars.EDITORLM_SERVICE_COST_BASELINE_SHA256 }}
+        run: |
+          pin=$(node -e "const gate = require('./scripts/desktop-service-costs.cjs'); console.log(gate.enforce('package',require('./package.json').version).packageSha256)")
+          echo "pin=$pin" >> "$GITHUB_OUTPUT"
+          echo "build_id=$EDITORLM_SERVICE_COST_BUILD_ID" >> "$GITHUB_OUTPUT"
+          echo "Service cost check for $(node -p 'require("./package.json").version') at $GITHUB_SHA ($EDITORLM_SERVICE_COST_BUILD_ID) · $pin" >> "$GITHUB_STEP_SUMMARY"
+  shared-extension:
+    outputs:
+      service_cost_pin: ${{ needs.service-cost-check.outputs.service_cost_pin }}
+      service_cost_build: ${{ needs.service-cost-check.outputs.service_cost_build }}
+    needs: [service-cost-check]
+    if: needs.service-cost-check.result == 'success' && needs.service-cost-check.outputs.service_cost_pin != '' && github.event_name == 'workflow_dispatch' && inputs.package_candidate && (github.event.repository.private || (inputs.public_pilot_candidate && github.repository == 'MarkmanGilad/EditorLM' && github.repository_id == 1335407330 && github.ref == 'refs/heads/desktop' && github.actor == 'MarkmanGilad'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -270,6 +304,10 @@ jobs:
       - run: npm ci
       - name: Build from the shared verified VSIX
         env:
+          EDITORLM_SERVICE_COSTS: ${{ secrets.EDITORLM_SERVICE_COSTS }}
+          EDITORLM_SERVICE_COST_BASELINE_SHA256: ${{ vars.EDITORLM_SERVICE_COST_BASELINE_SHA256 }}
+          EDITORLM_SERVICE_COST_SHARED_SHA256: ${{ needs.shared-extension.outputs.service_cost_pin }}
+          EDITORLM_SERVICE_COST_BUILD_ID: ${{ needs.shared-extension.outputs.service_cost_build }}
           TRIAL_PLATFORM: ${{ matrix.platform }}
         run: |
           python - <<'PY'
@@ -287,6 +325,15 @@ jobs:
           result={'version':version,'platform':os.environ['TRIAL_PLATFORM'],'vsixSha256':sha,'sourceCommit':os.environ['GITHUB_SHA'],
             'artifacts':{p.name:{'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'bytes':p.stat().st_size} for p in (temp/'installer').iterdir() if p.is_file()}}
           (temp/'installer/candidate-receipt.json').write_text(json.dumps(result,indent=2))
+          # Keep cost observations and decisions out of the existing installer / signing contracts.
+          from datetime import datetime, timezone
+          ready=datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00','Z')
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as notes:
+            for artifact in result['artifacts'].values():
+              pin=dict(version=version, sourceCommit=result['sourceCommit'], buildId=os.environ['EDITORLM_SERVICE_COST_BUILD_ID'],
+                       artifactBuildId=os.environ['GITHUB_RUN_ID']+'.'+os.environ['GITHUB_RUN_ATTEMPT'],artifactReadyAt=ready,
+                       packageSha256=os.environ['EDITORLM_SERVICE_COST_SHARED_SHA256'],artifactSha256=artifact['sha256'])
+              print('    '+json.dumps(pin), file=notes)
           PY
       - name: Native Mac installation and bundled document tools
         if: runner.os == 'macOS'

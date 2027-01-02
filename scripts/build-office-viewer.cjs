@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
+require('./desktop-service-costs.cjs').enforce('package', require('../vendor/office-viewer-build/package.json').version);
 const build = path.join(root, 'vendor/office-viewer-build');
 execFileSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--config', 'vitest.config.mjs'], { cwd: build, stdio: 'inherit' });
 execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '--project', 'tsconfig.json'], { cwd: build, stdio: 'inherit' });

@@ -115,6 +115,8 @@ module.exports = { buildPackages };
 if (require.main === module) {
   const [output, keyId, version, flag, coreVersion] = process.argv.slice(2);
   if (!output || !keyId || !version || process.argv.length > 7 || (flag !== undefined && !["--include-macos", "--linux-preview"].includes(flag))) throw Error("Usage: node scripts/build-capability-packages.cjs NEW_OUTPUT KEY_ID NATIVE_VERSION [--include-macos|--linux-preview] [SHARED_CORE_VERSION]");
+  const enforce = require('./desktop-service-costs.cjs').isolatedGate();
+  for (const target of new Set([version, coreVersion ?? version])) enforce('package', target);
   buildPackages(path.resolve(__dirname, ".."), output, keyId, version, { includeMacos: flag === "--include-macos", linuxPreview: flag === "--linux-preview", coreVersion: coreVersion ?? version });
   process.stdout.write("Unsigned capability candidates prepared; nothing published.\n");
 }

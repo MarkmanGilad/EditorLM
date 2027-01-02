@@ -189,6 +189,13 @@ def verify_mcp_initialize(node, server, scratch, version):
 def package(args):
     if json.loads((args.config/'gate-public.json').read_text(encoding='utf-8-sig'))['origin']=='https://editorlm.com' and not getattr(args,'vsix',None):
         raise ValueError('public_desktop_requires_shared_verified_vsix')
+    version = json.loads((ROOT/"package.json").read_text(encoding="utf-8"))["version"]
+    subprocess.run(["node", ROOT / "scripts/desktop-service-costs.cjs", "package", version], check=True)
+    if __name__ == "__main__":
+        # Do not propagate the operator's price observations to the packaged binaries or test processes.
+        for name in list(os.environ):
+            if name.startswith("EDITORLM_SERVICE_COST"):
+                os.environ.pop(name)
     root = args.stage.resolve()
     root.mkdir(parents=True, exist_ok=False)
     cache = args.cache.resolve()
@@ -246,7 +253,6 @@ def package(args):
     reported = subprocess.run([python, "-I", "-c", "import sys; print(sys.version.split()[0])"],
                               check=True, capture_output=True, text=True).stdout.strip()
     write_json(app / "editorlm-runtime/python/editorlm-python.json", {"schemaVersion": 1, "version": reported})
-    version = json.loads((ROOT/"package.json").read_text(encoding="utf-8"))["version"]
     # Exercise the retained copy used by both agents, with only the packaged extension and Node.
     extension = app / "extensions/editorlm"
     node = app / "editorlm-runtime/node" / ("node" if mac else "node.exe")

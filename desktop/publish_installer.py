@@ -93,10 +93,23 @@ def upload_and_verify(file, url, size, sha):
     if remote.hexdigest()!=sha: raise ValueError("Existing blob differs. Choose a new version.")
 
 
+def verify_service_costs(version, file, checksum):
+    guard = Path(__file__).resolve().parents[1] / "scripts/desktop-service-costs.cjs"
+    result = subprocess.run(["node", guard, "release", version, file], check=True,
+                            stdout=subprocess.PIPE, text=True)
+    if result.stdout.strip() != checksum:
+        raise ValueError("Cost review file changed")
+    if __name__ == "__main__":
+        for name in list(os.environ):
+            if name.startswith("EDITORLM_SERVICE_COST"):
+                os.environ.pop(name)
+
+
 def publish_components(file, envelope_file, platform, directory):
     verifier = Path(__file__).with_name("package_components.cjs")
     signed = envelope_file.read_bytes()
-    manifest = json.loads(subprocess.check_output(["node", verifier, "--verify-envelope", "-", platform],input=signed))
+    manifest = json.loads(subprocess.check_output(["node", verifier, "--verify-envelope", "-", platform], input=signed,
+                          env={k:v for k,v in os.environ.items() if not k.startswith("EDITORLM_SERVICE_COST")}))
     version = manifest["version"]
     if file.name != f"EditorLM-Components-{version}.json.gz":
         raise ValueError("Unexpected component archive name")
@@ -104,6 +117,7 @@ def publish_components(file, envelope_file, platform, directory):
         checksum = hashlib.file_digest(source, "sha256").hexdigest()
     if file.stat().st_size != manifest["bytes"] or checksum != manifest["sha256"]:
         raise ValueError("Component archive differs from signed envelope")
+    verify_service_costs(version, file, checksum)
     envelope = json.loads(signed)
     url = f"https://{ACCOUNT}.blob.core.windows.net/{CONTAINER}/{version}/{platform}/{file.name}"
     upload_and_verify(file, url, manifest["bytes"], checksum)
@@ -121,6 +135,7 @@ def publish(file, directory, unsigned_approval=None):
     with file.open("rb") as f: sha=hashlib.file_digest(f,"sha256").hexdigest()
     size=file.stat().st_size
     if not 0<size<=4*1024**3: raise ValueError("Invalid installer size")
+    verify_service_costs(version, file, sha)
     row=dict(version=version,file=file.name,bytes=size,sha256=sha)
     if unsigned_approval is not None:
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'gateway/account-service'))

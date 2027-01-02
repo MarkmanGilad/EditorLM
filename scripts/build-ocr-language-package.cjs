@@ -36,6 +36,7 @@ module.exports = { buildOcrLanguagePackage };
 if (require.main === module) {
   const [input, output, language, keyId, version, flag, minimum] = process.argv.slice(2);
   if (process.argv.length !== 7 && !(process.argv.length === 9 && flag === "--minimum-client-version" && minimum)) throw Error("Usage: node scripts/build-ocr-language-package.cjs INPUT NEW_OUTPUT LANGUAGE KEY_ID VERSION [--minimum-client-version VERSION]");
+  require('./desktop-service-costs.cjs').enforce('package', version);
   buildOcrLanguagePackage(input, output, language, keyId, version, undefined, minimum);
   console.log("Unsigned OCR language package prepared; nothing installed or published.");
 }

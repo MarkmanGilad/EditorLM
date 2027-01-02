@@ -73,8 +73,21 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--manifest"]:
         print(json.dumps(manifest()))
         sys.exit(0)
-    target = Path(sys.argv[1]) / FILENAME
-    data = archive()
+    import subprocess
+    guard = Path(__file__).resolve().parents[2] / "scripts/desktop-service-costs.cjs"
+    subprocess.run(["node", guard, "package", VERSION], check=True)
+    # The add-on signs the canonical bundle, not the ZIP wrapping the same files.
+    if sys.argv[1:2] == ["--bundle-for-review"]:
+        if len(sys.argv) != 3:
+            raise ValueError("missing_private_review_directory")
+        folder = Path(sys.argv[2]).resolve()
+        if any("dropbox" in p.name.casefold() or (p / ".git").exists() for p in (folder, *folder.parents)):
+            raise ValueError("private_review_directory_required")
+        target = folder / (FILENAME[:-4] + ".bundle.json")
+        data = bundle()
+    else:
+        target = Path(sys.argv[1]) / FILENAME
+        data = archive()
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("xb") as stream:
         stream.write(data)

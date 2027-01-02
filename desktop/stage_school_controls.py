@@ -77,4 +77,7 @@ if __name__ == "__main__":
     parser.add_argument("digest")
     parser.add_argument("installed", type=Path)
     parser.add_argument("target", type=Path)
-    stage(**vars(parser.parse_args()))
+    import subprocess
+    inputs = parser.parse_args()
+    subprocess.run(["node", ROOT / "scripts/desktop-service-costs.cjs", "package"], check=True)
+    stage(**vars(inputs))

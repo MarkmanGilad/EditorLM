@@ -66,6 +66,8 @@ async function prepare(options) {
   if (options.previous) for (const file of snapshot.files) checkProductionPath(file.path);
   const raw = Buffer.from(JSON.stringify(snapshot));
   if (raw.length > 384 * 1024 ** 2 || snapshot.files.length > 25000) throw Error('Component bundle too large');
+  // The read-only verification commands and in-memory test fixtures do not sign release files.
+  if (require.main === module) require('../scripts/desktop-service-costs.cjs').enforce('package', version);
   const archive = gzipSync(raw);
   const payload = Buffer.from(JSON.stringify({kind:'editorlm.desktop-components.v1', platform, version, minBase,
     bytes:archive.length, sha256:createHash('sha256').update(archive).digest('hex')}));
