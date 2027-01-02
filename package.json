@@ -864,7 +864,7 @@
         },
         {
           "command": "editorlm.saveTranscriptClip",
-          "when": "resourcePath =~ /[\\/]work[\\/]transcripts[\\/].*.md$/i"
+          "when": "resourceScheme == file && !activeCustomEditorId && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i"
         },
         {
           "command": "editorlm.playRecordingRange",
@@ -1203,7 +1203,7 @@
       "editor/context": [
         {
           "command": "editorlm.saveTranscriptClip",
-          "when": "resourcePath =~ /[\\/]work[\\/]transcripts[\\/].*.md$/i",
+          "when": "resourceScheme == file && !activeCustomEditorId && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i",
           "group": "navigation@9"
         },
         {

@@ -20,9 +20,11 @@ const videoExtensions = new Set([".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi"
 
 const labels = {
   en: { title: "EditorLM · Recording", replay: "Replay segment", continue: "Continue playing", start: "Start", end: "End", setStart: "Start here",
-    setEnd: "End here", audioOnly: "Audio only", save: "Save segment as file", saved: "Saved", hint: "Adjust the bounds, play the selection, then save." },
+    setEnd: "End here", audioOnly: "Audio only", save: "Save segment as file", saved: "Saved", hint: "Adjust the bounds, play the selection, then save.",
+    videoNotice: "The saved video may start a few seconds before your selection." },
   he: { title: "EditorLM · הקלטה", replay: "נגן שוב את הקטע", continue: "המשך בהקלטה", start: "התחלה", end: "סיום", setStart: "התחל כאן",
-    setEnd: "סיים כאן", audioOnly: "שמע בלבד", save: "שמור קטע כקובץ", saved: "נשמר", hint: "כוונו את הגבולות, נגנו את הבחירה ושמרו." },
+    setEnd: "סיים כאן", audioOnly: "שמע בלבד", save: "שמור קטע כקובץ", saved: "נשמר", hint: "כוונו את הגבולות, נגנו את הבחירה ושמרו.",
+    videoNotice: "הסרטון השמור עשוי להתחיל כמה שניות לפני הבחירה." },
 };
 
 export class MediaRangePlayer implements vscode.Disposable {
@@ -64,13 +66,15 @@ export class MediaRangePlayer implements vscode.Disposable {
     const he = getInterfaceLocale() === "he";
     const root = this.projectRoot();
     const relative = editor ? path.relative(root, editor.document.uri.fsPath).split(path.sep).join("/") : "";
-    const marker = editor && /^work\/transcripts\/.+\.md$/i.test(relative) ? readRecordingMarker(editor.document.getText()) : undefined;
+    const marker = editor?.document.uri.scheme === "file" && /^work\/transcripts\/.+\.md$/i.test(relative) ? readRecordingMarker(editor.document.getText()) : undefined;
     if (!editor || !marker) {
       void vscode.window.showWarningMessage(he ? "פתחו תמליל מתוך work/transcripts ובחרו בו שורות." : "Open a transcript in work/transcripts and select its lines.");
       return;
     }
-    const first = editor.selection.start.line, last = editor.selection.end.line;
-    const lines = transcriptLineRanges(editor.document.getText()).filter(item => item.line >= first && item.line <= last);
+    const { start, end } = editor.selection;
+    // The ending column is exclusive. Keep the cursor line for an empty selection.
+    const last = end.line > start.line && end.character === 0 ? end.line - 1 : end.line;
+    const lines = transcriptLineRanges(editor.document.getText()).filter(item => item.line >= start.line && item.line <= last);
     if (!lines.length) {
       void vscode.window.showWarningMessage(he ? "בחרו לפחות שורת תמליל אחת עם טווח זמן." : "Select at least one transcript line with a time range.");
       return;
@@ -206,11 +210,12 @@ input[type=number]{width:7em}.warning{color:var(--vscode-editorWarning-foregroun
 <div id="clip" hidden><p id="hint"></p>
 <div class="row"><label><span id="startLabel"></span> <input id="start" type="number" step="0.1" min="0"></label><button id="setStart" class="secondary"></button>
 <label><span id="endLabel"></span> <input id="end" type="number" step="0.1" min="0"></label><button id="setEnd" class="secondary"></button></div>
-<div class="row"><label id="audioOnlyRow"><input id="audioOnly" type="checkbox"> <span id="audioOnlyLabel"></span></label><button id="save"></button><span id="status"></span></div></div>
+<div class="row"><label id="audioOnlyRow"><input id="audioOnly" type="checkbox"> <span id="audioOnlyLabel"></span></label><button id="save"></button><span id="status"></span></div>
+<p id="videoNotice" hidden></p></div>
 <script nonce="${nonce}">
 const vscode = acquireVsCodeApi(); const t = ${text};
 const $ = id => document.getElementById(id);
-for (const [id, key] of [["replay","replay"],["continue","continue"],["setStart","setStart"],["setEnd","setEnd"],["save","save"],["startLabel","start"],["endLabel","end"],["audioOnlyLabel","audioOnly"],["hint","hint"]]) $(id).textContent = t[key];
+for (const [id, key] of [["replay","replay"],["continue","continue"],["setStart","setStart"],["setEnd","setEnd"],["save","save"],["startLabel","start"],["endLabel","end"],["audioOnlyLabel","audioOnly"],["hint","hint"],["videoNotice","videoNotice"]]) $(id).textContent = t[key];
 let player, startS = 0, endS = 0, stopAtEnd = true, kind = "audio";
 const clock = s => { s = Math.max(0, s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, r = (s % 60).toFixed(1).padStart(4, "0"); return String(h).padStart(2,"0") + ":" + String(m).padStart(2,"0") + ":" + r; };
 const showRange = () => { $("range").textContent = clock(startS) + "–" + clock(endS); $("start").value = startS.toFixed(1); $("end").value = endS.toFixed(1); };
@@ -222,6 +227,10 @@ function ensure(src, newKind) {
   player.addEventListener("timeupdate", () => { if (stopAtEnd && player.currentTime >= endS) { player.pause(); stopAtEnd = false; } });
   $("media").append(player); return true;
 }
+function updateNotice() {
+  $("videoNotice").hidden = $("clip").hidden || kind !== "video" || $("audioOnly").checked;
+}
+$("audioOnly").onchange = updateNotice;
 window.addEventListener("message", ({ data }) => {
   if (data.type === "saved") { $("status").textContent = t.saved; return; }
   if (data.type !== "open") return;
@@ -230,6 +239,7 @@ window.addEventListener("message", ({ data }) => {
   $("clip").hidden = data.mode !== "clip"; $("audioOnlyRow").hidden = data.kind !== "video"; $("audioOnly").checked = false;
   showRange();
   if (ensure(data.src, data.kind)) player.addEventListener("loadedmetadata", playRange, { once: true }); else playRange();
+  updateNotice();
 });
 $("replay").onclick = playRange;
 $("continue").onclick = () => { if (!player) return; stopAtEnd = false; void player.play(); };
