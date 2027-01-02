@@ -5,6 +5,8 @@ import json
 import re
 import secrets
 import unittest
+from datetime import datetime, timezone
+from unittest.mock import patch
 from uuid import uuid4
 
 import httpx
@@ -559,6 +561,16 @@ class PlanAdminTests(unittest.TestCase):
         attempts = [args for name, args, _ in self.calls if name == "admin_create_editorlm_trial_group"]
         self.assertEqual(attempts[0], attempts[1])
 
+    def invitation_page_at(self, now):
+        self.offers = [{"kind": "invitation", "id": USER, "created_at": "2026-10-01T12:00:00Z", "name": "person+trial@example.invalid",
+                        "plan_id": OTHER, "plan_name": "Trial", "expires_at": "2027-01-01T12:00:00Z", "revision": 2,
+                        "revoked": False, "redemptions": 0, "max_redemptions": 1}]
+        with patch("offer_admin_routes.datetime", wraps=datetime) as screen_clock:
+            screen_clock.now.return_value = now
+            response = self.client.get("/admin/offers")
+        self.assertEqual(response.status_code, 200)
+        return response.text
+
     def test_personal_invitation_normalizes_email_and_revoke_keeps_revision(self):
         self.elevate()
         draft = {"csrf": self.csrf, "action": "invitation", "action_id": str(uuid4()), "reason": "Requested invitation",
@@ -569,10 +581,9 @@ class PlanAdminTests(unittest.TestCase):
         self.assertIn("No email was sent", created.text)
         args = next(args for name, args, _ in self.calls if name == "admin_create_editorlm_trial_invitation")
         self.assertEqual(args["p_email"], "person+trial@example.invalid")
-        self.offers = [{"kind": "invitation", "id": USER, "created_at": "2026-10-01T12:00:00Z", "name": "person+trial@example.invalid",
-                        "plan_id": OTHER, "plan_name": "Trial", "expires_at": "2027-01-01T12:00:00Z", "revision": 2,
-                        "revoked": False, "redemptions": 0, "max_redemptions": 1}]
-        self.assertIn("Revoke future use", self.client.get("/admin/offers").text)
+        page = self.invitation_page_at(datetime(2026, 12, 1, 12, tzinfo=timezone.utc))
+        self.assertIn(">Active<", page)
+        self.assertIn("Revoke future use", page)
         revoke = {"csrf": self.csrf, "action": "revoke_offer", "action_id": str(uuid4()), "reason": "Owner request",
                   "kind": "invitation", "id": USER, "expected_revision": "2"}
         confirmed = self.confirmed(self.post("/admin/plans/preview", revoke))
@@ -580,6 +591,18 @@ class PlanAdminTests(unittest.TestCase):
         self.assertEqual(response.headers["location"], "/admin/offers")
         args = next(args for name, args, _ in self.calls if name == "admin_revoke_editorlm_trial_offer")
         self.assertEqual(args["p_expected_revision"], 2)
+
+    def test_expired_personal_invitation_remains_visible_without_actions(self):
+        self.elevate()
+        page = self.invitation_page_at(datetime(2027, 1, 1, 12, tzinfo=timezone.utc))
+        row = re.search(r'<li class="row">.*?</li>', page, re.DOTALL)
+        self.assertIsNotNone(row)
+        self.assertIn("person+trial@example.invalid", row[0])
+        self.assertIn("2027-01-01 12:00 UTC", row[0])
+        self.assertIn(">Expired<", row[0])
+        self.assertNotIn(">Active<", row[0])
+        self.assertNotIn("<form", row[0])
+        self.assertNotIn("Revoke future use", page)
 
 
 if __name__ == "__main__":
