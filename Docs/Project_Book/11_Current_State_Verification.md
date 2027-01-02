@@ -1,5 +1,11 @@
 # 11. Verification and History
 
+**2027-01-02 — Desktop transcription, local source checks**
+
+- The [transcription plan](../Implementation_Plans/Audio_Video_Transcription_Plan_HE.md) calls for choosing a provider on each new request. Existing project settings change only the order of suggestions. Both Help links opened one English price list on demand.
+- In a local two-client MCP test with simulated decisions and speech results, declining sent no audio. An approved request completed in 161 seconds after 16 status checks with one submission per segment. A comparison preserved the active transcript and the source. Separate tests covered expired dialogs, renewed authorization before upload and recovery after a lost response.
+- On Windows, source `39f3ec86` compiled and passed 1,083 Node and 27 Python checks covering transcription, guidance for all three agent hosts, Office editing, source links and retrieval. The run skipped three Linux-only checks and one retired OCR case. This was a development check with no live transcription, packaging or distribution.
+
 **2027-01-02 — Signed Mac 2.8.0 and offline Desktop recovery**
 
 - The [paired 2.8.0 build](https://github.com/MarkmanGilad/EditorLM/actions/runs/53176037372) used public source `c2b5ea43`. Both installers remained private. Apple notarized the Mac package. The Mac operator verified the stapled ticket and Gatekeeper accepted the downloaded copy. Independent full reads verified the signed PKG, original shared VSIX and signing receipt against their digests and build records.
