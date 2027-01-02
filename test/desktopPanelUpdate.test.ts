@@ -145,6 +145,105 @@ test("clicking download provides immediate feedback and sends only the fixed hos
   assert.equal(JSON.stringify(messages), '[{"command":"download-desktop-update"},{"command":"download-desktop-update"}]');
 });
 
+function downloadActions(source: string) {
+  const start = source.indexOf("async function offerDesktopUpdate(");
+  const end = source.indexOf("async function checkForDesktopUpdates()", start);
+  assert.ok(start >= 0 && end > start);
+  return source.slice(start, end);
+}
+
+async function downloadFixture(locale: string) {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const session = await readFile("out/src/gateway/desktopSession.js", "utf8");
+  const api: Record<string, unknown> = {}, calls: string[] = [], notices: string[] = [], warnings: string[] = [];
+  const status = {currentVersion:"2.8.3", availableVersion:"2.8.60003", busy:false};
+  let reply: unknown = {...status, state:"preparing"};
+  let dismiss!: () => void, receive!: (message: unknown) => Promise<void>;
+  const local = {getInterfaceLocale: () => locale};
+  runInNewContext(session, {
+    exports: api, AbortSignal, process: {platform:"win32", env:{EDITORLM_DESKTOP_SESSION_FILE:"C:/fixture/session-100.json"}},
+    require: (id: string) => id === "node:path" ? require("node:path").win32 :
+      id.endsWith("/interfaceLocale.js") ? local : {readFile: async () => JSON.stringify({port:12345, secret:"e".repeat(64)})},
+    fetch: async (url: string, init: { headers: Record<string,string> }) => {
+      if (url === "http://127.0.0.1:12345/update-offer") return Response.json(status);
+      calls.push(url);
+      assert.equal(init.headers["X-EditorLM-Locale"], locale);
+      const value = await reply;
+      if (value instanceof Error) throw value;
+      return value instanceof Response ? value : Response.json(value);
+    }
+  });
+  const start = source.indexOf("resolveWebviewView(view)"), end = source.indexOf("\n}\n", start);
+  const {offer, panel} = runInNewContext(downloadActions(source) +
+    `({offer:offerDesktopUpdate, panel:new (class { ${source.slice(start, end)} })()})`, {
+    desktopSession_js_1:api, desktopMessages_js_1:desktopMessages, interfaceLocale_js_1:local,
+    process:{platform:"win32"}, clearTimeout() {}, clearInterval() {}, setTimeout: () => ({unref() {}}), setInterval: () => ({unref() {}}),
+    vscode:{window:{
+      showInformationMessage(message:string, action?:string) {
+        if (action) return Promise.resolve(action);
+        notices.push(message);
+        return new Promise<void>(resolve => {dismiss = resolve;});
+      },
+      showWarningMessage(message:string) { warnings.push(message); }
+    }}
+  });
+  Object.assign(panel, {refresh() {}, interfaceLocale:local.getInterfaceLocale});
+  panel.resolveWebviewView({visible:true, show() {}, onDidDispose() {}, onDidChangeVisibility() {},
+    webview:{onDidReceiveMessage: (callback: typeof receive) => {receive = callback;}}});
+  return {offer, click:() => receive({command:"download-desktop-update"}), dismiss:() => dismiss(),
+    reply:(value:unknown) => {reply = value;}, calls, notices, warnings};
+}
+
+test("a blocked download uses local feedback from either entry point and retries only on request", async () => {
+  for (const locale of ["en","he","fr","es","ar"]) {
+    const f = await downloadFixture(locale);
+    const wait = desktopMessages.desktopText(locale,"updateBusy");
+    await f.offer();
+    assert.deepEqual(f.notices,[wait]);
+    assert.equal(f.calls.length,1);
+    f.reply({state:"busy",currentVersion:"2.8.3",busy:true});
+    await f.click();
+    assert.deepEqual(f.notices,[wait], "do not stack a second notice");
+    f.dismiss();
+    await f.click();
+    assert.deepEqual(f.notices,[wait,wait]);
+    assert.equal(f.calls.length,3);
+    f.reply({state:"downloading",currentVersion:"2.8.3",busy:true});
+    await f.click();
+    assert.deepEqual(f.calls,Array(4).fill("http://127.0.0.1:12345/download-update"));
+    assert.deepEqual(f.notices,[wait,wait], "an actual transfer owns its progress UI");
+    assert.deepEqual(f.warnings,[]);
+  }
+});
+
+test("simultaneous panel and notification clicks share one handoff, including when the broker is unavailable", async () => {
+  const f = await downloadFixture("fr");
+  let finish!: (value:unknown) => void;
+  f.reply(new Promise(resolve => {finish=resolve;}));
+  const clicks = [f.offer(),f.click(),f.click()];
+  await new Promise<void>(resolve => setImmediate(resolve));
+  finish(new TypeError("offline"));
+  await Promise.all(clicks);
+  assert.equal(f.calls.length,1);
+  assert.deepEqual(f.warnings,[desktopMessages.desktopText("fr","openUpdateFailed")]);
+  f.reply({state:"preparing",currentVersion:"2.7.65",busy:false});
+  await f.click();
+  assert.equal(f.calls.length,2);
+  assert.deepEqual(f.notices,[desktopMessages.desktopText("fr","updateBusy")]);
+});
+
+test("old acknowledgements, unrelated states and invalid metadata do not claim a blocked download", async () => {
+  const f = await downloadFixture("es");
+  const replies = [new Response(null,{status:204}), new Response("invalid"), {opened:true}, {},
+    {state:"downloading",currentVersion:"2.7.65",busy:true}, {state:"busy",currentVersion:"2.8.3",busy:false},
+    {state:"preparing",currentVersion:"other",busy:false}, {state:"preparing",currentVersion:"2.8.3",busy:true},
+    {state:["preparing"],currentVersion:"2.8.3",busy:false}];
+  for (const reply of replies) { f.reply(reply); await f.click(); }
+  assert.equal(f.calls.length,replies.length);
+  assert.deepEqual(f.notices,[]);
+  assert.deepEqual(f.warnings,[]);
+});
+
 test("panel host routes fixed updater actions and stops metadata polling when disposed", async () => {
   const source = await readFile("out/src/extension.js", "utf8");
   const start = source.indexOf("resolveWebviewView(view)"), end = source.indexOf("\n}\n", start);
@@ -152,7 +251,7 @@ test("panel host routes fixed updater actions and stops metadata polling when di
   let metadata: unknown;
   let result: unknown = {state:"current", currentVersion:"2.7.8"};
   const actions: string[] = [], disposals: Array<() => void> = [];
-  const provider = runInNewContext(`new (class { ${source.slice(start, end)} })()`, {
+  const provider = runInNewContext(downloadActions(source) + `new (class { ${source.slice(start, end)} })()`, {
     setTimeout: () => ({unref() {}}), clearTimeout() {},
     setInterval: (handler: () => Promise<void>) => { poll = handler; return {unref() {}}; }, clearInterval: () => { cleared++; },
     desktopSession_js_1: {desktopSessionFile: () => "fixture", desktopUpdateStatus: async () => metadata,
@@ -194,12 +293,10 @@ test("check results are metadata only and distinct from unavailable or busy stat
 
 test("a focused startup offers the verified update without opening a panel or downloading on dismissal", async () => {
   const source = await readFile("out/src/extension.js", "utf8");
-  const start = source.indexOf("async function offerDesktopUpdate("), end = source.indexOf("\n}",start)+2;
-  assert.ok(start >= 0 && end > start);
   const actions:string[] = [], prompts:string[][] = [];
   let status:Record<string,unknown> = {availableVersion:"2.7.27",sizeMB:920,unsigned:true};
   let selected = 2;
-  const offer = runInNewContext(`(${source.slice(start,end)})`, {
+  const offer = runInNewContext(downloadActions(source) + "offerDesktopUpdate", {
     desktopMessages_js_1: desktopMessages, process: {platform:"win32"},
     interfaceLocale_js_1:{getInterfaceLocale:()=>"he"},
     desktopSession_js_1:{

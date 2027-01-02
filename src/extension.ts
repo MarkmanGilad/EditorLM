@@ -1231,10 +1231,22 @@ async function offerDesktopUpdate(): Promise<void> {
   if (!status?.availableVersion || status.busy || status.componentReady) return;
   const { title, action, later } = updateOffer(getInterfaceLocale(),
     { ...status, availableVersion: status.availableVersion }, process.platform);
-  if (await vscode.window.showInformationMessage(title, action, later) === action) {
-    try { await desktopSession("download-update"); }
-    catch { void vscode.window.showWarningMessage(desktopText(getInterfaceLocale(), "openUpdateFailed")); }
-  }
+  if (await vscode.window.showInformationMessage(title, action, later) === action) await requestDesktopDownload();
+}
+
+// The startup prompt and Home can overlap. Share only the current handoff,
+// so an explicit retry can proceed while the previous notice is still visible.
+let downloadRequest: Promise<void> | undefined;
+let downloadNoticeOpen = false;
+function requestDesktopDownload(): Promise<void> {
+  return downloadRequest ??= desktopSession("download-update").then(state => {
+    if ((state !== "preparing" && state !== "busy") || downloadNoticeOpen) return;
+    downloadNoticeOpen = true;
+    const clear = () => { downloadNoticeOpen = false; };
+    void vscode.window.showInformationMessage(desktopText(getInterfaceLocale(), "updateBusy")).then(clear, clear);
+  }, () => {
+    void vscode.window.showWarningMessage(desktopText(getInterfaceLocale(), "openUpdateFailed"));
+  }).finally(() => { downloadRequest = undefined; });
 }
 
 async function checkForDesktopUpdates() {
@@ -2082,7 +2094,8 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         try {
           if (!desktopSessionFile()) return;
           if (message.command === "check-desktop-update") await this.checkDesktopUpdates();
-          else await desktopSession(message.command === "show-desktop-update" ? "show-update" : "download-update");
+          else if (message.command === "show-desktop-update") await desktopSession("show-update");
+          else await requestDesktopDownload();
         } catch {
           void vscode.window.showWarningMessage(desktopText(this.interfaceLocale(), "reopen"));
         } finally {

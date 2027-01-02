@@ -202,9 +202,22 @@ export async function noteDesktopIssue(issue: DesktopIssue): Promise<void> {
   if (desktopSessionFile()) await desktopRequest("issue-" + issue, 1500).catch(() => undefined);
 }
 
-export async function desktopSession(action: "session" | "refresh" | "sign-out" | "ready" | "update" | "download-update" | "show-update" | "diagnostics" | "agent-failed" | "workspace-ready" | "workspace-failed" | "workspace-preparing" | "workspace-chat" | "workspace-trust" | "workspace-consent" | "workspace-agent-recovery") {
+type DesktopSessionAction = "session" | "refresh" | "sign-out" | "ready" | "update" | "show-update" | "diagnostics" | "agent-failed" | "workspace-ready" | "workspace-failed" | "workspace-preparing" | "workspace-chat" | "workspace-trust" | "workspace-consent" | "workspace-agent-recovery";
+export function desktopSession(action: "download-update"): Promise<"preparing" | "busy" | undefined>;
+export function desktopSession(action: DesktopSessionAction): Promise<{accessToken: string; userId: string; expiresAt: number} | undefined>;
+export async function desktopSession(action: DesktopSessionAction | "download-update") {
   const result = action === "ready" || action === "workspace-ready" ? await notifyReady(action) : await desktopRequest(action);
   if (!result) return undefined;
+  if (action === "download-update") {
+    // The launcher also sets busy on a successful download. Match both fields.
+    try {
+      const reply = await result.json() as {state?: unknown};
+      if (reply?.state === "preparing" || reply?.state === "busy") {
+        if (parseDesktopUpdateStatus(reply).busy === (reply.state === "busy")) return reply.state;
+      }
+    } catch { /* Older launchers may only acknowledge the action. Never replay it. */ }
+    return undefined;
+  }
   if (action !== "session" && action !== "refresh") return undefined;
   const data = await result.json() as { accessToken?: unknown; userId?: unknown; expiresAt?: unknown };
   if (typeof data.accessToken !== "string" || !/^[^\s\x00-\x1f]{1,16384}$/.test(data.accessToken)
