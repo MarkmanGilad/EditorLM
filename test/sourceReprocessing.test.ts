@@ -5,6 +5,7 @@ import * as path from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { restartProcessor } from "../src/sources/sourceReprocessing.js";
+import { setInterfaceLocale } from "../src/ui/interfaceLocale.js";
 
 test("restart menus select one supported evidence document in the active language", async () => {
   const { contributes } = JSON.parse(await readFile("package.json", "utf8"));
@@ -33,6 +34,7 @@ test("Explorer restart confirms once, honours cancel and trust changes and never
   const root = path.resolve("fixture"), source = "sources/דוגמה.pdf";
   const uri = { scheme: "file", fsPath: path.join(root, source) };
   let ready = true, trusted: string | undefined = root, confirm = false, loseTrust = false, palette = false;
+  let locale = "he", switchDuringPrompt = false;
   const processed = { sourceSha256: "source", lastProcessed: { canonicalTextSha256: "text", locationMapSha256: "map", sourceSha256: "source" } };
   const registry = {
     sources: { [source]: processed, "sources/active.pdf": { ...processed, extractionRequest: {} },
@@ -55,6 +57,10 @@ test("Explorer restart confirms once, honours cancel and trust changes and never
       showWarningMessage: (_: string, options: { modal: boolean; detail: string }, action: string) => {
         assert.equal(options.modal, true);
         dialogs.push(options.detail);
+        if (switchDuringPrompt) {
+          setInterfaceLocale("fr");
+          setInterfaceLocale(locale);
+        }
         if (loseTrust) trusted = undefined;
         return confirm ? action : undefined;
       },
@@ -73,7 +79,7 @@ test("Explorer restart confirms once, honours cancel and trust changes and never
       } } : local(id),
   });
   moduleExports.registerDocumentRestart({ subscriptions: [] }, {
-    hebrew: () => true, trustedRoot: () => trusted, isReady: async () => ready,
+    locale: () => locale, trustedRoot: () => trusted, isReady: async () => ready,
     submit: async (folder: string, name: string, fingerprint: string) => {
       assert.equal(folder, root); assert.equal(fingerprint, "confirmed"); calls.push(name); return { status: "queued" };
     },
@@ -99,5 +105,13 @@ test("Explorer restart confirms once, honours cancel and trust changes and never
   palette = true;
   await activate();
   assert.deepEqual(calls, [source, source]);
+  try {
+    locale = "ar";
+    setInterfaceLocale(locale);
+    switchDuringPrompt = true;
+    await activate(uri);
+    assert.equal(calls.length, 2, "a replaced confirmation must not restart processing, even after switching back");
+    assert.match(dialogs.at(-1)!, /الإنجليزية[\s\S]*Previous edits and reviews[\s\S]*OCR and embeddings/);
+  } finally { setInterfaceLocale("en"); }
   assert.deepEqual(errors, []);
 });

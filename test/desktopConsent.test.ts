@@ -5,6 +5,10 @@ import { runInNewContext } from "node:vm";
 import { agentHosts, copilotAgentHost } from "../src/core/agentHosts.js";
 import * as panel from "../src/ui/panel.js";
 import * as welcome from "../src/ui/welcome.js";
+import * as homeMessages from "../src/ui/homeMessages.js";
+import * as desktopMessages from "../src/ui/desktopMessages.js";
+import * as interfaceLocale from "../src/ui/interfaceLocale.js";
+import * as agentInstallation from "../src/ui/agentInstallation.js";
 import { homePresentationScript, usageReviewHtml, usageReviewScript } from "../src/ui/usageReview.js";
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -56,6 +60,7 @@ async function launch(options: {
     },
   };
   const data = {local: options.local !== false, accepted: Boolean(options.accepted), saves: 0, used: 1, percent: 2,
+    reads: 0, choices: [] as string[],
     account: options.account ?? "active", epoch: options.epoch ?? 1, read: async () => options.initialRead, failWrite: false,
     tab: {}, session: options.session ?? "session", project: false, chatVisible: false, presented: false,
     busy: true, available: "", check: async () => {}};
@@ -64,8 +69,9 @@ async function launch(options: {
   const presentation = new Promise<void>(resolve => {present = resolve;});
   const accountService = {
     get displaySessionRevision() { return data.epoch; },
-    state: async () => { await data.read(); return data.account; },
+    state: async () => { data.reads++; await data.read(); return data.account; },
     getDisplayState: async () => {
+      data.reads++;
       if (options.focus === "render-error") throw Error("unavailable");
       if (options.displayDelay) await options.displayDelay;
       return { state: data.account, stale: Boolean(data.epoch && data.account === "unavailable"),
@@ -77,7 +83,8 @@ async function launch(options: {
     accountService, pendingInitializationPanel: undefined, activeWelcomePanel: undefined,
     welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
     desktopStartup_js_1: {hasVisibleDesktopDocument: () => data.local && !data.project},
-    panel_js_1: panel, welcome_js_1: welcome,
+    panel_js_1: panel, welcome_js_1: welcome, homeMessages_js_1: homeMessages, desktopMessages_js_1: desktopMessages,
+    interfaceLocale_js_1: interfaceLocale, agentInstallation_js_1: agentInstallation,
     setTimeout(run: () => void, delay: number) {
       const timer = {unref() {}}; timers.set(timer, {run, delay}); return timer;
     },
@@ -130,7 +137,8 @@ async function launch(options: {
         refresh: () => refreshWelcomePanel(accountService, provider)})`, scope);
   Object.assign(provider, {
     accountService, renderRevision: 0, panelDocument: 0, signInForm: {state: {}, renderRevision: 0},
-    hasSavedSetup: async () => false, locale: options.locale ?? "en", interfaceLocale: () => options.locale ?? "en",
+    hasSavedSetup: async () => false, locale: options.locale ?? "en", interfaceLocale: () => provider.locale,
+    chooseLocale: async (locale: string) => { data.choices.push(locale); provider.locale = locale; provider.localeChanged(); },
     desktopStartup: options.desktop === false ? undefined : {stage: options.stage ?? "ready", ownsCurrent: async () => false},
     desktopInstallation: [{name: "Codex", primary:true, phase: options.installed === false ? "failed" : "ready"},
       ...(options.secondaryInstalling ? [{name:"Claude Code", phase:"queued"}] : [])],
@@ -194,6 +202,40 @@ async function launch(options: {
     answer: () => answer(data.chatVisible), unavailable: () => answer(false),
     hide() {view.visible = false; visibility();}, dispose: () => dispose()};
 }
+
+test("a display choice replaces only the current review without checking the account or approving anything", async () => {
+  const f = await launch();
+  await f.ready(); await f.done;
+  const old = f.id(), before = f.data.reads;
+  await f.receive({command: "interface-language", language:"ar", documentId:old});
+  const next = f.id();
+  assert.notEqual(next, old);
+  assert.match(f.home.at(-1)!, /lang="ar" dir="rtl"/);
+  await f.receive({command: "interface-language", language:"fr", documentId:old});
+  await f.receive({command: "interface-language", language:"invalid", documentId:next});
+  await f.receive(submit(old));
+  await f.receive(submit(next)); // New document has not acknowledged visibility.
+  assert.deepEqual(f.data.choices, ["ar"]);
+  assert.equal(f.data.reads, before);
+  assert.equal(f.data.saves, 0);
+  await f.ready(next);
+  await f.receive(submit(next));
+  assert.equal(f.data.saves, 1);
+});
+
+test("changing the setup tab language retires the old form and ignores messages from another session", async () => {
+  const f = await launch({route:"explicit"});
+  await f.done;
+  const before = f.data.reads;
+  await f.center({command:"interface-language", language:"fr", documentId:1});
+  assert.match(f.setup.at(-1)!, /lang="fr" dir="ltr"/);
+  await f.center(submit(1));
+  f.data.epoch++;
+  await f.center({command:"interface-language", language:"he", documentId:2});
+  assert.deepEqual(f.data.choices, ["fr"]);
+  assert.equal(f.data.reads, before);
+  assert.equal(f.data.saves, 0);
+});
 
 test("the shared sidebar stays with the chat until the desktop has presented the editor", async () => {
   for (const sharedBar of ["waiting","presenting"] as const) {

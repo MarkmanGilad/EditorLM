@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import * as homeMessages from "../src/ui/homeMessages.js";
 import { SignInFormController } from "../src/ui/signInForm.js";
 
 test("signing back into an initialized project replaces welcome with the guide once", async () => {
@@ -9,11 +10,11 @@ test("signing back into an initialized project replaces welcome with the guide o
   const start = source.indexOf("async function refreshWelcomePanel(");
   const end = source.indexOf("class EditorLmPanelProvider", start);
   assert.ok(start >= 0 && end > start);
-  for (const locale of ["en", "he"]) {
+  for (const locale of ["en", "he", "fr", "es", "ar"]) {
     const actions: string[] = [];
     let state = "signed-out";
     const panel = { dispose: () => actions.push("close welcome"), webview: { html: "" } };
-    const context = { process, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined }, activeWelcomePanel: panel, welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
+    const context = { process, homeMessages_js_1: homeMessages, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined }, activeWelcomePanel: panel, welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
       getWorkspaceRoot: () => ({ fsPath: "existing-project" }),
       getInitializationSnapshot: async () => ({ initialized: true }),
       usageConsent_js_1: { hasUsageConsent: async () => true },
@@ -43,7 +44,7 @@ test("welcome does not bypass consent, account problems, or uninitialized folder
     [true, true, "unavailable", true], [true, true, "suspended", true],
   ] as const) {
     const panel = { webview: { html: "" }, dispose: () => assert.fail("Must keep welcome") };
-    const context = { process, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined }, activeWelcomePanel: panel, welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
+    const context = { process, homeMessages_js_1: homeMessages, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined }, activeWelcomePanel: panel, welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
       getWorkspaceRoot: () => workspace ? { fsPath: "test-project" } : undefined,
       getInitializationSnapshot: async () => ({ initialized }),
       partialSetup_js_1: { readPartialSetup: async () => undefined },
@@ -66,7 +67,7 @@ test("background welcome refresh preserves sign-in button focus, but feedback an
   const form = new SignInFormController(async () => {}, () => {});
   const provider = { hasSavedSetup: async () => false, locale: "en", get signInFormState() { return form.state; }, get signInFormRevision() { return form.renderRevision; } };
   const account = { state: async () => "signed-out" };
-  const context = { process, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined }, activeWelcomePanel: panel, welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
+  const context = { process, homeMessages_js_1: homeMessages, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined }, activeWelcomePanel: panel, welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
     getWorkspaceRoot: () => undefined, getInitializationSnapshot: async () => ({ initialized: false }),
     usageConsent_js_1: { hasUsageConsent: async () => true }, welcome_js_1: { getWelcomeHtml: JSON.stringify },
     vscode: { workspace: { isTrusted: true } } };
@@ -98,7 +99,7 @@ test("native Trust changes the welcome render state and enables its next action"
   let renders = 0, state: { workspaceTrusted?: boolean; incompleteSetup?: boolean } = {};
   let partial = false;
   const workspace = { isTrusted: false };
-  const context = { process, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined }, activeWelcomePanel: { webview: { set html(value: string) { renders++; state = JSON.parse(value); } } },
+  const context = { process, homeMessages_js_1: homeMessages, node_os_1: { homedir: () => "desktop-home" }, setupFolder_js_1: { cloudDocumentsRoot: () => undefined }, activeWelcomePanel: { webview: { set html(value: string) { renders++; state = JSON.parse(value); } } },
     welcomeRenderRevision: 0, welcomeRenderStates: new WeakMap(),
     getWorkspaceRoot: () => ({ fsPath: "test-project" }), getInitializationSnapshot: async () => ({ initialized: false }),
     partialSetup_js_1: { readPartialSetup: async () => partial ? {} : undefined },

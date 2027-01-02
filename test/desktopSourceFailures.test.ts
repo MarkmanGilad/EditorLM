@@ -5,6 +5,8 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import type { SourceFeedback } from "../src/sources/sourceReadinessFeedback.js";
+import { locales } from "../src/ui/interfaceLocale.js";
+import { sourceActionText } from "../src/ui/sourceActionMessages.js";
 
 function row(name: string): SourceFeedback {
   return { path: `sources/${name}.pdf`, sourceId: name, versionId: "v1", extraction: "failed", embedding: "pending",
@@ -17,7 +19,7 @@ function harness(state = new Map<string, unknown>()) {
   const local = createRequire(file);
   const warnings: { message: string; actions: string[]; respond: (choice?: string) => void }[] = [];
   const commands: any[][] = [], details: any[][] = [], clipboard: string[] = [];
-  const context = { root: "/project", host: "claude-code", pasteAvailable: true };
+  const context = { root: "/project", host: "claude-code", pasteAvailable: true, locale: "he" };
   let statusCommand!: () => Promise<void>;
   const window = {
     showWarningMessage: (message: string, ...actions: string[]) => new Promise<string | undefined>(respond => warnings.push({ message, actions, respond })),
@@ -32,7 +34,7 @@ function harness(state = new Map<string, unknown>()) {
   runInNewContext(readFileSync(file, "utf8"), { exports, require: (id: string) => id === "vscode" ? vscode
     : id.endsWith("/agentNavigation.js") ? { selectedProjectAgents: async () => [context.host], focusSelectedAgent: async () => true } : local(id) });
   const controller = new exports.DesktopSourceFailures({ get: (k: string) => state.get(k),
-    update: async (k: string, v: unknown) => state.set(k, v) }, () => "he", () => context.root);
+    update: async (k: string, v: unknown) => state.set(k, v) }, () => context.locale, () => context.root);
   controller.register();
   const item = { command: undefined as string | undefined, text: "", show() {} };
   const update = (rows: SourceFeedback[], unavailable = false) => {
@@ -168,4 +170,23 @@ test("recognition retry drafts preserve the source-specific mode, selected pages
   assert.match(prompt, /editorlm_start_source_ocr/);
   assert.ok(prompt.includes(JSON.stringify({source: "sources/mixed.pdf", ...route})));
   assert.match(prompt, /עמוד פיזי/);
+});
+
+test("localized recovery isolates mixed filenames only for display and keeps the original OCR request", async () => {
+  const route = { mode: "agent_vision_pages" as const, pages: "3-5", languages: ["fra", "ara"] };
+  for (const locale of locales) {
+    const h = harness();
+    h.context.locale = locale;
+    const source = { ...row("تقرير ٢٠٢٧ — סעיף 3 (USD 1,234.50) {file}"), ocrRetry: route };
+    h.update([source]);
+    assert.ok(h.warnings[0].message.includes("\u2068" + source.path.slice(8) + "\u2069"));
+    assert.equal(h.commands.length, 0);
+    h.warnings[0].respond(sourceActionText(locale, "retry"));
+    await settle();
+    assert.equal(h.commands.length, 1);
+    const prompt = h.commands[0][1].prompt;
+    assert.match(prompt, /editorlm_get_source_processing_status.*editorlm_start_source_ocr/);
+    assert.ok(prompt.includes(JSON.stringify({source: source.path, ...route})));
+    assert.doesNotMatch(prompt, /[\u2066-\u2069]/);
+  }
 });

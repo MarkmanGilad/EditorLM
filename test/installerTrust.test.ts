@@ -3,6 +3,9 @@ import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
 import { getWelcomeHtml, shouldShowWelcome } from "../src/ui/welcome.js";
+import * as homeMessages from "../src/ui/homeMessages.js";
+import * as interfaceLocale from "../src/ui/interfaceLocale.js";
+import * as desktopMessages from "../src/ui/desktopMessages.js";
 
 test("a newly trusted empty folder replaces the setup action with progress in the same tab", async () => {
   const source = await readFile("out/src/extension.js", "utf8");
@@ -13,6 +16,7 @@ test("a newly trusted empty folder replaces the setup action with progress in th
   const panel = { webview: { html: "Continue setup" }, title: "Setup",
     onDidDispose: (listener: () => void) => { dispose = listener; } };
   const state = { activeWelcomePanel: panel, pendingInitializationPanel: undefined, welcomeRenderRevision: 4,
+    homeMessages_js_1: homeMessages,
     capabilityIntegration_js_1: { revealCapabilitySetup: () => false },
     interfaceLocale_js_1: { getInterfaceLocale: () => "en" },
     initializationWait_js_1: { initializationWaitHtml: () => "Preparing" } };
@@ -34,16 +38,25 @@ test("blue installer guidance waits for native Trust, not its button or panel cl
   let disposed = false, finished = false, html = "";
   const commands: string[] = [];
   const workspace = { isTrusted: false, onDidGrantWorkspaceTrust: (listener: () => void) => { granted = listener; return { dispose() {} }; } };
-  const panel = { webview: { set html(value: string) { html = value; },
+  const panel = { onDidDispose: () => ({dispose(){}}), webview: { set html(value: string) { html = value; },
     onDidReceiveMessage: (listener: typeof receive) => { receive = listener; return { dispose() {} }; } }, dispose: () => { disposed = true; } };
   const module = { exports: {} as { waitForInstallerTrust(): Promise<void> } };
   const vscode = { workspace, ViewColumn: { Active: 1 }, window: { createWebviewPanel: () => panel },
     commands: { executeCommand: async (command: string) => { commands.push(command); } } };
-  runInNewContext(await readFile("out/src/ui/installerTrust.js", "utf8"), { module, exports: module.exports, require: () => vscode });
+  runInNewContext(await readFile("out/src/ui/installerTrust.js", "utf8"), { module, exports: module.exports,
+    require: (name: string) => name === "vscode" ? vscode : name.includes("homeMessages") ? homeMessages : interfaceLocale });
   const waiting = module.exports.waitForInstallerTrust().then(() => { finished = true; });
   assert.match(html, /Restricted Mode/);
   assert.match(html, /background:#78d4ff/);
   assert.match(html, /font-size:32px/);
+  for (const locale of interfaceLocale.locales) {
+    interfaceLocale.setInterfaceLocale(locale);
+    assert.ok(html.includes(`lang="${locale}" dir="${interfaceLocale.direction(locale)}"`));
+    assert.ok(html.includes(homeMessages.homeText(locale, "trustedInstaller")));
+    assert.equal(finished, false);
+    assert.deepEqual(commands, []);
+  }
+  interfaceLocale.setInterfaceLocale("en");
   await receive({ action: "trust" });
   assert.deepEqual(commands, ["workbench.trust.manage"]);
   assert.equal(finished, false);
@@ -195,6 +208,7 @@ test("a pending project explains Trust once and resumes only after the native gr
     accountService: { state: async () => "active" }, usageConsent_js_1: { hasUsageConsent: async () => true },
     capabilityIntegration_js_1: { autoInitializeDesktopProject: async () => "not_new", hasPendingCapabilitySetup: async () => true, openCapabilitySetup: async () => { opened++; } },
     interfaceLocale_js_1: { getInterfaceLocale: () => "he" },
+    homeMessages_js_1: homeMessages,
     vscode: { workspace, window: { showInformationMessage: async (_message: string, action: string) => { notices++; return action; } },
       commands: { executeCommand: async (command: string) => { commands.push(command); } } },
     context: {}, bridgePromise: Promise.resolve({ registryPath: "registry" }), openEditorLmProjectFolder() {}, pendingInitializationPanel: undefined,
@@ -237,6 +251,8 @@ test("settings cannot transfer the welcome panel or start setup before native fo
   const panel = {};
   const workspace = { isTrusted: false };
   const context = { activeWelcomePanel: panel, welcomeRenderRevision: 0,
+    homeMessages_js_1: homeMessages, interfaceLocale_js_1: interfaceLocale,
+    desktopMessages_js_1: desktopMessages,
     getWorkspaceRoot: () => ({ fsPath: "test-project" }),
     refreshWelcomePanel: async () => { refreshes++; },
     vscode: { workspace, window: { showWarningMessage: async (_message: string, action: string) => action },

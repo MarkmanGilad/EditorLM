@@ -9,6 +9,8 @@ import { runInNewContext } from "node:vm";
 import { collectUsage } from "../src/usage/usageCollector.js";
 import { parseUsage, summarize, type ParserState, type UsageRecord } from "../src/usage/usageRecords.js";
 import { accountUsageScript } from "../src/ui/accountUsage.js";
+import { accountText } from "../src/ui/accountMessages.js";
+import { locales } from "../src/ui/interfaceLocale.js";
 import { attachAccountUsage, isUsageStoragePath } from "../src/usage/usageService.js";
 import { recordQueryUsage } from "../src/embedding/queryUsage.js";
 import { ensureProjectIdentity } from "../src/usage/projectIdentity.js";
@@ -205,21 +207,30 @@ test("worker scans only fixture history and returns a summary without blocking t
 });
 
 test("account usage is independent of account actions, safely rendered and localized", () => {
-  for (const he of [false, true]) {
+  for (const locale of locales) {
     const elements = new Map<string, any>(), listeners: any[] = [], messages: any[] = [];
     const node = () => ({ textContent: "", children: [] as any[], disabled: false, appendChild(n: any) { this.children.push(n); }, replaceChildren() { this.children = []; }, onclick() {} });
     for (const id of ["refresh-usage", "usage-status", "usage-meta", "usage-totals", "usage-daily", "usage-warnings"]) elements.set(id, node());
-    runInNewContext(accountUsageScript(he), { api: { postMessage: (m: any) => messages.push(m) }, Intl, Date,
+    runInNewContext(accountUsageScript(locale), { api: { postMessage: (m: any) => messages.push(m) }, Intl, Date,
       document: { getElementById: (id: string) => elements.get(id), createElement: node }, window: { addEventListener: (_: string, cb: any) => listeners.push(cb) } });
     assert.equal(messages[0].command, "usage-ready");
     elements.get("refresh-usage").onclick(); assert.equal(messages[1].command, "refresh-usage");
     assert.equal(elements.get("refresh-usage").disabled, true);
-    const event: UsageRecord = { id: "1", agent: "Claude", model: "<img onerror=evil>", timestamp: instant, input: 1, output: 2, cacheRead: null, cacheWrite: null, total: null };
+    const event: UsageRecord = { id: "1", agent: "Claude", model: "<img onerror=evil>", timestamp: instant, input: 1234567, output: 2, cacheRead: null, cacheWrite: null, total: null };
     listeners[0]({ data: { type: "project-usage", summary: summarize([event], "<project>", "UTC", ["<warning>"], instant) } });
     assert.equal(elements.get("refresh-usage").disabled, false);
     assert.match(elements.get("usage-meta").textContent, /<project>/);
-    assert.equal(elements.get("usage-totals").children[0].children[1].children[0].children[1].textContent, "<img onerror=evil>");
+    const cells = elements.get("usage-totals").children[0].children[1].children[0].children;
+    assert.equal(cells[1].textContent, "<img onerror=evil>");
+    assert.equal(cells[1].dir, "auto");
+    assert.equal(cells[2].textContent, (1234567).toLocaleString(locale));
+    assert.equal(cells[2].dir, "ltr");
+    assert.equal(elements.get("usage-status").textContent, accountText(locale, "partial"));
     assert.equal(elements.get("usage-warnings").children[0].textContent, "<warning>");
+    for (const key of ["usageProjectRequired", "usageUnavailable"] as const) {
+      listeners[0]({ data: { type: "project-usage", error: accountText("en", key) } });
+      assert.equal(elements.get("usage-status").textContent, accountText(locale, key));
+    }
     listeners[0]({ data: { type: "project-usage", error: "Unavailable" } });
     assert.equal(elements.get("usage-status").textContent, "Unavailable");
   }

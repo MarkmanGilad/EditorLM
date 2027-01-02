@@ -4,6 +4,9 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { getEditorLmPanelHtml } from "../src/ui/panel.js";
 import * as interfaceLocale from "../src/ui/interfaceLocale.js";
+import * as homeMessages from "../src/ui/homeMessages.js";
+import * as accountMessages from "../src/ui/accountMessages.js";
+import * as panel from "../src/ui/panel.js";
 import { accountPageHtml } from "../src/ui/accountPage.js";
 
 test("Account page opens locally, reuses its tab and routes the existing actions", async () => {
@@ -18,6 +21,7 @@ test("Account page opens locally, reuses its tab and routes the existing actions
       let refreshed = 0, reveals = 0;
       const open = runInNewContext(`({ ${source.slice(start, end)} }).openAccountMenu`, {
         accountBilling_js_1: { attachAccountBilling: () => ({ dispose() {} }) },
+        homeMessages_js_1: homeMessages, accountMessages_js_1: accountMessages, panel_js_1: panel,
         interfaceLocale_js_1: interfaceLocale,
         accountPage_js_1: { accountPageHtml: (language: string) => { assert.equal(language, locale); return "account page"; } },
         usageService_js_1: { attachAccountUsage: () => ({ dispose() {} }) }, getUsageWorkspaceRoot: () => undefined,
@@ -75,6 +79,7 @@ test("account page rejects stale email reads after account changes and closes cl
     onDidDispose: (cb: () => void) => { disposePage = cb; } };
   const open = runInNewContext(`({ ${source.slice(start, end)} }).openAccountMenu`, {
         accountBilling_js_1: { attachAccountBilling: () => ({ dispose() {} }) },
+    homeMessages_js_1: homeMessages, accountMessages_js_1: accountMessages, panel_js_1: panel,
     interfaceLocale_js_1: interfaceLocale,
     accountPage_js_1: { accountPageHtml: () => "local account page" },
     usageService_js_1: { attachAccountUsage: () => ({ dispose() {} }) }, getUsageWorkspaceRoot: () => undefined,
@@ -113,6 +118,7 @@ test("open account follows interface changes, preserves pending actions and deta
     postMessage: (message: any) => { messages.push(message); } }, onDidDispose: (cb: any) => { dispose = cb; }, reveal() {} };
   const open = runInNewContext(`({ ${source.slice(start, end)} }).openAccountMenu`, {
         accountBilling_js_1: { attachAccountBilling: () => ({ dispose() {} }) },
+    homeMessages_js_1: homeMessages, accountMessages_js_1: accountMessages, panel_js_1: panel,
     interfaceLocale_js_1: interfaceLocale, accountPage_js_1: { accountPageHtml },
     usageService_js_1: { attachAccountUsage: () => { usageAttachments++; return { dispose() {} }; } }, getUsageWorkspaceRoot: () => undefined,
     vscode: { ViewColumn: { Active: 1 }, window: { createWebviewPanel: () => { creates++; return page; } },
@@ -145,6 +151,53 @@ test("open account follows interface changes, preserves pending actions and deta
     const lastHtml = page.webview.html;
     dispose(); interfaceLocale.setInterfaceLocale("en");
     assert.equal(page.webview.html, lastHtml);
+  } finally { dispose?.(); interfaceLocale.setInterfaceLocale("en"); }
+});
+
+test("switching display language reuses only the current session's local account values", async () => {
+  const source = await readFile("out/src/extension.js", "utf8");
+  const start = source.indexOf("async openAccountMenu()"), end = source.indexOf("resolveWebviewView(", start);
+  let receive!: (message: any) => Promise<void>, dispose!: () => void, changed!: () => void;
+  let reads = 0, emails = 0, session = 1;
+  const messages: any[] = [];
+  const page = { title: "", webview: { html: "", onDidReceiveMessage: (cb: typeof receive) => { receive = cb; },
+    postMessage: (message: any) => { messages.push(message); } }, onDidDispose: (cb: () => void) => { dispose = cb; } };
+  const open = runInNewContext("({ " + source.slice(start, end) + " }).openAccountMenu", {
+    accountBilling_js_1: { attachAccountBilling: () => ({ dispose() {} }) },
+    homeMessages_js_1: homeMessages, accountMessages_js_1: accountMessages, panel_js_1: panel,
+    interfaceLocale_js_1: interfaceLocale, accountPage_js_1: { accountPageHtml },
+    usageService_js_1: { attachAccountUsage: () => ({ dispose() {} }) }, getUsageWorkspaceRoot: () => undefined,
+    vscode: { ViewColumn: { Active: 1 }, window: { createWebviewPanel: () => page } },
+  });
+  const provider = { interfaceLocale: interfaceLocale.getInterfaceLocale, accountService: {
+    get displaySessionRevision() { return session; },
+    getDisplayState: async () => { reads++; return { state: "active", stale: false,
+      snapshot: {accountStatus: "active", expiresAt: new Date(Date.now() + 60_000).toISOString(), planName: "Plan A", planStatus: "active",
+      allowanceTokens: 100, usedTokens: 20, reservedTokens: 0} }; },
+    getSignedInEmail: async () => { emails++; return "test-" + session + "@example.invalid"; },
+    onDidChangeAccount: (callback: () => void) => { changed = callback; return { dispose() {} }; },
+  }};
+  try {
+    await open.call(provider);
+    for (const locale of interfaceLocale.locales) {
+      interfaceLocale.setInterfaceLocale(locale);
+      messages.length = 0;
+      await receive({command:"account-page-ready"});
+      assert.equal(page.title, homeMessages.homeText(locale, "accountTitle"));
+      assert.equal(messages.at(-1).email, "test-1@example.invalid");
+      assert.equal(messages.find(x=>x.type==="account-summary").summary.plan,
+        "\u2068Plan A\u2069 · " + accountMessages.accountPlanStatus(locale, "active"));
+      assert.equal(reads, 1);
+      assert.equal(emails, 1);
+    }
+    session++;
+    changed();
+    await new Promise(resolve=>setImmediate(resolve));
+    messages.length = 0;
+    await receive({command:"account-page-ready"});
+    assert.equal(messages.at(-1).email, "test-2@example.invalid");
+    assert.equal(reads, 2);
+    assert.equal(emails, 2);
   } finally { dispose?.(); interfaceLocale.setInterfaceLocale("en"); }
 });
 
@@ -211,10 +264,11 @@ test("Account page offers the administrator dashboard only to administrator acco
   const source = await readFile("out/src/extension.js", "utf8");
   const start = source.indexOf("async openAccountMenu()");
   const end = source.indexOf("resolveWebviewView(", start);
-  for (const status of ["administrator", "active", undefined]) {
+  for (const status of ["administrator", "active", "expired", "unavailable", "stale", "suspended", undefined]) {
     const commands: string[] = [], rendered: boolean[] = [], pages: any[] = [];
     const open = runInNewContext(`({ ${source.slice(start, end)} }).openAccountMenu`, {
         accountBilling_js_1: { attachAccountBilling: () => ({ dispose() {} }) },
+      homeMessages_js_1: homeMessages, accountMessages_js_1: accountMessages, panel_js_1: panel,
       interfaceLocale_js_1: interfaceLocale,
       accountPage_js_1: { accountPageHtml: (_: string, __: boolean, administrator: boolean) => { rendered.push(administrator); return "account page"; } },
       usageService_js_1: { attachAccountUsage: () => ({ dispose() {} }) }, getUsageWorkspaceRoot: () => undefined,
@@ -230,7 +284,12 @@ test("Account page offers the administrator dashboard only to administrator acco
     });
     const provider = { accountPage: undefined, interfaceLocale: () => "en", refresh: () => {},
       accountService: { getSignedInEmail: async () => "admin@example.com", onDidChangeAccount: () => ({ dispose() {} }),
-        getDisplayState: async () => status === undefined ? Promise.reject(Error("unavailable")) : ({ state: "active", stale: false, snapshot: { planStatus: status } }) } };
+        getDisplayState: async () => status === undefined ? Promise.reject(Error("unavailable")) : ({
+          state: status === "unavailable" ? "unavailable" : "active", stale: status === "stale",
+          snapshot: { accountStatus: status === "suspended" ? "suspended" : "active",
+            expiresAt: new Date(Date.now() + (status === "expired" ? -60_000 : 60_000)).toISOString(),
+            planStatus: status === "active" ? "active" : "administrator" }
+        }) } };
     await open.call(provider);
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(rendered.at(-1), status === "administrator");
@@ -249,6 +308,7 @@ test("Account page discards stale administrator replies and applies role changes
     onDidDispose: (callback: () => void) => { dispose = callback; }, reveal() {} };
   const open = runInNewContext(`({ ${source.slice(start, end)} }).openAccountMenu`, {
         accountBilling_js_1: { attachAccountBilling: () => ({ dispose() {} }) },
+    homeMessages_js_1: homeMessages, accountMessages_js_1: accountMessages, panel_js_1: panel,
     interfaceLocale_js_1: interfaceLocale,
     accountPage_js_1: { accountPageHtml: (_locale: string, _busy: boolean, admin: boolean) => { rendered.push(admin); return "fixture"; } },
     usageService_js_1: { attachAccountUsage: () => ({ dispose() {} }) }, getUsageWorkspaceRoot: () => undefined,
@@ -262,15 +322,17 @@ test("Account page discards stale administrator replies and applies role changes
   const flush = () => new Promise<void>(resolve => setImmediate(resolve));
   await open.call(provider);
   try {
-    replies[0]({ snapshot: { planStatus: "administrator" } }); await flush();
+    const response = (planStatus: string) => ({ state: "active", stale: false, snapshot: {
+      accountStatus: "active", expiresAt: new Date(Date.now() + 60_000).toISOString(), planStatus } });
+    replies[0](response("administrator")); await flush();
     assert.equal(rendered.at(-1), true);
     const pending = receive({ command: "my-account" });
-    changed(); replies[1]({ snapshot: { planStatus: "active" } }); await flush();
+    changed(); replies[1](response("active")); await flush();
     finish(); await pending;
     assert.equal(rendered.at(-1), false, "Role change during an action must not be dropped");
     changed(); changed();
-    replies[3]({ snapshot: { planStatus: "active" } }); await flush();
-    replies[2]({ snapshot: { planStatus: "administrator" } }); await flush();
+    replies[3](response("active")); await flush();
+    replies[2](response("administrator")); await flush();
     assert.equal(rendered.at(-1), false, "Older account reply must not restore administrator UI");
   } finally { dispose(); }
 });

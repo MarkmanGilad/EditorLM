@@ -1,3 +1,6 @@
+import { attentionText } from "./panelMessages.js";
+import { sourceActionText, type sourceActionMessages } from "./sourceActionMessages.js";
+import { sourceLocale } from "./sourceMessages.js";
 import * as vscode from "vscode";
 import { agentHosts, claudeAgentHost, copilotAgentHost } from "../core/agentHosts.js";
 import { noteDesktopIssue, type DesktopIssue } from "../gateway/desktopSession.js";
@@ -98,11 +101,12 @@ export class DesktopSourceFailures {
     }
   }
 
-  private t(en: string, he: string): string { return this.locale() === "he" ? he : en; }
+  private t(key: keyof typeof sourceActionMessages, params?: Record<string, string | number>): string {
+    return sourceActionText(this.locale(), key, params);
+  }
 
   private countText(count: number): string {
-    return count === 1 ? this.t("One document needs attention", "מסמך אחד דורש טיפול")
-      : this.t(`${count} documents need attention`, `${count} מסמכים דורשים טיפול`);
+    return attentionText(sourceLocale(this.locale()), count);
   }
 
   render(item: vscode.StatusBarItem): boolean {
@@ -110,7 +114,7 @@ export class DesktopSourceFailures {
     item.command = count ? command : undefined;
     if (!count) return false;
     item.text = `$(warning) ${this.countText(count)}`;
-    item.tooltip = this.t("Show affected documents and available actions", "הצג מסמכים שדורשים טיפול ופעולות זמינות");
+    item.tooltip = this.t("showAffected");
     item.show();
     return true;
   }
@@ -121,12 +125,12 @@ export class DesktopSourceFailures {
 
   private async show(items: Incident[], requested = false): Promise<void> {
     if (!this.readable && items.length) {
-      void vscode.window.showInformationMessage(this.t("Source status is temporarily unavailable.", "מצב המקורות אינו זמין כרגע."));
+      void vscode.window.showInformationMessage(this.t("unavailable"));
       return;
     }
     let selected = items[0];
     if (!selected) return;
-    const report = this.t("Report issue", "דיווח על תקלה");
+    const report = this.t("report");
     const reportIssues = async (affected: Incident[]) => {
       const codes = new Set(affected.filter(i => this.current(i)).map(i => sourceIssue(i.source, i.domain)));
       if (!codes.size) return;
@@ -134,7 +138,7 @@ export class DesktopSourceFailures {
       await vscode.commands.executeCommand("editorlm.desktopDiagnostics");
     };
     if (items.length > 1) {
-      const view = this.t("Show documents", "הצג מסמכים");
+      const view = this.t("showDocuments");
       if (!requested) {
         const answer = await vscode.window.showWarningMessage(`EditorLM · ${this.countText(items.length)}`, view, report);
         if (answer === report) return reportIssues(items);
@@ -142,35 +146,30 @@ export class DesktopSourceFailures {
       }
       const choices = items.filter(i => this.current(i)).map(incident => ({ label: incident.source.path, incident }));
       if (!choices.length) return;
-      const picked = await vscode.window.showQuickPick(choices, { title: this.t("Select a document", "בחר מסמך") });
+      const picked = await vscode.window.showQuickPick(choices, { title: this.t("chooseDocument") });
       if (!picked) return;
       selected = picked.incident;
     }
     if (!this.current(selected)) return;
-    const name = selected.source.path.split("/").pop();
+    // Isolate the display name only. Retry arguments must use the original source path.
+    const name = "\u2068" + selected.source.path.split("/").pop() + "\u2069";
     const ocr = selected.domain === "extraction" ? selected.source.ocrRetry : undefined;
-    const stage = selected.domain === "embedding" ? this.t("Search indexing", "הוספה לאינדקס החיפוש")
-      : selected.domain === "completion" ? this.t("Source checks", "בדיקות המקור") : this.t("Text processing", "עיבוד הטקסט");
-    const stopped = selected.domain === "embedding" ? `הוספת „${name}” לאינדקס החיפוש נעצרה.`
-      : selected.domain === "completion" ? `בדיקות המקור של „${name}” נעצרו.` : `עיבוד הטקסט בקובץ „${name}” נעצר.`;
-    const message = ocr ? (ocr !== "settings_unknown" && ocr.mode !== "ocr"
-      ? this.t(`Page transcription stopped for “${name}”.`, `זיהוי הטקסט בעמודי „${name}” נעצר.`)
-      : this.t(`OCR stopped for “${name}”.`, `זיהוי הטקסט (OCR) בקובץ „${name}” נעצר.`))
-      : selected.retrying ? this.t(`“${name}” is awaiting the result of processing.`, `ממתינים לתוצאת העיבוד של „${name}”.`)
-      : this.t(`${stage} stopped for “${name}”.`, stopped);
-    const retry = this.t("Ask the agent to retry", "בקש מהסוכן לנסות שוב");
-    const details = this.t("Show details", "הצג פרטים");
+    const stopped = selected.domain === "embedding" ? "stoppedIndexing"
+      : selected.domain === "completion" ? "stoppedChecks" : "stoppedText";
+    const message = this.t(ocr ? (ocr !== "settings_unknown" && ocr.mode !== "ocr" ? "stoppedPages" : "stoppedOcr")
+      : selected.retrying ? "pending" : stopped, {name});
+    const retry = this.t("retry");
+    const details = this.t("details");
     const needsConsent = selected.source.errors?.some(error => error.domain === selected.domain && error.code === "azure_ocr_consent_required");
-    const openAccount = this.t("Open My Account", "פתיחת החשבון שלי");
-    const consentMessage = this.t(`To process “${name}”, open OCR processing approval in My Account. After approval, ask the agent to retry.`,
-      `לעיבוד „${name}”, פתחו את ״אישור עיבוד OCR״ בחשבון שלי. לאחר האישור בקשו מהסוכן לנסות שוב.`);
+    const openAccount = this.t("openAccount");
+    const consentMessage = this.t("ocrApproval", {name});
     const unreadable = !selected.retrying && selected.source.errors?.some(e => e.domain === selected.domain && e.code === "source_office_unreadable");
     let choice = requested ? details : await vscode.window.showWarningMessage(needsConsent ? consentMessage : message,
       ...(needsConsent ? [openAccount, retry, details] : selected.retrying ? [details] : [retry, details]), report);
     if (!this.current(selected)) return;
     if (choice === details) {
       choice = await vscode.window.showInformationMessage(selected.source.path, {
-        modal: true, detail: unreadable ? unreadableOfficeHelp(this.locale() === "he") : sourceFeedbackTooltip(selected.source, this.locale() === "he"),
+        modal: true, detail: unreadable ? unreadableOfficeHelp(this.locale()) : sourceFeedbackTooltip(selected.source, this.locale()),
       }, ...(needsConsent ? [openAccount] : []), ...(!selected.retrying ? [retry] : []), report);
       if (!this.current(selected)) return;
     }
@@ -181,15 +180,15 @@ export class DesktopSourceFailures {
       const file = JSON.stringify(selected.source.path);
       const version = selected.source.versionId;
       const args = ocr && ocr !== "settings_unknown" ? JSON.stringify({source: selected.source.path, ...ocr})
-        : this.t("the original page routing and languages after checking them", "הגדרות העמודים והשפות המקוריות לאחר בדיקתן");
-      const prompt = ocr ? this.t(
-        `Check editorlm_get_source_processing_status for ${file} (version ${version}). Follow its current action. When it directs an OCR retry for this version, use editorlm_start_source_ocr with ${args}. Preserve selectable text and prior reviews. Wait for the result, check physical-page coverage and report pages still missing text or awaiting review.`,
-        `בדוק ב־editorlm_get_source_processing_status את ${file} (גרסה ${version}) ופעל לפי ההנחיה העדכנית. אם היא מפנה לניסיון OCR חוזר בגרסה הזאת, הפעל editorlm_start_source_ocr עם ${args}. שמור על הטקסט הקיים ועל בדיקות שכבר בוצעו. המתן לתוצאה, בדוק את הכיסוי לפי עמוד פיזי ודווח אילו עמודים עדיין חסרים טקסט או ממתינים לבדיקה.`)
-        : this.t(`Check the status of ${file} (version ${version}). If the same step still needs a retry, retry only ${stage.toLowerCase()} for this file. Report the result.`,
-        `בדוק את מצב הקובץ ${file} (גרסה ${version}). אם עדיין נדרש ניסיון חוזר, נסה שוב רק את השלב „${stage}” בקובץ הזה. דווח על התוצאה.`);
+        : this.t("originalRoute");
+      if (!version) return;
+      const stage = selected.domain === "embedding" ? this.t("indexing")
+        : selected.domain === "completion" ? this.t("sourceChecks") : this.t("processing");
+      const prompt = ocr
+        ? this.t("retryOcr", {file, version, args})
+        : this.t("retryStep", {file, version, stage: stage.toLowerCase()});
       try { await this.openRequest(selected, prompt); }
-      catch { void vscode.window.showErrorMessage(this.t("Could not open the retry request. Try again from the status bar.",
-        "לא ניתן לפתוח את בקשת הניסיון החוזר. אפשר לנסות שוב משורת המצב.")); }
+      catch { void vscode.window.showErrorMessage(this.t("openFailed")); }
     }
   }
 
@@ -197,11 +196,11 @@ export class DesktopSourceFailures {
     const hosts = await selectedProjectAgents();
     if (!this.current(incident)) return;
     if (!hosts.length) {
-      void vscode.window.showInformationMessage(this.t("Choose an assistant in EditorLM Settings.", "בחר סוכן בהגדרות EditorLM."));
+      void vscode.window.showInformationMessage(this.t("selectInSettings"));
       return;
     }
     const host = hosts.length === 1 ? hosts[0] : (await vscode.window.showQuickPick(
-      hosts.map(host => ({ label: agentHosts[host].label, host })), { title: this.t("Choose an assistant", "בחר סוכן") }))?.host;
+      hosts.map(host => ({ label: agentHosts[host].label, host })), { title: this.t("chooseAssistant") }))?.host;
     if (!host || !this.current(incident)) return;
     if (hosts.length > 1 && (!(await selectedProjectAgents()).includes(host) || !this.current(incident))) return;
     if (host === copilotAgentHost) {
@@ -212,8 +211,7 @@ export class DesktopSourceFailures {
       await vscode.env.clipboard.writeText(prompt);
       const pasteCommand = "_editorlm.pasteCodexDraft";
       if (this.current(incident) && await vscode.commands.executeCommand<boolean>(pasteCommand).then(value => value, () => false)) return;
-      void vscode.window.showInformationMessage(this.t("Retry request copied. Paste it into Codex and send it.",
-        "בקשת הניסיון החוזר הועתקה. יש להדביק אותה ב־Codex ולשלוח."));
+      void vscode.window.showInformationMessage(this.t("copied"));
     }
   }
 }

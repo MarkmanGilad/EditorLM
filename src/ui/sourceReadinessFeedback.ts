@@ -1,3 +1,4 @@
+import { sourceLocale, sourceNumber, sourceText } from "./sourceMessages.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
@@ -54,7 +55,7 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
   register(): void {
     this.registration = vscode.window.registerFileDecorationProvider(this);
     this.status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 20);
-    this.status.name = "EditorLM source status";
+    this.status.name = sourceText(this.locale(), "statusName");
     this.refresh();
     this.scheduleReconciliation();
   }
@@ -130,6 +131,7 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
   }
 
   localeChanged(): void {
+    if (this.status) this.status.name = sourceText(this.locale(), "statusName");
     this.publishVisibleChanges();
     this.renderStatus();
   }
@@ -141,16 +143,16 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
       const s = this.summary;
       const color = s.unavailable ? "gray" : s.failed ? "red" : s.visualReview ? "orange"
         : s.processing || s.unknownReviews || s.otherChecks || !s.total ? "gray" : s.embedded < s.total ? "blue" : "green";
-      return new vscode.FileDecoration("●", sourceFeedbackSummaryText(s, this.locale() === "he"), new vscode.ThemeColor(`editorlm.source.${color}`));
+      return new vscode.FileDecoration("●", sourceFeedbackSummaryText(s, this.locale()), new vscode.ThemeColor(`editorlm.source.${color}`));
     }
     if (!isFeedbackSource(relative, this.layout) || !this.paths.has(relative)) return;
     if (this.pendingStats.has(relative)) return new vscode.FileDecoration("●",
-      this.locale() === "he" ? "EditorLM: מצב המקור מתעדכן" : "EditorLM: source status is being refreshed", new vscode.ThemeColor("editorlm.source.gray"));
-    if (this.summary?.unavailable) return new vscode.FileDecoration("●", sourceFeedbackSummaryText(this.summary, this.locale() === "he"),
+      sourceText(this.locale(), "refreshing"), new vscode.ThemeColor("editorlm.source.gray"));
+    if (this.summary?.unavailable) return new vscode.FileDecoration("●", sourceFeedbackSummaryText(this.summary, this.locale()),
       new vscode.ThemeColor("editorlm.source.gray"));
     const source = this.sources.get(relative);
     if (source) return new vscode.FileDecoration(this.converting(source) ? conversionBadge : "●",
-      sourceFeedbackTooltip(source, this.locale() === "he"), new vscode.ThemeColor(`editorlm.source.${source.color}`));
+      sourceFeedbackTooltip(source, this.locale()), new vscode.ThemeColor(`editorlm.source.${source.color}`));
   }
 
   private converting(source: SourceFeedback): boolean {
@@ -264,7 +266,8 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
     const uris = [...changed].filter(file => this.publishedDecorations.get(file) !== next.get(file)).map(file => vscode.Uri.file(file));
     this.publishedDecorations = next;
     if (uris.length) this.changes.fire(uris);
-    const summary = JSON.stringify([this.root, this.locale(), this.summary, this.failures?.available]);
+    // Display changes already repaint the panel from its snapshot. Only new source data merits a refresh.
+    const summary = JSON.stringify([this.root, this.summary, this.failures?.available]);
     if (summary !== this.publishedSummary) {
       this.publishedSummary = summary;
       this.onChanged();
@@ -314,20 +317,22 @@ export class SourceReadinessFeedback implements vscode.FileDecorationProvider, v
     if (!this.status) return;
     if (!this.summary) { this.status.hide(); return; }
     if (this.failures?.render(this.status)) return;
-    const he = this.locale() === "he", s = this.summary;
-    this.status.tooltip = sourceFeedbackSummaryText(s, he);
-    // One indicator, counted like the panel card: sources available for semantic search. Zero counts are left out.
-    const searchable = `${s.embedded}/${s.total} ${he ? "זמינים לחיפוש" : "searchable"}`;
+    const locale = sourceLocale(this.locale()), s = this.summary;
+    const t = sourceText.bind(null, locale);
+    const n = (count: number) => sourceNumber(locale, count);
+    this.status.tooltip = sourceFeedbackSummaryText(s, locale);
+    // Only unblocked text is being prepared. Review can still be required after indexing.
+    const searchable = t("searchable", {embedded: n(s.embedded), total: n(s.total)});
     const waiting = [
-      [s.textAvailable > s.embedded ? 1 : 0, he ? "החיפוש בהכנה" : "search being prepared"],
-      [s.processing, he ? `${s.processing} בעיבוד` : `${s.processing} processing`],
-      [s.visualReview, he ? `${s.visualReview} לבדיקה` : `${s.visualReview} review`],
-      [s.failed, he ? `${s.failed} תקלות` : `${s.failed} failed`],
-    ].filter(([count]) => Number(count) > 0).map(([, text]) => ` · ${text}`).join("");
+      s.textAvailable > s.embedded + (s.searchStopped ?? 0) ? t("preparing") : "",
+      s.processing ? t("processing", {count: n(s.processing)}) : "",
+      s.visualReview ? t("review", {count: n(s.visualReview)}) : "",
+      s.failed ? t("errors", {count: n(s.failed)}) : "",
+    ].filter(Boolean).map(text => ` · ${text}`).join("");
     this.status.text = s.unavailable ? `$(question) ${this.status.tooltip}`
       : this.notice ? this.notice.finished
-        ? `$(files) ${he ? "עיבוד אוטומטי הסתיים" : "Automatic work finished"}: ${this.notice.count} · ${searchable}${waiting}`
-        : `$(files) ${he ? "נוספו מקורות; העיבוד התחיל" : "Sources added; processing started"}: ${this.notice.count}`
+        ? `$(files) ${t("finishedBatch")}: ${n(this.notice.count)} · ${searchable}${waiting}`
+        : `$(files) ${t("startedBatch")}: ${n(this.notice.count)}`
       : `$(files) EditorLM · ${searchable}${waiting}`;
     this.status.show();
   }

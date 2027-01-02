@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
 import { readFile } from "node:fs/promises";
 import { mountAgentInstallation, requiredDesktopAgentsReady, type AgentInstallation } from "../src/ui/agentInstallation.js";
+import { installationCopy } from "../src/ui/installationMessages.js";
+import { homeText } from "../src/ui/homeMessages.js";
+import { locales } from "../src/ui/interfaceLocale.js";
 import { getWelcomeHtml } from "../src/ui/welcome.js";
 
 test("a verified Settings addition refreshes the live desktop list once without exposing other providers", async () => {
@@ -307,15 +310,47 @@ test("a failed optional Copilot does not block a workspace with both required ag
   assert.equal(requiredDesktopAgentsReady([{name:"Copilot",phase:"ready"}]),false);
 });
 
-test("a restricted desktop folder shows its confirmation action before queued assistants in both languages", () => {
+test("a restricted desktop folder shows its confirmation action before queued assistants in all languages", () => {
   const rows: AgentInstallation[] = [{name: "Codex", phase: "queued"}, {name: "Claude Code", phase: "queued"}];
-  for (const locale of ["en", "he"]) {
+  for (const locale of locales) {
     const state = {desktopInstallation: rows, workspaceOpen: true, initialized: false, accountState: "active" as const, interfaceLocale: locale};
     const restricted = getWelcomeHtml({...state, workspaceTrusted: false});
     assert.match(restricted, /data-command="manage-trust"/);
-    assert.match(restricted, locale === "he" ? /פתיחת חלון האישור/ : /Open folder confirmation/);
+    assert.ok(restricted.includes(homeText(locale, "openConfirmation")));
     assert.doesNotMatch(restricted, /id="install-row-0"|vscode\.postMessage\(\{command:"desktop-installation-status"/);
     assert.match(getWelcomeHtml({...state, workspaceTrusted: true}), /id="install-row-0"/);
+  }
+});
+
+test("installation progress localizes independently and preserves the original approval when required", () => {
+  for (const locale of locales) {
+    const elements = new Map<string, any>();
+    function element(id: string) {
+      if (!elements.has(id)) elements.set(id, { textContent: "", hidden: false, dataset: {}, removeAttribute() {} });
+      return elements.get(id);
+    }
+    let send!: (message: {data: {type: string; rows: AgentInstallation[]}}) => void;
+    const copy = installationCopy(locale);
+    const rows: AgentInstallation[] = [{name: "Codex", primary: true, phase: "extracting", files: 1234}];
+    runInNewContext("(" + mountAgentInstallation.toString() + ")(copy, rows, 'consent')", {
+      copy, rows, document: {getElementById: element}, window: {addEventListener: (_: string, fn: typeof send) => { send = fn; }}
+    });
+    assert.ok(element("install-state-0").textContent.includes((1234).toLocaleString(locale)));
+    assert.equal(element("install-approve").hidden, true);
+    assert.equal(element("install-help").lang, locale);
+    Object.assign(rows[0], { phase: "downloading", received: 4 * 1048576, total: 8 * 1048576 });
+    send({data: {type: "agent-installation", rows}});
+    const progress = element("install-state-0").textContent;
+    assert.ok(progress.includes(new Intl.NumberFormat(locale, { style: "percent" }).format(0.5)));
+    assert.ok(progress.includes("\u2066" + (4).toLocaleString(locale) + " / " + (8).toLocaleString(locale) + " MiB\u2069"));
+    rows[0].phase = "ready";
+    send({data: {type: "agent-installation", rows}});
+    assert.equal(element("install-title").textContent, copy.consentTitle);
+    assert.equal(element("install-approve").hidden, false);
+    const original = "en";
+    assert.equal(element("install-help").lang, original);
+    assert.equal(element("install-help").dir, installationCopy(original).dir);
+    assert.equal(element("install-help").textContent, installationCopy(original).approval);
   }
 });
 
@@ -329,7 +364,8 @@ test("desktop setup follows real installation states and only offers a usable ne
   const rows: AgentInstallation[] = [{name: "Codex", phase: "connecting"}, {name: "Claude Code", phase: "queued"}];
   const html = getWelcomeHtml({desktopInstallation: rows, workspaceOpen: false, initialized: false, accountState: "active", interfaceLocale: "he"});
   assert.doesNotMatch(html, /guide-copilot|Connecting an assistant from the browser editor|data-command="guide-codex"/);
-  runInNewContext("(" + mountAgentInstallation.toString() + ")(true, rows)", {
+  runInNewContext("(" + mountAgentInstallation.toString() + ")(copy, rows)", {
+    copy: installationCopy("he"),
     rows, document: {getElementById: element}, window: {addEventListener: (_: string, handler: typeof send) => { send = handler; }}
   });
   const change = () => send({data: {type: "agent-installation", rows}});
