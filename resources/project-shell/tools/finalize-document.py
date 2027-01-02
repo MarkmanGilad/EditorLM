@@ -90,7 +90,11 @@ def html_template(language):
 <html {html_attributes}>
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>$title$</title><style>body{{font-family:system-ui,sans-serif;line-height:1.55;max-width:52rem;margin:3rem auto;padding:0 1rem}}{blockquote_css}a{{color:#0645ad}}{rtl_css}
 h1,h2,h3,h4,h5,h6,p,li,th,td{{unicode-bidi:plaintext;text-align:start}}
-pre,code,kbd{{direction:ltr;unicode-bidi:isolate}}a{{unicode-bidi:isolate;overflow-wrap:anywhere}}</style></head>
+pre,code,kbd,a.uri,a.email{{direction:ltr;unicode-bidi:isolate}}a{{overflow-wrap:anywhere}}
+table{{border-collapse:collapse;margin-block:1.25rem;max-inline-size:100%;font-variant-numeric:tabular-nums}}
+th,td{{padding:.45em clamp(.25rem,2vw,1rem);border-block-end:1px solid #cbd3dc;overflow-wrap:anywhere}}
+th{{background:#f1f4f7;border-block-end-color:#8493a6}}tr{{break-inside:avoid}}
+@media print{{body{{margin:0}}thead{{display:table-header-group}}}}</style></head>
 <body{body_attributes}>$body$</body>
 </html>
 '''

@@ -1,9 +1,9 @@
 // Column order is a property of the table, never of the prose around it.
-// A Hebrew header keeps the first logical column on the right even when the
+// A Hebrew or Arabic header keeps the first logical column on the right when the
 // first label is a number or an identifier. Only fall back to the body for
 // headings without letters. URLs and formatting must not affect the choice.
 export function writingDirection(text: string): 'rtl' | 'ltr' | undefined {
-  if (/[\u0590-\u077f]/.test(text)) return 'rtl';
+  if (/(?=\p{L})[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}]/u.test(text)) return 'rtl';
   if (/\p{L}/u.test(text)) return 'ltr';
   return undefined;
 }
