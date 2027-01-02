@@ -1,5 +1,18 @@
 # 11. Verification and History
 
+**2027-01-02 — Desktop 2.8.3 private builds and first local Windows test**
+
+- [2.8.3](https://github.com/MarkmanGilad/EditorLM/actions/runs/53298753958) and the [private 2.8.60003 update target](https://github.com/MarkmanGilad/EditorLM/actions/runs/53298842016) used source `8ca59da3acc3a8661c8186bf6965a7f425824f61`. Both include English, French, Spanish, Arabic and Hebrew. Neither includes the optional science package. Each build used one VSIX for Windows and Mac.
+
+| Version | Shared VSIX SHA-256 | Windows EXE bytes | Windows EXE SHA-256 |
+| --- | --- | ---: | --- |
+| 2.8.3 | `794f38ebd9651167d0019f554cbbf1fc46053f3b5753ccfb2dc1fdf1ae281d44` | 956,096,749 | `143fd12add7d3d836226855b3d6b6e573a9c7ecc004f574bbcaf1285e4abb7e5` |
+| 2.8.60003 | `5264914a9b376d65a4718663f15cd300c48d6925996b8a1152e916d89e8ba329` | 956,096,648 | `b14bea448452e17dc903c901cc6541668e09a2dd04c26ad700925bc55d6e6f14` |
+
+- A fresh Windows guest used a synthetic account and simulated confirmation. The test deliberately stopped before installer handoff, verified a single save, then ran the actual 2.8.3 installer separately over 2.7.65 from local media. Source and preview returned together. After the opening message appeared, the Codex sign-in control became usable in 11.127 seconds on 2.7.65 and 12.856 seconds on 2.8.3, one sample each. The upgrade reused the installed agent.
+- In another fresh guest, the installed launcher ran the update. The observer detected Setup at 36.491 seconds and the editor process at 133.125 seconds. The installer recorded the startup window 1.619 seconds after editor process creation and exited successfully. Neither test established live entitlement, online delivery, Windows security prompts or foreground focus.
+- At 14:42:02 UTC the regular catalog still listed 2.7.65 for both platforms with no active preview. The three-month approval for the Windows installer starts with a limited trial. Availability for all users depends on passing the acceptance checks.
+
 **2027-01-02 — Desktop transcription, local source checks**
 
 - The [transcription plan](../Implementation_Plans/Audio_Video_Transcription_Plan_HE.md) calls for choosing a provider on each new request. Existing project settings change only the order of suggestions. Both Help links opened one English price list on demand.
