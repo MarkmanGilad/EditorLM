@@ -12,6 +12,7 @@ const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 function prices(read: (signal: AbortSignal) => Promise<TranscriptionRates>) {
   let open!: (language?: unknown) => void, changed!: () => void;
   const account = { displaySessionRevision: 0, onDidChangeAccount(fn: () => void) { changed = fn; return { dispose() {} }; } };
+  const commands = new Map<string, typeof open>();
   const timers = new Set<() => void>();
   function createWebviewPanel(id: string, title: string, _where: number, options: import("vscode").WebviewOptions) {
     assert.equal(id, "editorlm.creditPrices");
@@ -27,7 +28,10 @@ function prices(read: (signal: AbortSignal) => Promise<TranscriptionRates>) {
     dispose(): void; webview: { html: string } }> = [];
   const vscode = { window: { createWebviewPanel }, ViewColumn: { Active: 1 }, commands: {
     registerCommand(name: string, action: typeof open) {
-      assert.equal(name, "editorlm.creditPrices"); open = action; return { dispose() {} };
+      assert.ok(!commands.has(name));
+      commands.set(name, action);
+      if (name === "editorlm.creditPrices") open = action;
+      return { dispose() {} };
     }
   } };
   const api = {} as typeof import("../src/ui/creditPrices.js");
@@ -37,17 +41,23 @@ function prices(read: (signal: AbortSignal) => Promise<TranscriptionRates>) {
     setTimeout: (fn: () => void) => { timers.add(fn); return fn; }, clearTimeout: (fn: () => void) => timers.delete(fn),
   });
   api.registerCreditPrices({ subscriptions: [] }, account, read);
+  assert.equal(commands.size, 2);
+  assert.equal(commands.get("editorlm.creditPricesHe"), open);
   return { open, pages, changed, account, timers };
 }
 
-test("one bilingual command and both Help pages expose the transcription price list on demand", () => {
+test("the palette shows one localized price command and both Help pages open the same price list", () => {
   const manifest = JSON.parse(readFileSync("package.json", "utf8")).contributes;
   const commands = manifest.commands.filter((c: { command: string }) => c.command.startsWith("editorlm.creditPrices"));
-  assert.equal(commands.length, 1);
-  assert.match(commands[0].title, /מחירון תמלול/);
-  assert.match(commands[0].title, /transcription credit price list/i);
-  assert.ok(!manifest.menus.commandPalette?.some((c: { command: string }) => c.command === commands[0].command));
+  assert.equal(commands.length, 2);
   for (const locale of ["en", "he"]) {
+    const id = locale === "he" ? "editorlm.creditPricesHe" : "editorlm.creditPrices";
+    const item = commands.find((c: { command: string }) => c.command === id);
+    assert.match(item.title, locale === "he" ? /מחירון תמלול/ : /transcription credit price list/i);
+    assert.doesNotMatch(item.title, locale === "he" ? /[a-z]/i : /[א-ת]/);
+    const visible = manifest.menus.commandPalette.filter((c: { command: string }) => c.command === id);
+    assert.equal(visible.length, 1);
+    assert.equal(visible[0].when, locale === "he" ? "editorlm.interfaceLocale == he" : "editorlm.interfaceLocale != he");
     for (const page of [desktopHelpHtml(locale, []), gettingStartedHtml(locale)]) {
       assert.equal(page.match(/data-command="credit-prices"/g)?.length, 1);
       assert.match(page, locale === "he" ? />מחירון תמלול</ : />Transcription prices</);
@@ -89,6 +99,7 @@ test("registration is passive, prices are exact, reopening reuses one localized 
   assert.equal(ui.pages.length, 1);
   assert.equal(page.reveals, 1);
   assert.equal(page.title, "Transcription credit prices");
+  assert.doesNotMatch(page.webview.html, /[א-ת]/);
   assert.match(page.webview.html, /OpenAI.*>Unavailable</);
   assert.match(page.webview.html, /Microsoft Azure.*>1\.25</);
   assert.ok(!page.webview.html.includes(policy[1]));

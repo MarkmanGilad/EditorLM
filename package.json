@@ -137,7 +137,12 @@
       },
       {
         "command": "editorlm.creditPrices",
-        "title": "\u202bמחירון תמלול בקרדיטים · Transcription Credit Price List\u202c",
+        "title": "Transcription Credit Price List",
+        "category": "EditorLM"
+      },
+      {
+        "command": "editorlm.creditPricesHe",
+        "title": "\u202bמחירון תמלול בקרדיטים\u202c",
         "category": "EditorLM"
       },
       {
@@ -420,7 +425,14 @@
       },
       {
         "command": "editorlm.openTranscriptText",
-        "title": "\u202bפתיחת תמליל לניגון ועריכה · Open Transcript for Playback and Editing\u202c",
+        "title": "Open Transcript for Playback and Editing",
+        "category": "EditorLM",
+        "icon": "$(edit)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openTranscriptTextHe",
+        "title": "\u202bפתיחת תמליל לניגון ועריכה\u202c",
         "category": "EditorLM",
         "icon": "$(edit)",
         "enablement": "isWorkspaceTrusted"
@@ -685,6 +697,18 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "editorlm.creditPrices",
+          "when": "editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.creditPricesHe",
+          "when": "editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.openTranscriptTextHe",
+          "when": "false"
+        },
         {
           "command": "editorlm.openTranscriptText",
           "when": "false"
@@ -1132,7 +1156,12 @@
       "editor/title": [
         {
           "command": "editorlm.openTranscriptText",
-          "when": "isWorkspaceTrusted && resourceScheme == file && activeCustomEditorId == vscode.markdown.preview.editor && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i",
+          "when": "isWorkspaceTrusted && resourceScheme == file && activeCustomEditorId == vscode.markdown.preview.editor && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i && editorlm.interfaceLocale != he",
+          "group": "navigation@4"
+        },
+        {
+          "command": "editorlm.openTranscriptTextHe",
+          "when": "isWorkspaceTrusted && resourceScheme == file && activeCustomEditorId == vscode.markdown.preview.editor && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i && editorlm.interfaceLocale == he",
           "group": "navigation@4"
         },
         {

@@ -1024,6 +1024,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       await mediaRangePlayer.openLink(uri.search.slice(1));
     }),
     vscode.commands.registerCommand("editorlm.openTranscriptText", openTranscriptText),
+    vscode.commands.registerCommand("editorlm.openTranscriptTextHe", openTranscriptText),
     vscode.commands.registerCommand("editorlm.playRecordingRange", async (sourceId: string, mediaSha256: string, startMs: number, endMs: number) => {
       if (typeof sourceId !== "string" || typeof mediaSha256 !== "string" || !Number.isSafeInteger(startMs) || !Number.isSafeInteger(endMs) || endMs <= startMs) return;
       await mediaRangePlayer.playRange({ sourceId, mediaSha256, startMs, endMs })

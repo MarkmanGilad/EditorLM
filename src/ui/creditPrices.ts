@@ -66,7 +66,7 @@ export function registerCreditPrices(context: Pick<vscode.ExtensionContext, "sub
     pending = undefined;
     page.webview.html = priceHtml(locale, account.displaySessionRevision === revision ? result : "changed");
   }
-  context.subscriptions.push(vscode.commands.registerCommand("editorlm.creditPrices", (selected?: unknown) => {
+  function open(selected?: unknown): void {
     locale = selected === "he" || selected === "en" ? selected : getInterfaceLocale();
     if (!panel) {
       const page = panel = vscode.window.createWebviewPanel("editorlm.creditPrices", title(locale),
@@ -80,7 +80,13 @@ export function registerCreditPrices(context: Pick<vscode.ExtensionContext, "sub
       panel.reveal();
     }
     void refresh(panel);
-  }), account.onDidChangeAccount(() => {
-    if (panel) { cancel(); panel.webview.html = priceHtml(locale, "changed"); }
-  }), { dispose: () => panel?.dispose() });
+  }
+  context.subscriptions.push(
+    vscode.commands.registerCommand("editorlm.creditPrices", open),
+    vscode.commands.registerCommand("editorlm.creditPricesHe", open),
+    account.onDidChangeAccount(() => {
+      if (panel) { cancel(); panel.webview.html = priceHtml(locale, "changed"); }
+    }),
+    { dispose: () => panel?.dispose() },
+  );
 }

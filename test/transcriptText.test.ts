@@ -101,12 +101,21 @@ async function fixture(t: TestContext, platform = "win32") {
 }
 
 test("playback action belongs to the Markdown preview title and stays out of the command palette", () => {
-  const menus = JSON.parse(readFileSync("package.json", "utf8")).contributes.menus;
-  const action = (id: string) => menus[id].find((item: { command: string }) => item.command === "editorlm.openTranscriptText");
-  assert.match(action("editor/title").when, /^isWorkspaceTrusted && resourceScheme == file && activeCustomEditorId == vscode\.markdown\.preview\.editor && resourcePath =~ /);
-  assert.match(action("editor/title").group, /^navigation@/);
-  assert.equal(action("commandPalette").when, "false");
-  assert.equal(action("editor/context"), undefined);
+  const { commands, menus } = JSON.parse(readFileSync("package.json", "utf8")).contributes;
+  for (const he of [false, true]) {
+    const command = he ? "editorlm.openTranscriptTextHe" : "editorlm.openTranscriptText";
+    const matching = (item: { command: string }) => item.command === command;
+    const entry = commands.find(matching);
+    assert.match(entry.title, he ? /ניגון ועריכה/ : /Playback and Editing/);
+    assert.doesNotMatch(entry.title, he ? /[a-z]/i : /[א-ת]/);
+    const actions = menus["editor/title"].filter(matching);
+    assert.equal(actions.length, 1);
+    assert.match(actions[0].when, /^isWorkspaceTrusted && resourceScheme == file && activeCustomEditorId == vscode\.markdown\.preview\.editor && resourcePath =~ /);
+    assert.ok(actions[0].when.endsWith(he ? " && editorlm.interfaceLocale == he" : " && editorlm.interfaceLocale != he"));
+    assert.match(actions[0].group, /^navigation@/);
+    assert.equal(menus.commandPalette.find(matching).when, "false");
+    assert.equal(menus["editor/context"].find(matching), undefined);
+  }
 });
 
 for (const platform of ["win32", "darwin"]) test("opens the verified transcript or comparison locally and explains the modifier on " + platform, async t => {
