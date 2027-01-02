@@ -373,7 +373,7 @@ async function unlock() {
           let started;
           try {
             started = await openWindowsUpdate(file, release.sha256, {
-              signal:progress.signal, owner:progress.window?.getNativeWindowHandle?.(),
+              locale, signal:progress.signal, owner:progress.window?.getNativeWindowHandle?.(),
               onOpening:waitUntil => { openingWindows = verified = true; progress.update({phase:'opening',waitUntil}); },
               onWaiting:waitUntil => progress.update({phase:'waitingWindows', waitUntil})
             });

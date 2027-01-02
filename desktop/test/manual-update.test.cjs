@@ -23,7 +23,7 @@ test('Windows update exits normally only after saving and successful installer l
   const {runInNewContext} = require('node:vm');
   const source = fs.readFileSync(path.join(__dirname, '../access/gate.cjs'), 'utf8');
   const offer = source.slice(source.indexOf('let stagedComponentHash;'), source.indexOf("  let phase = 'initial'"));
-  async function attempt({save = true, failure = '', automatic = false, cancel = false, cancelSave = false, next = false, skip = false} = {}) {
+  async function attempt({save = true, failure = '', automatic = false, cancel = false, cancelSave = false, next = false, skip = false, locale, profile = 'en'} = {}) {
     const events = [];
     const progressStates = [];
     const file = 'EditorLM-Setup-2.7.14.exe';
@@ -42,7 +42,7 @@ test('Windows update exits normally only after saving and successful installer l
       window:{getNativeWindowHandle:()=>owner,isDestroyed:()=>abort.signal.aborted},
       close:()=>events.push('close'), signal:abort.signal};
     const setup = runInNewContext('(function(){' + offer + '; return offerBase;})()', {
-      language:{current:'en'}, updateText:require('../access/update-text.js').format,
+      language:{current:profile}, updateText:require('../access/update-text.js').format,
       preparingWorkspace:false, workbenchReady:true, proposing:false, closing:false, base:'2.7.10', platform:'windows',
       session:{lease:{releases:{windows:release},components:next?{windows:{signed:true}}:undefined},userId:'account',accessToken:'test'},
       config:{origin:'unused'}, admittedUser:'account', expiry:()=>Date.now()+60000, path, __dirname, fs:{existsSync:()=>true,readFileSync:()=>'{"keys":[]}'},
@@ -63,6 +63,7 @@ test('Windows update exits normally only after saving and successful installer l
         assert.equal(hash,release.sha256);
         assert.equal(options.signal,abort.signal);
         assert.equal(options.owner,owner);
+        assert.equal(options.locale,locale ?? profile);
         if (failure === 'digest') throw Error('File changed while awaiting confirmation');
         options.onOpening(135000);
         events.push('launch');
@@ -79,7 +80,7 @@ test('Windows update exits normally only after saving and successful installer l
         return {response:skip?1:0};
       }}, record:code=>events.push(code==='update_failed'?'failure':code)
     });
-    await setup(automatic ? {} : {download:true, progress:view});
+    await setup(automatic ? {} : {download:true, progress:view, locale});
     view.after?.();
     if (!automatic && !skip) {
       assert.equal(progressStates[1].phase, 'saving');
@@ -96,6 +97,8 @@ test('Windows update exits normally only after saving and successful installer l
     return events;
   }
   assert.deepEqual(await attempt(), ['verify','save','launch','close','quit']);
+  assert.deepEqual(await attempt({profile:'fr'}), ['verify','save','launch','close','quit']);
+  assert.deepEqual(await attempt({profile:'he',locale:'ar'}), ['verify','save','launch','close','quit']);
   assert.deepEqual(await attempt({next:true}), ['verify','save','prefetch:2.7.14','launch','abort unfinished','close','quit']);
   assert.deepEqual(await attempt({next:true,skip:true}), ['verify','close']);
   assert.deepEqual(await attempt({next:true,save:false}), ['verify','save','update_save_incomplete','saveIncomplete']);
@@ -144,6 +147,35 @@ test('a confirmed Windows update uses the shell, visible progress and no forced 
   await assert.rejects(openWindowsUpdate(file,'short',{},execute));
   await assert.rejects(openWindowsUpdate('other.exe',sha,{},execute));
   assert.equal(launched,1);
+});
+test('only an exact supported update language can add a fixed Inno switch', async () => {
+  const {openWindowsUpdate}=require('../access/windows-update.cjs');
+  const {locales}=require('../access/languages.js');
+  const setup=require('node:fs').readFileSync(require('node:path').join(__dirname,'../installer.iss'),'utf8');
+  assert.deepEqual([...setup.matchAll(/^Name: "([a-z]+)"; MessagesFile:/gm)].map(row=>row[1]), locales);
+  const base='/SILENT /NORESTART /SP- /EDITORLMUPDATE=1';
+  const file='C:\\QA\\EditorLM-Setup-2.7.29.exe';
+  const command=async locale=>{
+    let script;
+    const result=await openWindowsUpdate(file,'a'.repeat(64),{locale},async (_exe,args,options,verified)=>{
+      assert.deepEqual(args.slice(0,-1),['-NoProfile','-NonInteractive','-Command']);
+      assert.equal(options.windowsHide,true);
+      script=args.at(-1);
+      verified();
+    });
+    assert.equal(result,true);
+    return script;
+  };
+  const original=await command(undefined);
+  assert.ok(original.includes("$info.Arguments = '"+base+"'"));
+  assert.ok(!original.includes('/LANG='));
+  for (const locale of locales) {
+    assert.equal(await command(locale),original.replace(base,base+' /LANG='+locale));
+  }
+  for (const invalid of [null,'','es-MX','AR','he\n','fr /VERYSILENT',"en' + $env:USERNAME + '",
+    'constructor','__proto__',['fr'],{toString(){throw Error('locale must never be coerced');}}]) {
+    assert.equal(await command(invalid),original);
+  }
 });
 test('a zero exit alone cannot close the editor and split confirmation messages are handled',async()=>{
   const fs=require('node:fs'),path=require('node:path'),{runInNewContext}=require('node:vm');

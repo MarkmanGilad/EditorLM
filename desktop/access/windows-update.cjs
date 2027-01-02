@@ -12,10 +12,17 @@ const waitingMs = 10000;
 // the user answers the shell prompt. Return immediately on success or cancel.
 const handoffMs = 180000;
 
+// This is a command-line boundary. Only literal switches for the languages
+// built into Setup may enter the command. Older callers leave it unchanged.
+const setupLanguage = new Map([
+  ['en', ' /LANG=en'], ['fr', ' /LANG=fr'], ['es', ' /LANG=es'],
+  ['ar', ' /LANG=ar'], ['he', ' /LANG=he']
+]);
+
 // The user has confirmed "Save, quit and install". Keep the Windows shell and
 // downloaded-file checks. The regular Inno progress and error UI stays visible.
 // No project, user name or path is interpolated in the PowerShell program.
-const launch = [
+const launch = locale => [
   "$ErrorActionPreference = 'Stop'",
   '$file = $env:EDITORLM_APPROVED_INSTALLER',
   '$expected = $env:EDITORLM_APPROVED_DIGEST',
@@ -32,7 +39,7 @@ const launch = [
   "if ($actual -ne $expected) { throw 'Installer changed after confirmation' }",
   '$info = [System.Diagnostics.ProcessStartInfo]::new()',
   '$info.FileName = $file',
-  "$info.Arguments = '/SILENT /NORESTART /SP- /EDITORLMUPDATE=1'",
+  `$info.Arguments = '/SILENT /NORESTART /SP- /EDITORLMUPDATE=1${setupLanguage.get(locale) || ''}'`,
   '$info.UseShellExecute = $true',
   // The helper has no console window. Give Windows the visible update
   // window as the owner for shell dialogs, leaving all OS checks intact.
@@ -66,7 +73,7 @@ async function runLauncher(exe, args, options, verified) {
   if (!/^verified\r?\nstarted\r?\n$/.test(stdout)) throw Error('Windows did not confirm installer launch');
 }
 
-async function openWindowsUpdate(file, sha256, {signal, owner, onOpening, onWaiting} = {}, execute = runLauncher) {
+async function openWindowsUpdate(file, sha256, {signal, owner, locale, onOpening, onWaiting} = {}, execute = runLauncher) {
   if (!path.win32.isAbsolute(file) || !/^EditorLM-Setup-\d+\.\d+\.\d+\.exe$/.test(path.win32.basename(file)) ||
       !/^[a-f0-9]{64}$/.test(sha256)) throw Error('Unexpected update file');
   const powershell = path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -88,7 +95,7 @@ async function openWindowsUpdate(file, sha256, {signal, owner, onOpening, onWait
   try {
     // Only this short-lived helper belongs to us. Never stop Setup, the
     // editor, or any Windows process, and never retry a launch automatically.
-    await waitForUpdateStep(stop, execute(powershell, ['-NoProfile', '-NonInteractive', '-Command', launch], {
+    await waitForUpdateStep(stop, execute(powershell, ['-NoProfile', '-NonInteractive', '-Command', launch(locale)], {
       windowsHide:true, signal:stop,
       env:{...process.env, EDITORLM_APPROVED_INSTALLER:file, EDITORLM_APPROVED_DIGEST:sha256,
         EDITORLM_UPDATE_OWNER:handle ? String(handle) : ''}
