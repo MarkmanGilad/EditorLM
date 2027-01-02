@@ -135,8 +135,8 @@ try {
         }
         Confirm-LocalInput $LabVsix
         $review = (node -p "JSON.stringify(require('./desktop/test/windows-update-lab-isolation.cjs').identity('$LabCore'))") | ConvertFrom-Json
-        if ($LASTEXITCODE -or !$review -or $review.mode -cne $LabCore -or $review.version -cne '2.8.1' -or
-            (Split-Path -Leaf $LabVsix) -cne 'editorlm-2.8.1.vsix' -or $LabVsix -match 'Dropbox' -or
+        if ($LASTEXITCODE -or !$review -or $review.mode -cne $LabCore -or $review.version -cne '2.8.2' -or
+            (Split-Path -Leaf $LabVsix) -cne 'editorlm-2.8.2.vsix' -or $LabVsix -match 'Dropbox' -or
             (Get-Item -LiteralPath $LabVsix).Length -ne $review.bytes -or
             (Get-FileHash -LiteralPath $LabVsix).Hash -ne $review.vsixSha256 -or
             @(Get-Item -LiteralPath $LabVsix -Stream *|Where-Object Stream -eq 'Zone.Identifier').Count) {

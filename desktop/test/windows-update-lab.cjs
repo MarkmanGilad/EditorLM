@@ -222,7 +222,7 @@ async function makeCopy(phase, deployment, pins, account) {
     check(account && !fs.existsSync(join(app,'extensions/editorlm')),'nonempty-fixture-core');
     fs.copyFileSync(join(__dirname,'windows-update-lab-isolation.cjs'),join(out,'lab-isolation.cjs'),fs.constants.COPYFILE_EXCL);
     result.coreProof=await require('./windows-update-lab-isolation.cjs').stageTestCore({
-      app,original,root,file:join(assets,'editorlm-2.8.1.vsix'),mode:core.mode,env});
+      app,original,root,file:join(assets,'editorlm-2.8.2.vsix'),mode:core.mode,env});
     save();
   }
   if (account) stageAccount(app,deployment.origin,account.stage(phase));
@@ -732,6 +732,7 @@ async function exercise() {
       save();
       check(observed.savedOnDisk && observed.modelRestored && observed.pairVisible && observed.sourceVisible &&
         observed.previewVisible && result.runs.every(r=>r.panesVisible),'automatic-restore');
+      check(observed.comparisonPassed,'expiry-sidebar-or-focus');
       check(observed.inventoryExact,'installed-component-extra');
       // This passive observation intentionally never performs the regular
       // update check, explicit open or live review. It cannot pass those gates.

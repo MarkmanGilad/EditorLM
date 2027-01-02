@@ -212,7 +212,8 @@ function observe() {
           if (expiring) for (const action of ['hide','minimize']) win.on(action,()=>{
             if (expiryWatch() && !fs.existsSync(join(root,name+'-panes'))) note('expiry-frame-missed');
           });
-          observeWorkbench(win,note,marker,ordinal?'after':stage,closing,panesRequested,checkReview,!!settings.labCore,expiryWatch)
+          observeWorkbench(win,note,marker,ordinal?'after':stage,closing,panesRequested,checkReview,!!settings.labCore,expiryWatch,
+            expiring ? require('./lab-isolation.cjs').expiryRetry : undefined)
             .catch(()=>invalid('workbench-observer'));
           if (checkReview && settings.labCore?.mode==='retry' && settings.syntheticAccount===true &&
               !settings.measureStartup && settings.base==='2.7.65' && settings.offer?.version==='2.8.0') {

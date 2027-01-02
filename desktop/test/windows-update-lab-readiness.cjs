@@ -312,7 +312,7 @@ function observeLifetime(app,win,note,expected) {
     return false;
   };
 }
-async function observeWorkbench(win,note,marker,stage,closing,panesRequested=()=>false,checkReview=false,layout=false,expiryWatch=()=>false) {
+async function observeWorkbench(win,note,marker,stage,closing,panesRequested=()=>false,checkReview=false,layout=false,expiryWatch=()=>false,expiryRetry) {
   const evaluate=async (frame,fn,...args)=>{
     const params=['document',...args.map(x=>JSON.stringify(x))].join(',');
     try {return await Promise.race([frame.executeJavaScript('('+fn.toString()+')('+params+')'),wait(600,null)]);}
@@ -375,15 +375,17 @@ async function observeWorkbench(win,note,marker,stage,closing,panesRequested=()=
           }
           review=hits===1 && win.isVisible() && !win.isMinimized();
         }
+        const extra=expiryRetry && expiryWatch() ?
+          {sidebarRetry:await expiryRetry(main,evaluate,{usageFrame,inspectLayer})} : {};
         const panes=await evaluate(main,paneGeometry,url,point);
         if (closing()) return;
         if (!final) {
           if (panes && win.isVisible() && !win.isMinimized()) {
-            note('expiry-geometry',{panes});
+            note('expiry-geometry',{panes,...extra});
             if (!firstFrame) {firstFrame=true;marker('expiry-first-frame');}
           } else note('expiry-frame-missed');
         } else if (panes) {
-          note('pane-geometry',{panes,review,...(review && layout ? {reviewLayout}:{})});
+          note('pane-geometry',{panes,review,...extra,...(review && layout ? {reviewLayout}:{})});
           marker('panes');
           measured=true;
         }

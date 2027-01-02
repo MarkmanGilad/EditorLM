@@ -173,14 +173,14 @@ try {
  }
  if ($LabCore -or $LabVsix) {
   if(!$SyntheticAccount -or !$LabCore -or !$LabVsix -or $Base -cne '2.7.65' -or $Target -cne '2.8.0' -or
-     $LabCore.mode -cnotin @('active','retry','expiry') -or $LabCore.version -cne '2.8.1' -or
+     $LabCore.mode -cnotin @('active','retry','expiry') -or $LabCore.version -cne '2.8.2' -or
      ($LabCore.mode -ceq 'expiry' -and !$InspectInventory) -or
-     (Split-Path -Leaf $LabVsix) -cne 'editorlm-2.8.1.vsix' -or $LabVsix -match 'Dropbox' -or
+     (Split-Path -Leaf $LabVsix) -cne 'editorlm-2.8.2.vsix' -or $LabVsix -match 'Dropbox' -or
      (Get-Item -LiteralPath $LabVsix).LinkType -or (Get-Item -LiteralPath $LabVsix).Length -ne $LabCore.bytes -or
      $LabCore.vsixSha256 -cnotmatch '^[a-f0-9]{64}$' -or
      @(Get-Item -LiteralPath $LabVsix -Stream *|Where-Object Stream -eq 'Zone.Identifier').Count) {throw 'Invalid core experiment'}
   $summary['labCore']=$LabCore
-  $media['editorlm-2.8.1.vsix']=$LabCore.vsixSha256
+  $media['editorlm-2.8.2.vsix']=$LabCore.vsixSha256
  }
  $labSession=New-PSSession -VMId $VMId -Credential $Credential
  $lab=Invoke-Command -Session $labSession -ArgumentList $record.guest,$Base,([bool]$StageOnly),$runId,$VMId.Guid,$record.diskId -ScriptBlock {
@@ -208,7 +208,7 @@ try {
   [pscustomobject]@{assets=$assets;dir=$unique.FullName}
  }
  foreach($name in $media.Keys){
-  $inputFile=if($name -eq $candidate.Name){$candidate.FullName}elseif($LabCore -and $name -ceq 'editorlm-2.8.1.vsix'){$LabVsix}else{Join-Path $Agents $name}
+  $inputFile=if($name -eq $candidate.Name){$candidate.FullName}elseif($LabCore -and $name -ceq 'editorlm-2.8.2.vsix'){$LabVsix}else{Join-Path $Agents $name}
   if((Get-LabSha $inputFile) -ne $media[$name]){throw 'Input does not match the independently pinned hash'}
   $dest=Join-Path $lab.assets $name
   $exists=Invoke-Command -Session $labSession -ArgumentList $dest -ScriptBlock {param($f);Test-Path -LiteralPath $f}

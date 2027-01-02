@@ -443,7 +443,7 @@ test('a separate pending fixture exercises the real component loader, never trus
   const {publicKey}=crypto.generateKeyPairSync('ed25519');
   const keys=[{id:'fixture-base',publicKey:publicKey.export({type:'spki',format:'pem'})}];
   const tools=require('../access/updates.cjs');
-  const values={'package.json':JSON.stringify({publisher:'editorlm',name:'editorlm',version:'2.8.1',main:'./out/src/extension.js'}),
+  const values={'package.json':JSON.stringify({publisher:'editorlm',name:'editorlm',version:'2.8.2',main:'./out/src/extension.js'}),
     'out/src/extension.js':'module.exports={};'};
   const encode=items=>require('node:zlib').gzipSync(Buffer.from(JSON.stringify({format:1,files:Object.entries(items).map(
     ([file,content])=>({path:'editorlm.editorlm/'+file,data:Buffer.from(content).toString('base64')}))})));
@@ -451,11 +451,11 @@ test('a separate pending fixture exercises the real component loader, never trus
   const saved=global.fetch;
   const staged=await isolatedCore.stageWithLoader(tools,keys,bytes,root,builtin);
   assert.equal(global.fetch,saved);
-  assert.equal(staged.manifest.version,'2.8.1');
+  assert.equal(staged.manifest.version,'2.8.2');
   assert.deepEqual(fs.readdirSync(builtin),[]);
   const dir=path.join(staged.folder,'editorlm.editorlm');
   const sha=x=>crypto.createHash('sha256').update(x).digest('hex');
-  const spec={count:2,version:'2.8.1',tree:sha(JSON.stringify(Object.keys(values).sort().map(k=>[k,sha(values[k])]))),
+  const spec={count:2,version:'2.8.2',tree:sha(JSON.stringify(Object.keys(values).sort().map(k=>[k,sha(values[k])]))),
     extensionJs:sha(values['out/src/extension.js'])};
   assert.deepEqual(isolatedCore.observedTree(dir,spec),spec);
   assert.throws(()=>isolatedCore.observedTree(dir,{...spec,extensionJs:'0'.repeat(64)}),/test-core-identity/);
@@ -581,7 +581,7 @@ function isolatedPair(){
     {width:260,height:300,welcome:false,previewText:true,previewHit:true,previewWidth:250,previewHeight:240}];
   return [{event:'editor-usable',at:10,unobscured:true,login:true},
     {event:'/workspace-ready',at:11,status:200},{event:'/ready',at:12,status:200},
-    {event:'restored-preview-rendered',at:13},{event:'qa-core-active',at:14,version:'2.8.1',exactPath:true},
+    {event:'restored-preview-rendered',at:13},{event:'qa-core-active',at:14,version:'2.8.2',exactPath:true},
     {event:'restore-watch-start',at:15,...structuredClone(tabs)},
     {event:'retry-tabs-before',at:5020,...tabs,noSaves:true,exactClean:true},
     {event:'lab-surfaces',at:5021,visible:true,snapshots:[{home:'sidebar',uninitialized:'present-only',
@@ -797,12 +797,15 @@ function expiryCase(covered) {
     {event:'expiry-renewed-response',at:5,status:503},{event:'expiry-session-end',at:6,status:401},
     {event:'editor-visible',at:9},...shape.slice(0,5),
     {event:'lab-context',at:15,trusted:true,folder:false,workspaceFile:false,owner:true,session:true,
-      coreActive:true,activeEditor:covered?'none':'sample',sampleVisible:!covered},
-    {event:'expiry-geometry',at:20,panes}, {...tabs,at:23},
-    ...Array.from({length:14},(_,i)=>({event:'expiry-geometry',at:23+(i+1)*350,panes:structuredClone(panes)})),
+      coreActive:true,activeEditor:covered?'none':'sample',sampleVisible:!covered,
+      groups:[{active:true,selected:covered?'welcome':'sample-text'},{active:false,selected:'preview'}]},
+    {event:'lab-surfaces',at:18,visible:true,unavailable:0,snapshots:[{home:'sidebar',uninitialized:'present-only',
+      unavailable:'sidebar',retry:'sidebar'}]},
+    {event:'expiry-geometry',at:20,panes,sidebarRetry:true}, {...tabs,at:23},
+    ...Array.from({length:14},(_,i)=>({event:'expiry-geometry',at:23+(i+1)*350,panes:structuredClone(panes),sidebarRetry:true})),
     ...(covered?[{event:'restore-interrupted',at:5025}]:[]),
     {...tabs,event:'tabs-at-measurement',at:5050},
-    {event:'pane-geometry',at:5300,panes},
+    {event:'pane-geometry',at:5300,panes,sidebarRetry:true,review:false},
     {...tabs,event:'expiry-final-tabs',at:5301},
     {event:'restored-content',at:5302},{event:'expiry-saved-on-disk',at:5303}
   ].map(e=>({...e,at:e.at+t}));
@@ -834,6 +837,78 @@ test('expiry diagnostics separate a retained model from active source and previe
     const lab=expiryCase(false);
     lab.runs[1].events.find(e=>e.event==='expiry-geometry').panes[hidden==='previewHit'?1:0][hidden]=false;
     assert.equal(isolatedCore.expiryObservation(lab,labReadiness).pairVisible,false);
+  }
+});
+
+test('expiry sessions require the actual visible sidebar control, without pressing anything',async()=>{
+  for(const reason of ['ok','disabled','covered','duplicate','detached','moved','consent','label','no-alert','wrong-host']){
+    const page=retryPage(),frame={url:'test'},main={framesInSubtree:[frame]};
+    if(reason==='disabled')page.button.disabled=true;
+    if(reason==='label')page.button.textContent='Try again';
+    if(reason==='no-alert')page.box.checkVisibility=()=>false;
+    if(reason==='consent')page.body.querySelector=()=>({});
+    if(reason==='duplicate')main.framesInSubtree.push({...frame});
+    if(reason==='detached')frame.detached=true;
+    let inner=0,outer=0;
+    const evaluate=async(f,fn,href,point,scope)=>{
+      if(f===main){
+        outer++;
+        assert.equal(scope,'usage-review');
+        assert.equal(fn,labReadiness.inspectLayer);
+        if(reason==='moved')frame.url='replaced';
+        return reason==='covered' && outer===2 ? null : {width:80,height:50};
+      }
+      inner++;
+      assert.equal(point,null);
+      assert.equal(fn,isolatedCore.retryControl);
+      return fn(page.doc,href,null);
+    };
+    const measured=await isolatedCore.expiryRetry(main,evaluate,{...labReadiness,usageFrame:s=>reason!=='wrong-host' && s==='test'});
+    assert.equal(measured,reason==='ok',reason);
+    if(measured){assert.equal(inner,1);assert.equal(outer,2);}
+    assert.equal(page.read(),0);
+  }
+});
+
+test('the expiry comparison distinguishes restored bytes, active panes, and an unobstructed retry with no terms',()=>{
+  const compare=x=>isolatedCore.expiryObservation(x,labReadiness);
+  const good=compare(expiryCase(false));
+  assert.equal(good.comparisonPassed,true);
+  assert.equal(good.retryVisible,true);
+  assert.equal(good.retryFrames,16);
+  assert.equal(good.sourceActive,true);
+  assert.equal(good.noTerms,true);
+  assert.equal(good.diagnosticOnly,true);
+  assert.equal(good.releaseEligible,false);
+  assert.equal(compare(expiryCase(true)).comparisonPassed,false);
+  const mutate=[
+    rows=>rows.find(x=>x.event==='pane-geometry').sidebarRetry=false,
+    rows=>rows.filter(x=>x.event==='expiry-geometry').at(-1).sidebarRetry=false,
+    rows=>rows.find(x=>x.event==='lab-surfaces').visible=false,
+    rows=>rows.find(x=>x.event==='lab-surfaces').snapshots[0].unavailable='editor',
+    rows=>rows.find(x=>x.event==='lab-surfaces').snapshots[0].retry='present-only',
+    rows=>rows.find(x=>x.event==='lab-surfaces').snapshots[0].terms='present-only',
+    rows=>rows.find(x=>x.event==='lab-surfaces').snapshots.push({terms:'editor'}),
+    rows=>rows.find(x=>x.event==='lab-surfaces').snapshots[0].active='sidebar',
+    rows=>rows.find(x=>x.event==='lab-context').activeEditor='none',
+    rows=>rows.find(x=>x.event==='lab-context').sampleVisible=false,
+    rows=>rows.find(x=>x.event==='lab-context').groups=[{selected:'welcome'}],
+    rows=>{
+      const initial=rows.find(x=>x.event==='lab-context'),n=rows.findIndex(x=>x.event==='restore-watch-start');
+      rows.splice(n+1,0,{...initial,at:rows[n].at+50,activeEditor:'none'},{...initial,at:rows[n].at+100});
+    },
+    rows=>rows.find(x=>x.event==='expiry-geometry').panes[0].welcome=true,
+    rows=>rows.splice(rows.findIndex(x=>x.event==='restored-content'),1),
+    rows=>rows.find(x=>x.event==='pane-geometry').review=true
+  ];
+  for(const change of mutate){
+    const lab=expiryCase(false);
+    change(lab.runs[1].events);
+    const proof=compare(lab);
+    assert.equal(proof.comparisonPassed,false,String(change));
+    assert.equal(proof.savedOnDisk,true);
+    assert.equal(lab.inventory.strict,'failed');
+    assert.equal(lab.passed,false);
   }
 });
 

@@ -13,16 +13,16 @@ const json=file=>JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
 const check=(ok,labError)=>{if(!ok)throw Object.assign(new Error(labError),{labError});};
 // Fixed to the independently reviewed development VSIX. Never a channel offer.
 const candidate=Object.freeze({
-  version:'2.8.1',
-  source:'7d3cfafbb61fe9420725673ad8e44f17ee0a91cd',
-  vsixSha256:'56262778c9b3adf2f05c3d3bf11852ede019f82486dca2f24d454f4ccf158abe',
-  bytes:23099029,
+  version:'2.8.2',
+  source:'897e504760782e8a91b2c52dd9dbc8c5748f58d5',
+  vsixSha256:'3cf7b9230285d21acfe6819447e2295da941826746b8433f9584553f5a40f3c7',
+  bytes:23099465,
   count:856,
-  extensionJs:'d8db7a54352ec58e4f9d7b76d80a498bcbf83c9b172673aa294498ac52de309a',
-  tree:'77e7e425e921b2da0e3b0414ebc5c12761e8a6e8c9c886c0a6efe2529ab1ff1f'
+  extensionJs:'afb8364eaef5f33b4229ceac81c40bcbbd6f72b0a1b1192bd07294b4324e387b',
+  tree:'1ede1005b1c7cbe6807a419dcb2adc93f5af2330d537a4171aee22989a91b14e'
 });
 function identity(mode) {
-  check((mode==='active'||mode==='retry'||mode==='expiry') && candidate && candidate.version==='2.8.1' &&
+  check((mode==='active'||mode==='retry'||mode==='expiry') && candidate && candidate.version==='2.8.2' &&
     Number.isSafeInteger(candidate.count) && candidate.count>0 && candidate.count<3000 &&
     Number.isSafeInteger(candidate.bytes) && candidate.bytes>0 && candidate.bytes<64000000 &&
     /^[a-f0-9]{40}$/.test(candidate.source) &&
@@ -59,7 +59,7 @@ function observedTree(dir,spec) {
 function testEnvelope(tools,installedKeys,bytes) {
   check(Array.isArray(installedKeys) && installedKeys.length>0 &&
     installedKeys.every(k=>k?.id && crypto.createPublicKey(k.publicKey).asymmetricKeyType==='ed25519'),'missing-installed-trust');
-  const manifest={kind:'editorlm.desktop-components.v1',platform:'windows',version:'2.8.1',
+  const manifest={kind:'editorlm.desktop-components.v1',platform:'windows',version:'2.8.2',
     minBase:'2.8.0',bytes:bytes.length,sha256:hash(bytes)};
   const payload=Buffer.from(JSON.stringify(manifest));
   const {publicKey,privateKey}=crypto.generateKeyPairSync('ed25519');
@@ -119,7 +119,7 @@ async function stageTestCore({app,original,root,file,mode,env}) {
     !path.relative(real(original),original) && !Object.values(os.networkInterfaces()).flat().some(r=>!r.internal);
   check(scope() && !path.relative(real(file),file) && fs.lstatSync(file).isFile() &&
     fs.statSync(file).size===spec.bytes && !fs.existsSync(file+':Zone.Identifier') &&
-    path.basename(file)==='editorlm-2.8.1.vsix' && hash(fs.readFileSync(file))===spec.vsixSha256,'fixture-vsix');
+    path.basename(file)==='editorlm-2.8.2.vsix' && hash(fs.readFileSync(file))===spec.vsixSha256,'fixture-vsix');
   const access=join(original,'out/editorlm-access'),target=join(app,'extensions/editorlm');
   check(!fs.existsSync(target) && !path.relative(real(path.dirname(target)),path.dirname(target)) &&
     json(join(access,'product-version.json')).version==='2.8.0','fixture-base');
@@ -241,6 +241,26 @@ function retryControl(doc,href,press) {
   if (at<press.checkedAt || at-press.checkedAt>=350) return reject('stale');
   button.click();
   return {at};
+}
+
+// The expiry comparison is passive. The third argument to retryControl is
+// always null, including in a frame with a valid, enabled Retry. Do not
+// transfer a point, a URL or DOM contents into the report.
+async function expiryRetry(main,evaluate,readiness) {
+  const valid=frame=>!frame.detached && !frame.isDestroyed?.();
+  let seen=0;
+  for(const frame of main.framesInSubtree) {
+    if(!valid(frame) || !readiness.usageFrame(frame.url)) continue;
+    const href=frame.url,hit=await evaluate(frame,retryControl,href,null);
+    if(!hit) continue;
+    if(!valid(frame) || frame.url!==href || ++seen!==1) return false;
+    for(const point of [hit.warning,hit.button]){
+      if(!Number.isFinite(point?.x) || !Number.isFinite(point?.y)) return false;
+      const outer=await evaluate(main,readiness.inspectLayer,href,point,'usage-review');
+      if(!(outer?.width>0 && outer.height>0) || !valid(frame) || frame.url!==href) return false;
+    }
+  }
+  return seen===1;
 }
 
 function initialPair(rows,readiness) {
@@ -462,15 +482,41 @@ function expiryObservation(lab,readiness) {
     frames.every(e=>e.panes[i].welcome===true && e.panes[i].sourceHit===false);
   const sourceVisible=fixed && i>=0 && final.groups[i].active==='source-text' && final.displayed===1 &&
     frames.every(e=>e.panes[i].sourceHit===true && e.panes[i].sourceText===true);
+  const selected=final.groups.find(g=>g.focused).active;
+  const contexts=rows.filter(e=>e.event==='lab-context' && e.at<=final.at);
+  const atStart=contexts.findLast(e=>e.at<=start.at);
+  const sourceActive=sourceVisible && selected==='source-text' && contexts.length<32 &&
+    [atStart,...contexts.filter(e=>e.at>start.at)].every(e=>e?.sampleVisible===true &&
+      e.activeEditor==='sample' && e.groups?.length===2 && e.groups.some(g=>g.active && g.selected==='sample-text') &&
+      e.groups.some(g=>!g.active && g.selected==='preview'));
+  const modelRestored=rows.some(e=>e.event==='restored-content');
+  const previewVisible=fixed && j>=0 && rows.some(e=>e.event==='restored-preview-rendered' && e.at<=start.at) &&
+    frames.every(e=>e.panes[j].previewHit===true && e.panes[j].previewText===true);
+  const noOverlay=!rows.some(e=>e.event==='lab-context' && e.groups?.some(g=>g.selected==='welcome')) &&
+    [start,end,final].every(e=>e.groups.every(g=>!g.tabs.includes('welcome'))) &&
+    frames.every(e=>e.panes.every(p=>p.welcome===false));
+  const surfaces=rows.filter(e=>e.at<=final.at && (e.event==='lab-surfaces' || e.event==='lab-surfaces-unavailable'));
+  const last=surfaces.at(-1);
+  const noTerms=surfaces.length>0 && surfaces.length<32 && geometry.review===false && surfaces.every(e=>e.event==='lab-surfaces' &&
+    Array.isArray(e.snapshots) && e.snapshots.every(s=>!s.terms && !s.active));
+  const retryFrames=frames.filter(e=>e.sidebarRetry===true).length;
+  // The sidebar may finish resolving after the editor is visible. Require a
+  // positive final hit and a second one in the watch, independently of the
+  // typed Home status. A marker merely present in the DOM is insufficient.
+  const retryVisible=last?.visible===true && last.unavailable===0 && Array.isArray(last.snapshots) &&
+    last.snapshots.filter(s=>s.home && s.uninitialized && s.unavailable==='sidebar' &&
+      s.retry==='sidebar' && !s.active && !s.terms).length===1 &&
+    geometry.sidebarRetry===true && samples.at(-1).sidebarRetry===true && samples.at(-1).at<geometry.at;
+  const comparisonPassed=pair && sourceActive && modelRestored && previewVisible && noOverlay && noTerms && retryVisible;
   return {diagnosticOnly:true,releaseEligible:false,inventoryExact:b.exact,
+    sourceActive,noOverlay,noTerms,retryFrames,retryVisible,comparisonPassed,
     renewal503:renewals,session401:sessions,billingRequests:0,coreReady:true,workspaceReady:true,
-    savedOnDisk:true,modelRestored:rows.some(e=>e.event==='restored-content'),
+    savedOnDisk:true,modelRestored,
     watchMs:end.at-start.at,frames:frames.length,
     maxFrameGapMs:Math.max(...samples.map((e,k)=>frames[k+1].at-e.at)),
-    activeEditor:context.activeEditor,selected:final.groups.find(g=>g.focused).active,
+    activeEditor:context.activeEditor,selected,
     sourceTab:i>=0,sourceVisible,coveredByWelcome:covered,pairVisible:pair,
-    previewVisible:fixed && j>=0 && rows.some(e=>e.event==='restored-preview-rendered' && e.at<=start.at) &&
-      frames.every(e=>e.panes[j].previewHit===true && e.panes[j].previewText===true)};
+    previewVisible};
 }
 
 function verifyCorePhase(spec,lab,readiness) {
@@ -506,4 +552,4 @@ function rowsBeforeOpenClear(rows) {
     !events.some(e=>e.event==='lab-context' && e.groups?.some(g=>g.selected==='welcome'));
 }
 module.exports={identity,observedTree,testEnvelope,stageWithLoader,stageTestCore,archiveScript,retryControl,initialPair,
-  retryExperiment,verifyCorePhase,expiryObservation};
+  retryExperiment,verifyCorePhase,expiryObservation,expiryRetry};
