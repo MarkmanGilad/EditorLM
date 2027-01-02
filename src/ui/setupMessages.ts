@@ -13,6 +13,20 @@ export const setupMessages = {
   },
   transcriptionFirst: { en: "Suggest first", fr: "Proposer en premier", es: "Sugerir primero", ar: "المزوّد المقترح أولاً", he: "להציע תחילה" },
   saveTranscriptionOrder: { en: "Save order", fr: "Enregistrer l’ordre", es: "Guardar orden", ar: "حفظ الترتيب", he: "שמירת הסדר" },
+  transcriptionUnavailable: {
+    en: "Could not read the order. Reopen settings to try again.",
+    fr: "Impossible de lire l’ordre. Rouvrez les paramètres pour réessayer.",
+    es: "No se pudo leer el orden. Vuelve a abrir la configuración para intentarlo de nuevo.",
+    ar: "تعذّرت قراءة الترتيب. أعد فتح الإعدادات للمحاولة مجددًا.",
+    he: "לא ניתן לקרוא את סדר ההצעה. פתחו שוב את ההגדרות כדי לנסות שוב.",
+  },
+  transcriptionRestored: {
+    en: "The saved project order is shown. Check your selection before continuing.",
+    fr: "L’ordre enregistré pour le projet est affiché. Vérifiez votre choix avant de continuer.",
+    es: "Se muestra el orden guardado en el proyecto. Revisa tu elección antes de continuar.",
+    ar: "يظهر الترتيب المحفوظ للمشروع. راجع اختيارك قبل المتابعة.",
+    he: "מוצג הסדר השמור בפרויקט. בדקו את הבחירה לפני שתמשיכו.",
+  },
   transcriptionRefresh: {
     en: "Your session or project changed. Reopen settings to check the current order.",
     fr: "La session ou le projet a changé. Rouvrez les paramètres pour vérifier l’ordre actuel.",

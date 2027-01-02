@@ -15,7 +15,7 @@ import { transcriptionText } from "../ui/transcriptionMessages.js";
  * element and its standard controls; EditorLM adds only replaying the range, continuing, and
  * (for a clip) adjusting the bounds and saving. It is not a general player or a media editor.
  */
-interface PlayRequest { sourcePath: string; versionId: string; startMs: number; endMs: number; mode: "play" | "clip"; warning?: string }
+interface PlayRequest { sourcePath: string; versionId: string; startMs: number; endMs: number; mode: "play" | "clip"; warning?: boolean }
 
 const videoExtensions = new Set([".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi"]);
 
@@ -78,7 +78,7 @@ export class MediaRangePlayer implements vscode.Disposable {
     const message = transcriptionText(locale, "replaced");
     if (await vscode.window.showWarningMessage(message, open) !== open) return;
     const target = result.currentTarget;
-    await this.show({ sourcePath: target.relativePath, versionId: await this.versionOf(target.relativePath), startMs: target.startMs, endMs: target.endMs, mode, warning: message });
+    await this.show({ sourcePath: target.relativePath, versionId: await this.versionOf(target.relativePath), startMs: target.startMs, endMs: target.endMs, mode, warning: true });
   }
 
   /** "Save segment as file": the selected consecutive transcript lines define the initial bounds. */
@@ -125,7 +125,7 @@ export class MediaRangePlayer implements vscode.Disposable {
     // Each click moves the existing tab to the new range.
     await this.panel.webview.postMessage({ type: "open", src: this.panel.webview.asWebviewUri(uri).toString(),
       kind: videoExtensions.has(path.extname(request.sourcePath).toLowerCase()) ? "video" : "audio",
-      label: path.posix.basename(request.sourcePath), startMs: request.startMs, endMs: request.endMs, mode: request.mode, warning: request.warning ?? "" });
+      label: path.posix.basename(request.sourcePath), startMs: request.startMs, endMs: request.endMs, mode: request.mode, warning: request.warning ? transcriptionText(locale, "replaced") : "" });
   }
 
   private async receive(message: unknown): Promise<void> {

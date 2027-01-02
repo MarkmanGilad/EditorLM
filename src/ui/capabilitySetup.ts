@@ -92,6 +92,8 @@ export function capabilitySetupHtml(catalog: CapabilityRelease[], error = "", re
   <section id="partial-setup" class="failure-banner attention" role="alert" ${defaults.incompleteSetup ? "" : "hidden"}><h2>${t("incomplete")}</h2><p>${t("incompleteHint")}</p><button id="complete-setup" type="button">${t("completeSetup")}</button></section>
   ${defaults.saveUserDefaults ? `<p class="hint">${t("personalHint")}</p>` : ""}
   ${sharedChoicesUnavailable ? `<p class="failure-banner attention" role="alert">${t("sharedUnavailable")}</p>` : ""}
+  ${transcription ? `<section id="expired-settings" hidden role="alert"><p>${t("transcriptionRefresh")}</p>
+    <button id="reopen-settings" type="button">${t("openSettings")}</button></section>` : ""}
   <form><fieldset id="choices">${unified && defaults.preProject ? `<section class="choice" id="project-choice"><h2>${t("projectFolder")}</h2><div class="fields"><label>${t("openOrCreate")}<select id="folder-mode"><option value="new">${t("newProject")}</option><option value="existing">${t("existingFolder")}</option></select></label><label id="name-field">${t("projectName")}<input id="project-name" dir="auto" maxlength="200" required></label></div><p><strong>${t("location")}</strong>: <bdi id="selected-location">${escape(displaySetupLocation(defaults.projectLocation ?? "", defaults.documentsRoot ?? ""))}</bdi></p><button class="secondary" id="choose-location" type="button">${t("chooseFolder")}</button>${setupFolderTreeHtml(locale)}<p class="hint">${t("locationHint")}</p><p id="destination" class="hint"></p></section>` : ""}<section class="choice"><h2>${t("languages")}</h2><div class="fields">${fields.map(id => `<label>${t(id)}<select id="${id}" dir="${languageDirections[fieldDefault(id)]}">${id === "interface" ? languageOptions(locale) : languageOptions(fieldDefault(id), "project")}</select></label>`).join("")}</div>
   ${cloudOcr ? `<p class="hint included-ocr">${sourceHint ? escape(t("scanHint", { language: scanLanguageName(locale, sourceHint) })) : t("scanAuto")}</p>` : cards("ocr-language") ? `<details id="ocr-options"><summary>${t("scanOptions")}</summary><small>${t("localScanHint")}</small><div class="cards">${cards("ocr-language")}</div></details>` : ""}</section>
   ${preinstalled ? "" : `<section class="choice" id="assistants"><h2>${desktop ? t("assistants") : t("chooseAssistant")}</h2>${startupChoice}<p class="hint">${selective ? t("selectedAgents") : desktop ? t("installedAgents") : t("selectAgents")}</p><div class="cards">${cards("provider")}</div>${desktop ? desktopOpenAgents : ""}<p id="selection-hint" class="hint">${t("connectLater")}</p></section>`}${desktopSections}
@@ -120,7 +122,8 @@ export function capabilitySetupHtml(catalog: CapabilityRelease[], error = "", re
   ${defaults.maintenance ? `<details id="maintenance"><summary>${t("reinstall")}</summary><p class="hint">${t("reinstallHint")}</p><button class="secondary" type="button" data-action="repair">${t("reinstall")}</button></details>` : ""}</footer></form></main>
   <script nonce="${nonce}">
 const hostApi=acquireVsCodeApi(),defaults=${JSON.stringify(defaults).replace(/</g, "\\u003c")},saved=hostApi.getState();
-const api={setState:value=>hostApi.setState(value),postMessage:message=>hostApi.postMessage(defaults.documentId?{...message,documentId:defaults.documentId}:message)};
+${transcription ? `let orderPending=!!defaults.documentId&&saved?.revision===defaults.revision&&saved?.transcriptionOrderPending===true;` : ""}
+const api={setState:value=>hostApi.setState(${transcription ? "orderPending?{...value,transcriptionOrderPending:true}:" : ""}value),postMessage:message=>hostApi.postMessage(defaults.documentId?{...message,documentId:defaults.documentId}:message)};
 const fixedProviders=${JSON.stringify(preinstalled ? visibleHosts.map(host => agentHosts[host].providerId) : [])};
 const sharedChoicesUnavailable=${JSON.stringify(sharedChoicesUnavailable)};
 const unified=${JSON.stringify(unified)},releaseCatalog=${JSON.stringify(estimate).replace(/</g, "\\u003c")};
@@ -159,12 +162,30 @@ if(startup) startup.checked=false;
 ${transcription ? `const first=el('transcription-first'),save=el('save-transcription-order'),note=el('transcription-note');
 // VS Code can recreate this DOM from old HTML after the tab was hidden.
 // Only the owner-bound host knows which order actually finished saving.
+let expired=false;
+el('reopen-settings').onclick=event=>{
+  if(expired&&event.isTrusted)api.postMessage({action:'reopenSettings'});
+};
+// Retain only the fact that an uncommitted choice needs review. A provider
+// in webview state is never an authority for the current project.
+function pendingOrder(value){
+  if(!defaults.documentId||orderPending===value)return;
+  orderPending=value;
+  const {transcriptionOrderPending,...draft}=hostApi.getState()||{};
+  api.setState(draft);
+}
+document.addEventListener?.('visibilitychange',()=>{
+  if(!expired&&!document.hidden&&!running&&!syncingOrder&&!savingOrder&&defaults.documentId)
+    api.postMessage({action:'refreshTranscriptionOrder'});
+});
 let syncingOrder=!!defaults.documentId,suggested=syncingOrder?'':defaults.transcriptionFirst,savingOrder=false;
 first.value=suggested;
 first.disabled=syncingOrder;
 save.disabled=true;
 first.onchange=event=>{
   event.stopPropagation();
+  if(expired||first.disabled||savingOrder)return;
+  pendingOrder(first.value!==suggested);
   save.disabled=first.disabled||savingOrder||first.value===suggested;
   note.textContent='';
 };
@@ -203,7 +224,7 @@ form.addEventListener('focusin',event=>{
   }
 });
 form.addEventListener('change',event=>{
-  ${transcription ? `if(savingOrder&&event.target.id==='interface'){el('interface').value=${JSON.stringify(locale)};return;}` : ""}
+  ${transcription ? `if(expired)return;if(savingOrder&&event.target.id==='interface'){el('interface').value=${JSON.stringify(locale)};return;}` : ""}
   if(startup && event.target===startup){changeMode();return;}
   if(startup?.checked){updateStartup();return;}
   updateDirections();
@@ -214,7 +235,7 @@ form.addEventListener('change',event=>{
   } else if(displayChanged) api.postMessage({action:'locale',locale:displayCode(),revision:defaults.revision});
 });
 update();
-form.addEventListener('submit',event=>{event.preventDefault();if(running||startupSaving||${transcription ? 'savingOrder||' : ''}el('install').disabled)return;
+form.addEventListener('submit',event=>{event.preventDefault();if(running||startupSaving||${transcription ? 'expired||savingOrder||' : ''}el('install').disabled)return;
   if(startup?.checked){
     const selected=selectedProviders();
     if(!selected.length)return;
@@ -259,25 +280,39 @@ function showSummary(data){
   summary.append(consent);
 }
 window.addEventListener('message',event=>{const data=event.data;
-${transcription ? `if(data?.transcriptionInvalidated===true||typeof data?.transcriptionSaved==='boolean'||data?.transcriptionFirst){
+${transcription ? `if(expired)return;
+if(data?.transcriptionInvalidated===true||data?.transcriptionUnavailable===true||typeof data?.transcriptionSaved==='boolean'||data?.transcriptionFirst){
   if(data.documentId!==defaults.documentId)return;
   if(data.transcriptionInvalidated===true){
+    syncingOrder=savingOrder=running=false;
+    expired=form.hidden=el('choices').disabled=install.disabled=el('interface').disabled=first.disabled=save.disabled=true;
+    first.value=suggested='';
+    note.textContent=${JSON.stringify(t("transcriptionRefresh"))};
+    el('expired-settings').hidden=false;
+    return;
+  }
+  if(data.transcriptionUnavailable===true){
     syncingOrder=savingOrder=el('interface').disabled=false;
     first.disabled=save.disabled=true;
     first.value=suggested='';
-    note.textContent=${JSON.stringify(t("transcriptionRefresh"))};
+    note.textContent=${JSON.stringify(t("transcriptionUnavailable"))};
     return;
   }
   const known=data.transcriptionFirst==='openai'||data.transcriptionFirst==='azure';
-  if(syncingOrder&&known){
+  if(known&&(syncingOrder||!savingOrder||data.transcriptionSaved===false)){
+    const changed=suggested!==data.transcriptionFirst;
+    if(syncingOrder||!orderPending||!suggested)first.value=data.transcriptionFirst;
+    suggested=data.transcriptionFirst;
+    if(changed)note.textContent=orderPending?${JSON.stringify(t("transcriptionRestored"))}:'';
+    else if(data.transcriptionSaved===false)note.textContent=${JSON.stringify(t("transcriptionSaveFailed"))};
+    pendingOrder(first.value!==suggested);
     syncingOrder=false;
-    suggested=first.value=data.transcriptionFirst;
     savingOrder=first.disabled=el('interface').disabled=data.transcriptionSaving===true;
-    save.disabled=true;
+    save.disabled=savingOrder||first.value===suggested;
     return;
   }
   if(!savingOrder||typeof data.transcriptionSaved!=='boolean')return;
-  if(data.transcriptionSaved)suggested=first.value=known?data.transcriptionFirst:first.value;
+  if(data.transcriptionSaved){suggested=first.value=known?data.transcriptionFirst:first.value;pendingOrder(false);}
   savingOrder=first.disabled=el('interface').disabled=false;
   save.disabled=first.value===suggested;
   note.textContent=data.transcriptionSaved?${JSON.stringify(t("transcriptionSaved"))}:${JSON.stringify(t("transcriptionSaveFailed"))};

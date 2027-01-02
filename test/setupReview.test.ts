@@ -84,7 +84,7 @@ test("native folder opening restores unapproved choices for review only in a new
 
 async function harness(options: { previous?: boolean; expired?: boolean; firstRun?: boolean; missing?: boolean; preProject?: boolean; existingTarget?: boolean; newProject?: boolean; desktop?: boolean; changedPlan?: boolean; missingHostConsent?: boolean; initialDisplay?: string; ocrLanguages?: string[];
   changedDuringLoad?: boolean; changedDuringHandoff?: boolean; accountLocale?: string; initialWorkspace?: string;
-  beforeState?: () => Promise<void>; beforeOrderWrite?: () => Promise<void>; afterOrderWrite?: () => void;
+  beforeState?: () => Promise<void>; beforeOrderRead?: () => Promise<void>; beforeOrderWrite?: () => Promise<void>; afterOrderWrite?: () => void;
   delayConfirmation?: boolean; blockWrite?: (key: string) => Promise<void>; startup?: boolean } = {}) {
   const file = resolve("out/src/integrations/capabilityIntegration.js");
   const require = createRequire(file);
@@ -127,20 +127,32 @@ async function harness(options: { previous?: boolean; expired?: boolean; firstRu
     map.set(key, value);
   } });
   const startupSaves: string[][] = [];
-  let first = "azure", visible = true;
+  let first = "azure", visible = true, reopenCount = 0, disposed = () => {};
+  let launch!: () => Promise<void>;
   const writes: string[] = [];
   const vscode = { env: { uiKind: 1 }, UIKind: { Web: 2 }, ViewColumn: { Active: 1 }, workspace: { isTrusted: true, workspaceFolders: options.preProject ? [] : [{ uri: { scheme: "file", fsPath: project } }] },
-    window: { createWebviewPanel: () => ({ title: "", get visible() { return visible; }, get active() { return visible; }, webview: { html: "", postMessage: async (message: any) => { messages.push(message); }, onDidReceiveMessage: (fn: any) => { receive = fn; } }, onDidDispose() {} }) } };
+    commands: { executeCommand: async (command: string, ...args: unknown[]) => {
+      assert.equal(command, "editorlm.manageCapabilities");
+      assert.equal(args.length, 0);
+      reopenCount++;
+      await launch();
+    } },
+    window: { createWebviewPanel: () => ({ title: "", get visible() { return visible; }, get active() { return visible; }, webview: { html: "", postMessage: async (message: any) => { messages.push(message); }, onDidReceiveMessage: (fn: any) => { receive = fn; } }, onDidDispose(fn: () => void) { disposed = fn; }, dispose() { disposed(); } }) } };
   const pureModules = ["transcription/transcriptModel", "core/agentHosts", "core/languages", "capabilities/setupDraft", "capabilities/userSetup", "capabilities/contracts", "gateway/accountIdentity"];
   const env: Record<string, any> = { vscode, Buffer, process: options.desktop ? { ...process, env: { ...process.env, EDITORLM_DESKTOP_SESSION_FILE: "test-session", EDITORLM_DESKTOP_AGENT_PREFERENCES: options.startup ? "1" : undefined } } : process, console, Error, Set, activeCapabilityPanel: undefined, pendingSetupKey: "editorlm.pendingCapabilitySetup", existingProjectHandoffKey: "editorlm.existingProjectHandoff", capabilityGateway: async () => ({ catalog: async () => catalog }), capabilityService: async () => service,
     savedUserSetupForSubject: async () => options.newProject ? {locale: "he", ids: ["provider.codex"], conversation: "Hebrew", artifact: "French"} : undefined, revealCapabilitySetup: () => false, setInterval: () => 1, clearInterval() {}, activeSetupStates: [],
     node_crypto_1: require("node:crypto"), node_os_1: require("node:os"), partialSetup_js_1: { readPartialSetup: async () => undefined }, projectMigrationGate_js_1: { assertProjectMigrationReady: async () => {} },
     transcriptionSettings_js_1: {
-      readTranscriptionSettings: async () => { preferenceReads++; return { defaultProvider: first }; },
+      readTranscriptionSettings: async (root: string) => {
+        assert.equal(root, project);
+        const defaultProvider = first;
+        if (preferenceReads++) await options.beforeOrderRead?.();
+        return { defaultProvider };
+      },
       setDefaultTranscriptionProvider: async (root: string, provider: string, previous: string, current: () => boolean) => {
         assert.equal(root, project);
         if (options.beforeOrderWrite) await options.beforeOrderWrite();
-        if (first !== previous || !current()) throw Error("stale");
+        if (first !== previous || !current()) throw Error("transcription_preference_changed");
         first = provider;
         writes.push(first);
         options.afterOrderWrite?.();
@@ -169,7 +181,7 @@ async function harness(options: { previous?: boolean; expired?: boolean; firstRu
   env.agentHosts_js_2 = env.agentHosts_js_1;
   env.saveDesktopLocalePreference = runInNewContext(source.slice(source.indexOf("async function saveDesktopLocalePreference("), source.indexOf("async function rememberInitialLocale(")) + ";saveDesktopLocalePreference", env);
   const open = runInNewContext(source.slice(source.indexOf("async function openCapabilitySetup(")) + ";openCapabilitySetup", env);
-  await open({ globalState: state(globalState), workspaceState: state(workspaceState), extension: { packageJSON: { version: "2.7.19" } } },
+  launch = () => open({ globalState: state(globalState), workspaceState: state(workspaceState), extension: { packageJSON: { version: "2.7.19" } } },
     { state: async () => { if (defaults && options.beforeState) await options.beforeState(); return "active"; },
       get displaySessionRevision() { return session; }, get displayPreferenceSubject() { return subject; },
       get transcriptionAccountRevision() { return 1; },
@@ -180,11 +192,12 @@ async function harness(options: { previous?: boolean; expired?: boolean; firstRu
       await beforeOpen(project);
       return true;
     }, undefined, options.newProject);
+  await launch();
   const flush = () => new Promise(resolve => setImmediate(resolve));
   return { defaults: () => defaults, receive: async (message: any) => {
       await receive({documentId:defaults.documentId, ...message}); await flush();
     }, messages, globalState, startupSaves, confirmNext: async () => { await waiting.shift()!(); await flush(); },
-    writes, show: (value: boolean) => { visible = value; }, owner: (next: string) => { subject = next; session++; },
+    writes, external: (value: string) => { first = value; }, reopened: () => reopenCount, show: (value: boolean) => { visible = value; }, owner: (next: string) => { subject = next; session++; },
     display, workspaceState, rendered: () => rendered, submitted: () => submittedSettings, calls: () => ({ tokenCalls, catalogLoads }),
     preferenceAccess: () => ({ sessionReads, preferenceReads }), stats: () => ({ created, resumed, accepted }), sessionChange: () => { session++; }, accountChange: () => { subject = "account-2"; session++; } };
 }
@@ -673,4 +686,114 @@ test("an order save cannot overlap another change or carry an approval field", a
   assert.equal(h.defaults().transcriptionFirst, "openai");
   assert.deepEqual(h.writes, ["openai"]);
   assert.deepEqual(h.stats(), { created: 0, resumed: 0, accepted: 0 });
+});
+
+test("restoration and translation re-read the project order changed by the agent without an account request", async () => {
+  const h = await harness({ firstRun: false, desktop: true });
+  const initial = h.calls();
+  for (const action of ["ready", "localeReady"]) {
+    for (const provider of ["openai", "azure"]) {
+      h.show(false);
+      h.external(provider);
+      if (action === "localeReady") h.display(provider === "openai" ? "es" : "ar");
+      h.show(true);
+      await h.receive({ action });
+      assert.equal(h.messages.at(-1).transcriptionFirst, provider);
+      assert.equal(h.messages.at(-1).documentId, h.defaults().documentId);
+      assert.deepEqual(h.calls(), initial);
+    }
+  }
+  await h.receive(orderMessage());
+  assert.deepEqual(h.writes, ["openai"]);
+  assert.deepEqual(h.stats(), { created: 0, resumed: 0, accepted: 0 });
+});
+
+test("an older order read cannot replace a newer read, a committed save or the document owner", async () => {
+  for (const change of ["read", "save", "language-back", "account-back", "session"]) {
+    let unblock!: () => void;
+    const slow = new Promise<void>(resolve => { unblock = resolve; });
+    let first = true;
+    const h = await harness({ firstRun: false, desktop: true, beforeOrderRead: async () => {
+      if (first) { first = false; await slow; }
+    } });
+    const request = h.receive({ action: "ready" });
+    if (change === "account-back") { h.owner("account-2"); h.owner("account-1"); }
+    if (change === "session") h.sessionChange();
+    if (change === "language-back") { h.display("fr"); h.display("he"); }
+    if (change === "read" || change === "language-back") {
+      h.external("openai");
+      await h.receive({ action: "localeReady" });
+    }
+    if (change === "save") await h.receive(orderMessage());
+    unblock();
+    await request;
+    assert.equal(h.messages.length, 1, change);
+    const reply = h.messages[0];
+    assert.equal(reply.documentId, h.defaults().documentId);
+    if (change === "session" || change === "account-back") {
+      assert.equal(reply.transcriptionInvalidated, true);
+      assert.equal(reply.transcriptionFirst, undefined);
+    } else assert.equal(reply.transcriptionFirst, "openai");
+  }
+});
+
+test("a retired form rejects every former action and a current click opens independently authorized settings", async () => {
+  for (const action of ["install", "locale", "saveTranscriptionOrder", "ready"]) {
+    const h = await harness({ firstRun: false, desktop: true });
+    const old = h.defaults().documentId;
+    if (action === "locale") h.accountChange(); else h.sessionChange();
+    const calls = h.calls();
+    await h.receive({ ...orderMessage(), action, locale: "ar" });
+    assert.equal(h.messages.at(-1)?.transcriptionInvalidated, true, action);
+    await h.receive({ action: "install", approved: true });
+    await h.receive({ action: "locale", locale: "es", revision: "current" });
+    await h.receive({ action: "reopenSettings", approved: true });
+    h.show(false);
+    await h.receive({ action: "reopenSettings" });
+    assert.equal(h.reopened(), 0);
+    assert.equal(h.rendered(), "he");
+    assert.deepEqual(h.calls(), calls);
+    h.show(true);
+    h.external("openai");
+    await h.receive({ action: "reopenSettings" });
+    assert.equal(h.reopened(), 1);
+    assert.notEqual(h.defaults().documentId, old);
+    await h.receive({ action: "ready" });
+    assert.equal(h.messages.at(-1).transcriptionFirst, "openai");
+    await h.receive({ action: "reopenSettings", documentId: old });
+    await h.receive(orderMessage("openai", "azure"));
+    assert.equal(h.reopened(), 1);
+    assert.deepEqual(h.writes, ["azure"]);
+    assert.deepEqual(h.stats(), { created: 0, resumed: 0, accepted: 0 });
+  }
+});
+
+test("a preference changed after showing the form rejects the old write and returns the current value", async () => {
+  let once = true;
+  const h = await harness({ firstRun: false, desktop: true, beforeOrderWrite: async () => {
+    if (once) { once = false; h.external("openai"); }
+  } });
+  await h.receive(orderMessage());
+  assert.deepEqual(h.writes, []);
+  assert.equal(h.messages.at(-1).transcriptionSaved, false);
+  assert.equal(h.messages.at(-1).transcriptionFirst, "openai");
+  await h.receive(orderMessage("openai", "azure"));
+  assert.deepEqual(h.writes, ["azure"]);
+});
+
+test("a local read failure never falls back to the cached provider and visible settings can recover", async () => {
+  let unreadable = true;
+  const h = await harness({ firstRun: false, desktop: true, beforeOrderRead: async () => {
+    if (unreadable) throw Error("file_unavailable");
+  } });
+  const initial = h.calls();
+  await h.receive({ action: "ready" });
+  assert.equal(h.messages.at(-1).transcriptionUnavailable, true);
+  assert.equal(h.messages.at(-1).transcriptionFirst, undefined);
+  unreadable = false;
+  h.external("openai");
+  await h.receive({ action: "refreshTranscriptionOrder" });
+  assert.equal(h.messages.at(-1).transcriptionFirst, "openai");
+  assert.deepEqual(h.calls(), initial);
+  assert.deepEqual(h.writes, []);
 });

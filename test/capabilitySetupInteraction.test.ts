@@ -56,7 +56,7 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
   let stored = saved;
   const html = capabilitySetupHtml(catalog, error, locale, defaults, platform);
   if (html.includes('id="transcription-order"')) {
-    for (const id of ["transcription-first", "save-transcription-order", "transcription-note"]) elements.set(id, new Element(id));
+    for (const id of ["transcription-first", "save-transcription-order", "transcription-note", "expired-settings", "reopen-settings"]) elements.set(id, new Element(id));
   }
   if (html.includes('id="startup-mode"')) {
     elements.set("startup-mode", new Element("startup-mode"));
@@ -1120,10 +1120,44 @@ test("project order follows the current host across a restored form and locks th
       restored.receive({ documentId: "page", transcriptionInvalidated: true });
       assert.equal(order.disabled, true);
       assert.equal(order.value, "");
-      assert.equal(restored.elements.get("interface")!.disabled, false);
+      assert.equal(restored.elements.get("interface")!.disabled, true);
+      assert.equal(restored.elements.get("choices")!.disabled, true);
+      assert.equal(restored.elements.get("expired-settings")!.hidden, false);
       assert.equal(restored.elements.get("transcription-note")!.textContent, setupText(locale, "transcriptionRefresh"));
       restored.submit();
-      assert.equal(restored.messages.at(-1).action, "install", "a stale decision cannot leave the form in saving mode");
+      restored.change("interface");
+      const reopen = restored.elements.get("reopen-settings")!;
+      (reopen.onclick as any)({ isTrusted: false });
+      assert.equal(restored.messages.at(-1).action, "saveTranscriptionOrder");
+      (reopen.onclick as any)({ isTrusted: true });
+      assert.equal(JSON.stringify(restored.messages.at(-1)), JSON.stringify({ action: "reopenSettings", documentId: "page" }));
+    }
+  } finally {
+    if (session === undefined) delete process.env.EDITORLM_DESKTOP_SESSION_FILE;
+    else process.env.EDITORLM_DESKTOP_SESSION_FILE = session;
+  }
+});
+
+test("a replaced page warns of a pending choice without keeping either provider in the draft", () => {
+  const session = process.env.EDITORLM_DESKTOP_SESSION_FILE;
+  process.env.EDITORLM_DESKTOP_SESSION_FILE = "test-session";
+  try {
+    for (const saved of ["azure", "openai"] as const) {
+      const pending = saved === "azure" ? "openai" : "azure";
+      const defaults = { revision: "r", documentId: "old", maintenance: true, transcriptionFirst: saved };
+      const page = render(defaults, undefined, "en");
+      page.receive({ documentId: "old", transcriptionFirst: saved });
+      const first = page.elements.get("transcription-first")!;
+      first.value = pending;
+      first.onchange!({ stopPropagation() {} });
+      page.change("conversation");
+      assert.doesNotMatch(JSON.stringify(page.saved()), /openai|azure/i);
+      const restored = render({ ...defaults, documentId: "new", localeRefresh: true }, page.saved(), "fr");
+      restored.receive({ documentId: "new", transcriptionFirst: saved });
+      assert.equal(restored.elements.get("transcription-first")!.value, saved);
+      assert.ok(restored.elements.get("transcription-note")!.textContent);
+      assert.equal(restored.elements.get("save-transcription-order")!.disabled, true);
+      assert.equal(restored.messages.some(m => m.action === "saveTranscriptionOrder" || m.action === "install"), false);
     }
   } finally {
     if (session === undefined) delete process.env.EDITORLM_DESKTOP_SESSION_FILE;

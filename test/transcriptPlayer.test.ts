@@ -13,12 +13,12 @@ function playerModule() {
   const file = require.resolve("../src/integrations/mediaRangePlayer.js");
   const local = createRequire(file);
   const warnings: string[] = [];
-  const vscode = { window: { showWarningMessage: (message: string) => warnings.push(message) } };
+  const vscode = { Uri: { file: (value: string) => value }, ViewColumn: { Beside: 2 }, window: { showWarningMessage: (message: string) => warnings.push(message) } };
   const exported = {} as { MediaRangePlayer: typeof MediaRangePlayer };
   const render = runInNewContext(readFileSync(file, "utf8") + "\nhtml", {
     exports: exported, require: (name: string) => name === "vscode" ? vscode : local(name),
   }) as (view: { cspSource: string }, language: string) => string;
-  return { Player: exported.MediaRangePlayer, render, warnings };
+  return { Player: exported.MediaRangePlayer, render, warnings, vscode };
 }
 
 test("both clip menus require a local text editor and an actual Markdown extension on both path styles", () => {
@@ -176,4 +176,26 @@ test("a failed recording link gives localized guidance without exposing raw erro
     }
     return true;
   });
+});
+
+test("a replacement warning uses the current player language even when it changed during the dialog", async () => {
+  setInterfaceLocale("en");
+  const { Player, vscode } = playerModule();
+  const player = new Player(() => path.resolve("fixture"));
+  const posts: any[] = [];
+  Object.assign(vscode.window, { showWarningMessage: async (warning: string, accept: string) => {
+    assert.equal(warning, transcriptionText("en", "replaced"));
+    setInterfaceLocale("ar");
+    return accept;
+  } });
+  Object.assign(player, { versionOf: async () => "fixture",
+    panel: { reveal() {}, dispose() {}, webview: { asWebviewUri: String, postMessage: (value: any) => posts.push(value) } } });
+  try {
+    await (player as any).open({ status: "version_changed",
+      currentTarget: { relativePath: "sources/voice.wav", startMs: 0, endMs: 1000 } }, "play");
+    assert.equal(posts.find(event => event.type === "open")?.warning, transcriptionText("ar", "replaced"));
+  } finally {
+    player.dispose();
+    setInterfaceLocale("en");
+  }
 });

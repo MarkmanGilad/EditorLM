@@ -681,6 +681,8 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   let showGettingStartedOnDone = false;
   let settingsRevision: string | undefined;
   let savingTranscriptionOrder: string | undefined;
+  let orderRead = 0;
+  let retiredForm: string | undefined;
   let transcriptionOrder: { subject: string; first: TranscriptionProviderId; accountRevision: number } | undefined;
   let startupChoice: { subject:string; current:string; hosts:AgentHost[] } | undefined;
   let confirmation: { id: string; resolve: (accepted: boolean) => void } | undefined;
@@ -1049,20 +1051,54 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
     const source = documentId;
     if (!source || disposed || !page || message?.documentId !== source) return;
     const current = () => currentDocument(source);
-    const orderOwner = () => current() && !!transcriptionOrder && transcriptionOrder.subject === page?.subject &&
+    const orderOwner = () => retiredForm !== source && current() && !!transcriptionOrder && transcriptionOrder.subject === page?.subject &&
       account.displayPreferenceSubject === transcriptionOrder.subject &&
       account.transcriptionAccountRevision === transcriptionOrder.accountRevision && !!desktopSessionFile();
-    const orderReply = (result: Record<string, unknown>) => {
-      // Always unlock a discarded decision in its own DOM, even if the token
-      // rotated for the same user. Never send a previous owner's preference.
-      if (!disposed && source === documentId) void panel.webview.postMessage({ documentId: source,
-        ...(orderOwner() ? result : { transcriptionInvalidated: true }) });
+    const retire = () => {
+      if (disposed || source !== documentId) return;
+      retiredForm = source;
+      ++orderRead;
+      cancelConfirmation();
+      void panel.webview.postMessage({ documentId: source, transcriptionInvalidated: true });
     };
-    if (page.defaults.transcriptionFirst && (message.action === "ready" || message.action === "localeReady"))
-      orderReply({ transcriptionFirst: transcriptionOrder?.first, transcriptionSaving: savingTranscriptionOrder === source });
-    if (message.action === "saveTranscriptionOrder" && !orderOwner()) {
-      orderReply({ transcriptionInvalidated: true });
+    const orderReply = (result: Record<string, unknown>) => {
+      if (!orderOwner()) return retire();
+      void panel.webview.postMessage({ documentId: source, ...result });
+    };
+    if (message.action === "reopenSettings") {
+      // Throw away every old choice. Only the normal command may load a new
+      // owner's current settings, with all of its usual access checks.
+      if (retiredForm === source && activeCapabilityPanel === panel && panel.visible && panel.active &&
+          !busy && !refreshing && !confirmation && !operationId && Object.keys(message).sort().join() === "action,documentId") {
+        panel.dispose();
+        await vscode.commands.executeCommand("editorlm.manageCapabilities");
+      }
       return;
+    }
+    if (page.defaults.transcriptionFirst && !operationId && !refreshing &&
+        !["dismiss", "close", "desktopDiagnostics"].includes(message.action) && !orderOwner()) return retire();
+    if (message.action === "saveTranscriptionOrder" && !orderOwner()) return;
+    // An agent can save the project preference while this page is hidden.
+    // Local reads never renew a token or replace a newer write or translation.
+    const syncOrder = async (failedSave = false) => {
+      const view = generation, form = page, before = transcriptionOrder, read = ++orderRead;
+      if (!project || !before || !form || !orderOwner()) return retire();
+      const saved = await readTranscriptionSettings(project).catch(() => undefined);
+      if (disposed || source !== documentId || read !== orderRead || page !== form ||
+          generation !== view || refreshing || transcriptionOrder !== before) return;
+      if (!orderOwner()) return retire();
+      if (!saved) return orderReply({ transcriptionUnavailable: true });
+      transcriptionOrder = { ...before, first: saved.defaultProvider };
+      form.defaults.transcriptionFirst = saved.defaultProvider;
+      orderReply({ transcriptionFirst: saved.defaultProvider, transcriptionSaving: false,
+        ...(failedSave ? { transcriptionSaved: false } : {}) });
+    };
+    if (page.defaults.transcriptionFirst && !operationId && !refreshing &&
+        (message.action === "ready" || message.action === "localeReady" || message.action === "refreshTranscriptionOrder")) {
+      if (savingTranscriptionOrder === source)
+        orderReply({ transcriptionFirst: transcriptionOrder?.first, transcriptionSaving: true });
+      else await syncOrder();
+      if (source !== documentId || disposed || !orderOwner() || message.action !== "localeReady") return;
     }
     if (!current()) {
       cancelConfirmation();
@@ -1085,6 +1121,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
           return report(false);
         const valid = () => ownsPage() && !confirmation && !operationId && !reviewToken && panel.visible && panel.active &&
           transcriptionOrder === before && form.subject === before.subject;
+        ++orderRead;
         busy = true; savingTranscriptionOrder = source;
         try {
           if (!valid() || !await hasUsageConsent() || !valid() || await account.state() !== "active" || !valid() ||
@@ -1099,8 +1136,10 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
             form.defaults.transcriptionFirst = provider;
             report(true);
           } else report(false);
-        } catch { report(false); }
-        finally { busy = false; savingTranscriptionOrder = undefined; }
+        } catch (error) {
+          if (error instanceof Error && error.message === "transcription_preference_changed" && ownsPage()) await syncOrder(true);
+          else report(false);
+        } finally { busy = false; savingTranscriptionOrder = undefined; }
         return;
       }
       if (message.action === "saveStartupAgents") {
@@ -1404,6 +1443,12 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       reviewAttempted = true;
       await beginSetup({ ...message, approved: Boolean(process.env.EDITORLM_DESKTOP_SESSION_FILE && settingsRevision) });
     } catch (error) { status(capabilityMessage(error, locale)); }
+    finally {
+      // Language and general settings also wait on async work. A session
+      // change during that wait must not leave a stale form showing progress.
+      if (source === documentId && !disposed && retiredForm !== source && page?.defaults.transcriptionFirst &&
+          !operationId && !refreshing && !orderOwner()) retire();
+    }
   });
   await refresh();
 }
