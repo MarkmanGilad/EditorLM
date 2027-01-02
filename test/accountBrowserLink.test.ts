@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
 import { BrowserLinkState } from "../src/gateway/browserLinkState.js";
+import { locales, setInterfaceLocale } from "../src/ui/interfaceLocale.js";
+import { windowLocale } from "../src/ui/windowLocale.js";
 
 function memory() {
   const values = new Map<string, string>();
@@ -118,4 +120,51 @@ test("Office browser handoff retains its purpose and consumes only once", async 
   const pending = await flow.start("office");
   assert.equal((await flow.consume(callback(pending.state))).target, "office");
   await assert.rejects(flow.consume(callback(pending.state)), /browser_link_invalid/);
+});
+
+test("only the post-login Desktop account URL carries the current explicit display choice", async () => {
+  const filename = join(__dirname, "../src/gateway/accountService.js"), source = await readFile(filename, "utf8");
+  const realRequire = createRequire(filename);
+  const origin = "https://account.example.invalid", base = origin + "/account";
+  const secrets = memory(), exports: Record<string, any> = {};
+  runInNewContext(source, { exports, Error, Date, URL, process: { env: {} },
+    require: (name: string) => name === "vscode" ? {}
+      : name === "./desktopSession.js" ? { desktopSessionFile: () => "synthetic" }
+      : name === "./serviceDeployment.js" ? { accountWebOrigin: () => origin } : realRequire(name),
+    fetch: () => assert.fail("Desktop display choices do not create browser requests"),
+  }, { filename });
+  const account = new exports.EditorLmAccountService(secrets);
+  const values = new Map<string, unknown>();
+  const store = { get<T>(key: string) { return values.get(key) as T | undefined; },
+    async update(key: string, value: unknown) { values.set(key, value); } };
+  const previous = process.env.EDITORLM_DESKTOP_DISPLAY_CHOICE;
+  try {
+    delete process.env.EDITORLM_DESKTOP_DISPLAY_CHOICE;
+    let owner = "first";
+    const display = await windowLocale({ workspaceState: store, globalState: store }, undefined, "en", true, () => owner);
+    account.getActiveAccessToken = async () => "synthetic";
+    assert.equal(await account.startBrowserLink("account", "he"), base, "the server locale is not a display choice");
+    for (const locale of locales) {
+      await display.choose(locale);
+      assert.equal(await account.startBrowserLink("account", "en"), base + "#ui_lang=" + locale);
+      assert.equal(await account.startBrowserLink("admin", "en"), origin + "/admin");
+      assert.equal(await account.startBrowserLink("office", "en"), origin + "/account/office");
+    }
+    account.getActiveAccessToken = async () => {
+      owner = "replacement";
+      display.accountChanged();
+      return "synthetic";
+    };
+    assert.equal(await account.startBrowserLink(), base, "authentication can retire the previous account before opening");
+    await display.choose("en");
+    assert.equal(await account.startBrowserLink(), base + "#ui_lang=en");
+    account.getActiveAccessToken = async () => { throw Error("signed-out"); };
+    await assert.rejects(account.startBrowserLink(), /signed-out/);
+    assert.equal(secrets.values.size, 0);
+  } finally {
+    if (previous === undefined) delete process.env.EDITORLM_DESKTOP_DISPLAY_CHOICE;
+    else process.env.EDITORLM_DESKTOP_DISPLAY_CHOICE = previous;
+    account.dispose();
+    setInterfaceLocale("en");
+  }
 });

@@ -24,10 +24,18 @@ test('all five setup languages share one Ready page and the same required progre
   const approved = setup.match(/^#define SetupDetails "(.+)"$/m)[1];
   assert.match(approved,/Search indexing uses EditorLM credits/);
   assert.match(approved,/Microsoft Azure is optional\.$/);
+  const choice = {en:/change the language/, fr:/changer de langue/, es:/cambiar el idioma/,
+    ar:/تغيير اللغة/, he:/לשנות את השפה/};
+  const details = {fr:/Les détails ci-dessous sont en anglais\.$/,
+    es:/Los detalles figuran en inglés a continuación\.$/, ar:/تفاصيل الإعداد أدناه بالإنجليزية\.$/};
   for(const code of locales) {
     const labels=entries(code);
     for (const key of Object.keys(en)) assert.ok(labels[key], code + ' ' + key);
     assert.equal(labels.InstallProgress.match(/%1%%/g)?.length,1);
+    const navigation = labels.FirstSetup.split('%n%n')[0];
+    assert.match(navigation,choice[code]);
+    if (details[code]) assert.match(navigation,details[code]);
+    assert.doesNotMatch(navigation.replace(details[code] || /$/, ''),/English|anglais|inglés|באנגלית|إنجليز/iu);
     if(code!=='he') {
       assert.ok(labels.FirstSetup.endsWith('%n%n{#SetupDetails}'));
       assert.doesNotMatch(JSON.stringify(labels),/[\u0590-\u05ff]/);

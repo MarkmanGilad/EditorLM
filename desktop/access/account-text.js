@@ -104,26 +104,27 @@
       ar:'مستنداتك محفوظة على هذا الجهاز. أعد التحقّق عند عودة الاتصال.'
     },
     failedHint: {en:'Your documents are on this computer. You can try again.', he:'המסמכים שלך שמורים במחשב. אפשר לנסות שוב.', fr:'Vos documents sont sur cet ordinateur. Vous pouvez réessayer.', es:'Sus documentos están en este equipo. Puede reintentarlo.', ar:'مستنداتك محفوظة على هذا الجهاز. يمكنك إعادة المحاولة.'},
-    // Local guidance for the English-only browser flow.
+    // The sign-in page has its own language selector.
     welcome: {
       en:'Use your browser to sign in. The editor will open here after we verify your subscription.',
-      he:'הכניסה לחשבון מתבצעת בדפדפן באנגלית. לאחר אימות המנוי, העורך ייפתח במחשב הזה.',
-      fr:'La connexion se fait en anglais dans le navigateur. L’éditeur s’ouvrira ici après vérification de l’abonnement.',
-      es:'El acceso se realiza en inglés en el navegador. El editor se abrirá aquí al verificar la suscripción.',
-      ar:'يتم تسجيل الدخول بالإنجليزية في المتصفّح. سيُفتح المحرّر هنا بعد التحقّق من الاشتراك.'
+      he:'הכניסה לחשבון מתבצעת בדפדפן. לאחר אימות המנוי ייפתח העורך במחשב הזה.',
+      fr:'Connectez-vous dans votre navigateur. L’éditeur s’ouvrira ici après vérification de votre abonnement.',
+      es:'Inicie sesión en el navegador. El editor se abrirá aquí cuando verifiquemos su suscripción.',
+      ar:'سجّل الدخول في المتصفّح. سيُفتح المحرّر هنا بعد التحقّق من اشتراكك.'
     },
     opening: {
-      en:'Your browser will open the EditorLM sign-in page.', he:'דף הכניסה לחשבון EditorLM ייפתח בדפדפן באנגלית.',
-      fr:'La page de connexion à EditorLM s’ouvrira en anglais dans votre navigateur.',
-      es:'El navegador abrirá la página de acceso a EditorLM en inglés.',
-      ar:'ستُفتح صفحة تسجيل الدخول إلى EditorLM بالإنجليزية في المتصفّح.'
+      en:'Your browser will open the EditorLM sign-in page. You can change the language there.',
+      he:'דף הכניסה ל־EditorLM ייפתח בדפדפן. אפשר לשנות את השפה בראש הדף.',
+      fr:'La page de connexion à EditorLM s’ouvrira dans votre navigateur. Vous pourrez y changer de langue.',
+      es:'Se abrirá la página de acceso a EditorLM en el navegador. Allí puede cambiar el idioma.',
+      ar:'ستُفتح صفحة تسجيل الدخول إلى EditorLM في المتصفّح. يمكنك تغيير اللغة في أعلى الصفحة.'
     },
     verifyWindow: {
-      en:'Check that the browser shows window {window}. Confirm the account and choose “Open” if prompted.',
-      he:'במסך הכניסה באנגלית, ודאו שמזהה החלון הוא {window}. אשרו את החשבון ובחרו ב־“Open” אם תתבקשו.',
-      fr:'Sur la page en anglais, vérifiez le numéro de fenêtre {window}. Confirmez le compte et choisissez « Open » si la demande apparaît.',
-      es:'En la página en inglés, compruebe el identificador de la ventana {window}. Confirme la cuenta y elija «Open» si se solicita.',
-      ar:'تحقّق من أنّ معرّف النافذة في الصفحة الإنجليزية هو {window}. أكّد الحساب واختر «Open» إذا طُلب منك ذلك.'
+      en:'Check that the browser shows window {window}. Confirm the account and allow the browser to open EditorLM if prompted.',
+      he:'ודאו שמזהה החלון בדפדפן הוא {window}. אשרו את החשבון ואם תתבקשו, אפשרו לדפדפן לפתוח את EditorLM.',
+      fr:'Vérifiez que le navigateur affiche la fenêtre {window}. Confirmez le compte et autorisez l’ouverture d’EditorLM si nécessaire.',
+      es:'Compruebe que el navegador muestre la ventana {window}. Confirme la cuenta y permita abrir EditorLM si se le solicita.',
+      ar:'تحقّق من أنّ معرّف النافذة في المتصفّح هو {window}. أكّد الحساب واسمح للمتصفّح بفتح EditorLM إذا طُلب منك ذلك.'
     },
     cannotConnect: {
       en:'Could not reach the sign-in page. Check your internet connection and try again.',
@@ -173,17 +174,17 @@
     },
     noPlan: {
       en:'No active subscription. Renew it on the account site and check again.',
-      he:'אין מנוי פעיל. אפשר לחדש באתר החשבון באנגלית ולבדוק שוב.',
-      fr:'Aucun abonnement actif. Renouvelez-le sur le site du compte en anglais, puis réessayez.',
-      es:'No hay una suscripción activa. Renuévela en el sitio de la cuenta en inglés y vuelva a comprobarlo.',
-      ar:'لا يوجد اشتراك نشط. جدّده على موقع الحساب باللغة الإنجليزية ثم أعد التحقّق.'
+      he:'אין מנוי פעיל. אפשר לחדש אותו באתר החשבון ולבדוק שוב.',
+      fr:'Aucun abonnement actif. Renouvelez votre abonnement sur le site de votre compte, puis réessayez.',
+      es:'No hay una suscripción activa. Renuévela en la página de su cuenta y vuelva a comprobarlo.',
+      ar:'لا يوجد اشتراك نشط. جدّد اشتراكك في صفحة حسابك ثم أعد التحقّق.'
     },
     reauthenticate: {
       en:'Verify your account again in the browser to open the workspace.',
-      he:'כדי לפתוח את סביבת העבודה, יש לאמת שוב את החשבון בדפדפן באנגלית.',
-      fr:'Pour ouvrir votre espace de travail, reconnectez-vous dans le navigateur en anglais.',
-      es:'Vuelva a verificar la cuenta en el navegador en inglés para abrir el espacio de trabajo.',
-      ar:'لِفتح مساحة العمل، تحقّق من حسابك مجددًا في المتصفّح باللغة الإنجليزية.'
+      he:'כדי לפתוח את סביבת העבודה, יש לאמת שוב את החשבון בדפדפן.',
+      fr:'Pour ouvrir votre espace de travail, reconnectez-vous dans le navigateur.',
+      es:'Vuelva a verificar su cuenta en el navegador para abrir el espacio de trabajo.',
+      ar:'لفتح مساحة العمل، تحقّق من حسابك مجددًا في المتصفّح.'
     },
     offline: {
       en:'The account service is unavailable. Check your connection and try again.',

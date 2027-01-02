@@ -16,7 +16,7 @@ const macUpdate = require('./macos-update.cjs');
 const {clearIncompleteGitConfig} = require('./inherited-git-config.cjs');
 const {refreshBuiltinCache, incompleteBuiltinCache} = require('./builtin-cache.cjs');
 
-const {openingLanguage} = require('./entry-locale.cjs');
+const {openingLanguage, websiteDisplayUrl} = require('./entry-locale.cjs');
 const {format: accountText} = require('./account-text.js');
 const {isLocale} = require('./languages.js');
 const {format: updateText} = require('./update-text.js');
@@ -116,7 +116,12 @@ async function post(route, body, token) {
 async function unlock() {
   clearIncompleteGitConfig();
   const language = openingLanguage(app, fs);
-  process.env.EDITORLM_DESKTOP_LOCALE = language.current;
+  function publishLanguage() {
+    process.env.EDITORLM_DESKTOP_LOCALE = language.current;
+    if (language.choice) process.env.EDITORLM_DESKTOP_DISPLAY_CHOICE = language.choice;
+    else delete process.env.EDITORLM_DESKTOP_DISPLAY_CHOICE;
+  }
+  publishLanguage();
   let temporaryLanguage = false;
   // Only an interactive first installation asks us to open the sign-in page.
   // This hint grants no account, OCR, browser or workspace authorization.
@@ -1079,7 +1084,7 @@ async function unlock() {
       status('noBrowser', 'loginFailed');
     };
     // A protocol callback must be able to complete even while the OS is launching the browser.
-    try { void Promise.resolve(shell.openExternal(attempt.url)).catch(failed); }
+    try { void Promise.resolve(shell.openExternal(websiteDisplayUrl(attempt.url, config.origin, language.choice))).catch(failed); }
     catch { failed(); }
   }
   function receive(value) {
@@ -1125,7 +1130,7 @@ async function unlock() {
       const locale = action.slice(7);
       if (!isLocale(locale)) return;
       temporaryLanguage = !language.choose(locale);
-      process.env.EDITORLM_DESKTOP_LOCALE = language.current;
+      publishLanguage();
       status(message);
       return;
     }
@@ -1144,7 +1149,7 @@ async function unlock() {
     if (action === 'login') { if (closing) void saveAndRestart(); else run(start); }
     if (action === 'retry' && phase === 'workspaceFailed' && preparingWorkspace && !closing) { app.relaunch(); app.quit(); return; }
     if (action === 'retry') run(session || closing ? check : start);
-    if (action === 'account') run(() => shell.openExternal(config.origin + '/account'));
+    if (action === 'account') run(() => shell.openExternal(websiteDisplayUrl(config.origin + '/account', config.origin, language.choice)));
   });
   const openSignIn = startFromSetup && !session && !fs.existsSync(file) && !process.argv.some(evidenceUrl);
   if (openSignIn) status('opening', 'openingBrowser');

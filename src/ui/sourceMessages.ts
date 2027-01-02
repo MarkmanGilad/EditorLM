@@ -187,10 +187,10 @@ export const failureMessages = {
   },
   azure_ocr_consent_required: {
     en: "In My Account, open OCR processing approval and review the terms for sending scanned pages to Azure. After approval, ask the agent to retry.",
-    he: "ב״חשבון שלי״ יש לפתוח את ״אישור עיבוד OCR״ ולעיין בתנאים לשליחת עמודים סרוקים ל־Azure. לאחר האישור אפשר לבקש מהסוכן לנסות שוב.",
-    fr: "Dans Mon compte, ouvrez « OCR processing approval » et consultez les conditions d’envoi des pages numérisées à Azure. Après acceptation, demandez à l’assistant de réessayer.",
-    es: "En Mi cuenta, abra «OCR processing approval» y revise las condiciones para enviar páginas escaneadas a Azure. Tras aprobarlas, pida al asistente que vuelva a intentarlo.",
-    ar: "في «حسابي»، افتح «OCR processing approval» وراجع شروط إرسال الصفحات الممسوحة ضوئيًا إلى Azure. بعد الموافقة، اطلب من المساعد إعادة المحاولة.",
+    he: "ב״החשבון שלי״ יש לפתוח את ״אישור עיבוד OCR״ ולעיין בתנאים לשליחת עמודים סרוקים ל־Azure. לאחר האישור אפשר לבקש מהסוכן לנסות שוב.",
+    fr: "Dans « Mon compte », ouvrez « Autorisation du traitement par OCR » et consultez les conditions d’envoi des pages numérisées à Azure. Après acceptation, demandez à l’assistant de réessayer.",
+    es: "En «Mi cuenta», abra «Autorización del procesamiento por OCR» y revise las condiciones para enviar páginas escaneadas a Azure. Tras aprobarlas, pida al asistente que vuelva a intentarlo.",
+    ar: "في «حسابي»، افتح «الموافقة على معالجة النصوص بالتعرّف الضوئي على الحروف (OCR)» وراجع شروط إرسال الصفحات الممسوحة ضوئيًا إلى Azure. بعد الموافقة، اطلب من المساعد إعادة المحاولة.",
   },
   allowance_exhausted: {
     en: "The embedding token allowance is insufficient. Open My Account to check and increase the balance, then retry.",

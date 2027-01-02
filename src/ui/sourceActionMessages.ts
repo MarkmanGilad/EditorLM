@@ -116,10 +116,10 @@ export const sourceActionMessages = {
   },
   ocrApproval: {
     en: "To process “{name}”, open OCR processing approval in My Account. After approval, ask the agent to retry.",
-    he: "לעיבוד „{name}”, פתחו את ״אישור עיבוד OCR״ בחשבון שלי. לאחר האישור בקשו מהסוכן לנסות שוב.",
-    fr: "Pour traiter « {name} », ouvrez « OCR processing approval » dans Mon compte. Après acceptation, demandez à l’assistant de réessayer.",
-    es: "Para procesar «{name}», abra «OCR processing approval» en Mi cuenta. Tras aprobarlo, pida al asistente que vuelva a intentarlo.",
-    ar: "لمعالجة «{name}»، افتح «OCR processing approval» في «حسابي». بعد الموافقة، اطلب من المساعد إعادة المحاولة.",
+    he: "כדי לעבד את ״{name}״, פתחו את ״אישור עיבוד OCR״ תחת ״החשבון שלי״. לאחר האישור בקשו מהסוכן לנסות שוב.",
+    fr: "Pour traiter « {name} », ouvrez « Autorisation du traitement par OCR » dans « Mon compte ». Après acceptation, demandez à l’assistant de réessayer.",
+    es: "Para procesar «{name}», abra «Autorización del procesamiento por OCR» en «Mi cuenta». Tras aprobarlo, pida al asistente que vuelva a intentarlo.",
+    ar: "لمعالجة «{name}»، افتح «الموافقة على معالجة النصوص بالتعرّف الضوئي على الحروف (OCR)» في «حسابي». بعد الموافقة، اطلب من المساعد إعادة المحاولة.",
   },
   retryOcr: {
     en: "Check editorlm_get_source_processing_status for {file} (version {version}). Follow its current action. When it directs an OCR retry for this version, use editorlm_start_source_ocr with {args}. Preserve selectable text and prior reviews. Wait for the result, check physical-page coverage and report pages still missing text or awaiting review.",

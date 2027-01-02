@@ -64,6 +64,26 @@ test("a missing or invalid choice always starts in English, with the same select
   }
 });
 
+test("sign-in guidance follows the browser flow and the localized OCR section in My Account", () => {
+  const labels = {
+    en: ["window number","browser","OCR processing approval"],
+    fr: ["numéro de fenêtre","navigateur","Autorisation du traitement par OCR"],
+    es: ["número de ventana","navegador","Autorización del procesamiento por OCR"],
+    ar: ["رقم النافذة","المتصفّح","الموافقة على معالجة النصوص بالتعرّف الضوئي على الحروف (OCR)"],
+    he: ["מספר החלון","דפדפן","אישור עיבוד OCR"],
+  };
+  for (const locale of locales) {
+    const [windowNumber, browser, ocr] = labels[locale];
+    const hint = homeText(locale, "websiteHint"), account = accountText(locale, "browser");
+    assert.ok(hint.includes(windowNumber) && hint.includes(browser), locale);
+    assert.ok(account.includes(browser) && account.includes("EditorLM"), locale);
+    assert.doesNotMatch(hint + account, /Send sign-in code|Confirm in EditorLM|in English|en anglais|en inglés|باللغة الإنجليزية|באנגלית/);
+    for (const text of [sourceActionMessages.ocrApproval[locale], sourceFailureMessage(locale, "azure_ocr_consent_required")]) {
+      assert.ok(text.includes(accountText(locale, "myAccount")) && text.includes(ocr), locale);
+    }
+  }
+});
+
 test("both entry points render account states, guidance, trust gates and safe recovery in each direction", () => {
   for (const locale of locales) {
     const state = { workspaceOpen: true, initialized: false, interfaceLocale: locale };
@@ -74,7 +94,7 @@ test("both entry points render account states, guidance, trust gates and safe re
       checkDocument(panel, locale, true);
       if (accountState === "signed-out") for (const page of [welcome, panel]) {
         assert.ok(page.includes(homeText(locale, "signIn")));
-        assert.match(page, /Send sign-in code/);
+        assert.ok(page.includes(homeText(locale, "websiteHint")));
         assert.doesNotMatch(page, /type="(?:password|email)"/);
       }
     }
@@ -84,7 +104,6 @@ test("both entry points render account states, guidance, trust gates and safe re
     const account = accountPageHtml(locale, true);
     checkDocument(account, locale);
     assert.ok(account.includes(accountText(locale, "browser")));
-    assert.match(account, /Confirm in EditorLM/);
     assert.match(account, /data-action="sign-out" class="danger" disabled/);
     assert.doesNotMatch(account, /data-action="admin-dashboard"/);
     assert.match(accountPageHtml(locale, false, true), /data-action="admin-dashboard"/);
