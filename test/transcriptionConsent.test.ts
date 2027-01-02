@@ -28,7 +28,8 @@ function fixture(provider: TranscriptionProviderId = "openai", he = false) {
     detail: "", onPrompt: () => {}, onLatest: () => {}, onStatus: () => {},
   };
   const calls: { name: string; body: string; method: string; redirect: string }[] = [], links: string[] = [];
-  const controller = new AbortController(), expiry = new AbortController();
+  const controller = new AbortController();
+  let expiry = new AbortController();
   const session = {
     desktopSessionFile: () => env.EDITORLM_DESKTOP_SESSION_FILE,
     desktopSession: async (action: string) => {
@@ -99,9 +100,10 @@ function fixture(provider: TranscriptionProviderId = "openai", he = false) {
     "../transcription/transcriptionTools.js": { isCurrentTranscriptionSource: async () => state.source },
   }, { ...globals, AbortSignal: { timeout: () => expiry.signal, any: (signals: AbortSignal[]) => AbortSignal.any(signals) } });
   const ask = desktopTranscriptionConsent(account);
-  const request = (authorization = true) => ask({ projectRoot: "/p", sourceId: "sample", sourcePath: "sources/voice.wav", provider,
-    signal: controller.signal, authorized: authorization ? async () => state.access : undefined, mediaSha256: "a".repeat(64) });
-  return { request, state, calls, links, controller, workspace, window, env, account, other, deployment };
+  const request = (authorization = true, signal = controller.signal) => ask({ projectRoot: "/p", sourceId: "sample", sourcePath: "sources/voice.wav", provider,
+    signal, authorized: authorization ? async () => state.access : undefined, mediaSha256: "a".repeat(64) });
+  return { request, state, calls, links, controller, workspace, window, env, account, other, deployment,
+    expire: () => expiry.abort(), resetDeadline: () => { expiry = new AbortController(); } };
 }
 
 for (const provider of ["openai", "azure"] as const) {
@@ -176,6 +178,38 @@ test("A native modal may return focus shortly after the decision. Every other ch
     assert.equal(f.window.returned, undefined);
   }
 });
+
+
+for (const dialog of ["approval", "account link"] as const) for (const reason of ["timeout", "abort"] as const) {
+  test(`An unanswered ${dialog} releases its lock on ${reason} and ignores its late answer`, async () => {
+    const f = fixture();
+    let answer!: () => void;
+    const hold = (item: unknown) => new Promise(resolve => { answer = () => resolve(item); });
+    const { showWarningMessage, showInformationMessage } = f.window;
+    if (dialog === "approval") f.window.showWarningMessage = async (_t, _o, yes) => hold(yes);
+    else { f.state.failRead = true; f.window.showInformationMessage = async (_, item) => hold(item); }
+    const first = f.request();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(typeof answer, "function");
+    assert.equal(await f.request(), false, "one unresolved choice per controller");
+    if (reason === "abort") f.controller.abort();
+    else f.expire();
+    assert.equal(await Promise.race([first, new Promise(resolve => setImmediate(() => resolve("still waiting")))]), false);
+    f.window.showWarningMessage = showWarningMessage;
+    f.window.showInformationMessage = showInformationMessage;
+    f.state.failRead = false;
+    f.state.decision = "cancel";
+    f.resetDeadline();
+    assert.equal(await f.request(true, new AbortController().signal), false);
+    assert.equal(f.state.prompts, 1, "a new operation can reach its own decision");
+    const calls = f.calls.length;
+    answer();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(f.calls.length, calls);
+    assert.equal(f.state.decisions, 0);
+    assert.deepEqual(f.links, []);
+  });
+}
 
 test("Invalid context cannot present the native decision or fall back to workspace credentials", async () => {
   const unbound = fixture();
@@ -253,7 +287,7 @@ for (const at of ["start", "token", "admitted", "put token", "renewal"]) {
 }
 
 test("Revalidate permission after admission and token retrieval, including a transport retry", async () => {
-  for (const blocked of [1, 2]) {
+  for (const blocked of [1, 3]) {
     const { deployment, controller } = fixture();
     const { TranscriptionGatewayClient } = load("gateway/transcriptionGatewayClient", { "./serviceDeployment.js": deployment }, {});
     const events: string[] = [];
@@ -267,6 +301,76 @@ test("Revalidate permission after admission and token retrieval, including a tra
     let checks = 0;
     await assert.rejects(client.submit({ provider: "openai", jobId: "a".repeat(36), bytes: Buffer.of(0) },
       controller.signal, async () => { events.push("check"); if (++checks === blocked) throw Error("revoked"); }));
-    assert.deepEqual(events, ["token", "POST", "token", "check", ...(blocked === 1 ? [] : ["PUT", "refresh", "check"])]);
+    assert.deepEqual(events, ["token", "POST", "token", "check", ...(blocked === 1 ? [] : ["token", "check", "PUT", "refresh", "POST", "token", "check"])]);
   }
+});
+
+for (const scenario of ["401", "token rotated", "change during check", "different owner", "denied", "aborted", "revoked", "second 401", "changed twice", "admission 401"] as const) {
+  test(`Audio always requires admission under the exact current authorization: ${scenario}`, async () => {
+    const { deployment, controller } = fixture();
+    const { TranscriptionGatewayClient } = load("gateway/transcriptionGatewayClient", { "./serviceDeployment.js": deployment }, {});
+    const token = (n: number) => "mock." + Buffer.from(JSON.stringify({sub: scenario === "different owner" && n ? "other" : "owner"})).toString("base64url") + "." + n;
+    const id = "a".repeat(36);
+    const methods: string[] = [];
+    let identity = 0, checks = 0, refreshes = 0;
+    const client = new TranscriptionGatewayClient({
+      getActiveAccessToken: async (refresh: boolean) => {
+        if (refresh) { refreshes++; identity++; }
+        return token(identity);
+      },
+    }, async (url: string, init: any) => {
+      const admission = init.method === "POST";
+      assert.equal(url, "https://test.invalid/editorlm-transcription/v1/transcriptions/" + id + (admission ? "/admission" : ""));
+      assert.equal(init.headers["X-Transcription-Provider"], "azure");
+      assert.equal(init.headers.Authorization, "Bearer " + token(identity));
+      methods.push(init.method + identity);
+      if (admission) {
+        assert.equal(init.body, undefined);
+        if (!identity && scenario === "admission 401") return new Response(null, { status: 401 });
+        if (identity && scenario === "denied") return Response.json({code:"transcription_consent_required"}, {status:403});
+        if (identity && scenario === "aborted") controller.abort();
+        if (scenario === "token rotated" && !identity || scenario === "changed twice") identity++;
+        return Response.json({status:"admitted",balanceUnit:"microcredits"});
+      }
+      assert.equal(init.body.length, 1);
+      if (!identity || scenario === "second 401") return new Response(null, {status:401});
+      return Response.json({status:"running"});
+    });
+    const send = client.submit({provider:"azure",jobId:id,bytes:Buffer.of(0)}, controller.signal, async () => {
+      checks++;
+      if (scenario === "change during check" && !identity) identity++;
+      if (scenario === "revoked" && identity) throw Error("revoked");
+    });
+    if (["different owner", "denied", "aborted", "revoked", "second 401", "changed twice"].includes(scenario)) {
+      await assert.rejects(send, (error: any) => {
+        if (scenario === "denied") assert.equal(error.code, "transcription_consent_required");
+        if (scenario === "second 401") assert.equal(error.retryable, false);
+        return true;
+      });
+    } else assert.equal((await send).status, "running");
+    const rotated = ["token rotated","change during check","changed twice"].includes(scenario);
+    assert.deepEqual(methods, [
+      "POST0", ...(rotated || scenario === "admission 401" ? [] : ["PUT0"]),
+      ...(scenario === "different owner" ? [] : ["POST1"]),
+      ...(["different owner", "denied", "aborted", "revoked", "changed twice"].includes(scenario) ? [] : ["PUT1"]),
+    ]);
+    assert.equal(refreshes, rotated ? 0 : 1);
+    assert(checks >= methods.filter(m => m.startsWith("PUT")).length);
+  });
+}
+
+test("Losing local access during the final broker check prevents upload even with unchanged credentials", async () => {
+  const { deployment, controller } = fixture();
+  const { TranscriptionGatewayClient } = load("gateway/transcriptionGatewayClient", { "./serviceDeployment.js": deployment }, {});
+  let reads = 0;
+  const methods: string[] = [];
+  const client = new TranscriptionGatewayClient({
+    getActiveAccessToken: async () => { reads++; return "fixed"; },
+  }, async (_: string, init: any) => {
+    methods.push(init.method);
+    return Response.json(init.method === "PUT" ? {status:"running"} : {status:"admitted",balanceUnit:"microcredits"});
+  });
+  await assert.rejects(client.submit({provider:"openai",jobId:"b".repeat(36),bytes:Buffer.of(0)}, controller.signal,
+    async () => { if (reads >= 3) throw Error("revoked"); }), /revoked/);
+  assert.deepEqual(methods, ["POST"]);
 });

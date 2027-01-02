@@ -1,3 +1,4 @@
+import { accessTokenSubject } from "./accountIdentity.js";
 import { serviceDeployment } from "./serviceDeployment.js";
 import { boundedJson } from "./transportPolicy.js";
 import type { EditorLmGatewaySessionProvider } from "./embeddingGatewayClient.js";
@@ -17,12 +18,25 @@ const publicCodes = ["transcription_consent_required", "transcription_allowance_
 // A lost answer, an expired retention or a busy service are resolved by resubmitting the same job.
 const resubmit = new Set(["transcription_submission_unknown", "transcription_result_expired", "transcription_unavailable"]);
 
+const authorizationExpired = Symbol("transcription authorization expired");
+
 export class TranscriptionGatewayClient implements TranscriptionGateway {
   constructor(private readonly session: EditorLmGatewaySessionProvider, private readonly transport: typeof fetch = fetch) {}
 
+  private async accessToken(refresh: boolean, signal?: AbortSignal): Promise<string> {
+    signal?.throwIfAborted();
+    const token = await this.session.getActiveAccessToken(refresh).catch(() => {
+      signal?.throwIfAborted();
+      throw new TranscriptionGatewayError("transcription_unavailable", true);
+    });
+    signal?.throwIfAborted();
+    if (!token) throw new TranscriptionGatewayError("transcription_unavailable");
+    return token;
+  }
+
   private async send(id: string | null, method: string, suffix: string, signal: AbortSignal | undefined,
     body?: Uint8Array | string, headers: Record<string, string> = {}, refreshed = false,
-    beforeUpload?: () => Promise<void>): Promise<Record<string, unknown>> {
+    admittedSession?: string): Promise<Record<string, unknown>> {
     if (id !== null && !/^[a-f0-9-]{36}$/.test(id)) throw new TranscriptionGatewayError("transcription_request_invalid");
     let response: Response;
     const signals = [AbortSignal.timeout(20 * 60_000), ...(signal ? [signal] : [])];
@@ -30,13 +44,7 @@ export class TranscriptionGatewayClient implements TranscriptionGateway {
     const path = id === null ? "/v1/status" : `/v1/transcriptions/${id}${suffix}`;
     const pending = AbortSignal.any(signals);
     pending.throwIfAborted();
-    const token = await this.session.getActiveAccessToken(refreshed).catch(() => {
-      signal?.throwIfAborted();
-      throw new TranscriptionGatewayError("transcription_unavailable", true);
-    });
-    pending.throwIfAborted();
-    // Revalidate after both admission and token retrieval. A local denial is not a transport failure to retry.
-    if (beforeUpload) await beforeUpload();
+    const token = admittedSession ?? await this.accessToken(refreshed, pending);
     pending.throwIfAborted();
     try {
       response = await this.transport(origin + path, {
@@ -51,7 +59,8 @@ export class TranscriptionGatewayClient implements TranscriptionGateway {
     if (response.status === 401 && !refreshed) {
       await response.body?.cancel();
       pending.throwIfAborted();
-      return this.send(id, method, suffix, signal, body, headers, true, beforeUpload);
+      if (admittedSession !== undefined) throw authorizationExpired;
+      return this.send(id, method, suffix, signal, body, headers, true);
     }
     const value = await boundedJson(response, 16 * 1024 * 1024).catch(() => {
       throw new TranscriptionGatewayError("transcription_response_invalid", response.status >= 500);
@@ -96,15 +105,41 @@ export class TranscriptionGatewayClient implements TranscriptionGateway {
   }
 
   async submit(request: TranscriptionRequest, signal?: AbortSignal, beforeUpload?: () => Promise<void>): Promise<TranscriptionResponse> {
-    const provider = { "X-Transcription-Provider": request.provider };
-    // Consent and entitlement for the selected provider are confirmed before audio leaves the workspace.
-    const admission = await this.send(request.jobId, "POST", "/admission", signal, undefined, provider);
-    if (admission.status !== "admitted" || admission.balanceUnit !== "microcredits") throw new TranscriptionGatewayError("transcription_response_invalid");
-    signal?.throwIfAborted();
-    return this.reply(await this.send(request.jobId, "PUT", "", signal, request.bytes, {
-      ...provider, "Content-Type": request.mediaType, "X-Content-SHA256": request.sha256, "X-Recording-Id": request.recordingId,
-      "X-Audio-Duration-Ms": String(request.durationMs), ...(request.language ? { "X-Transcription-Language": request.language } : {}),
-    }, false, beforeUpload));
+    const { jobId, provider, bytes, mediaType, sha256, recordingId, durationMs, language } = request;
+    if (!/^[a-f0-9-]{36}$/.test(jobId)) throw new TranscriptionGatewayError("transcription_request_invalid");
+    const selection = { "X-Transcription-Provider": provider };
+    const upload = { ...selection, "Content-Type": mediaType, "X-Content-SHA256": sha256, "X-Recording-Id": recordingId,
+      "X-Audio-Duration-Ms": String(durationMs), ...(language ? { "X-Transcription-Language": language } : {}) };
+    // The admission and the audio form one operation. A refreshed token needs its own
+    // admission for this same recording, job and provider, even when the owner is unchanged.
+    const original = await this.accessToken(false, signal);
+    let token = original;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (token !== original) {
+        try {
+          if (accessTokenSubject(token) !== accessTokenSubject(original)) break;
+        } catch { break; } // An opaque replacement cannot establish continuity of the account.
+      }
+      try {
+        const admission = await this.send(jobId, "POST", "/admission", signal, undefined, selection, false, token);
+        if (admission.status !== "admitted" || admission.balanceUnit !== "microcredits")
+          throw new TranscriptionGatewayError("transcription_response_invalid");
+        const current = await this.accessToken(false, signal);
+        if (current !== token) { token = current; continue; }
+        if (beforeUpload) await beforeUpload();
+        // A source/permission check may outlive a token rotation. Recheck the broker,
+        // then enforce the local guard immediately before transmitting with the pinned token.
+        const checked = await this.accessToken(false, signal);
+        if (checked !== token) { token = checked; continue; }
+        if (beforeUpload) await beforeUpload();
+        return this.reply(await this.send(jobId, "PUT", "", signal, bytes, upload, false, token));
+      } catch (error) {
+        if (error !== authorizationExpired) throw error;
+        if (attempt) break;
+        token = await this.accessToken(true, signal);
+      }
+    }
+    throw new TranscriptionGatewayError("transcription_unavailable");
   }
 
   /** Recovers a result the gateway still retains, without sending audio again. */
