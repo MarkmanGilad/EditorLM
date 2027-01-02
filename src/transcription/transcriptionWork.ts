@@ -2,7 +2,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { AudioExtractor, extractedMediaType, silenceThresholdDb } from "./audioExtraction.js";
-import { TranscriptionGatewayError, type TranscriptionGateway } from "./provider.js";
+import { TranscriptionGatewayError, type TranscriptionGateway, type TranscriptionUploadGuard } from "./provider.js";
 import { planSegments, providerSegmentation } from "./segmentation.js";
 import {
   canonicalTranscript, piecesToSend, plannedTranscript, rebaseCorrections, withPieceResult,
@@ -53,6 +53,8 @@ export interface TranscriptionOutcome {
 
 type PieceJournal = {
   jobId: string; phase: "submitting" | "saved" | "acknowledged" | "acknowledge_refused"; resultSha256?: string; failures: number; retryAt: number;
+  /** False only while this job has never reached the audio transport or been found by a poll. */
+  remotePossible?: boolean;
   /** Retries of the settlement only; the result itself is already saved. */
   settleFailures?: number; settleRetryAt?: number; settleFailure?: string;
 };
@@ -79,13 +81,14 @@ export function transcriptionDirectory(projectRoot: string, recording: string): 
   return path.join(projectRoot, ".editorlm", "transcription-jobs", recording);
 }
 
-async function atomicWrite(target: string, content: string | Buffer): Promise<void> {
+async function atomicWrite(target: string, content: string | Buffer, beforeReplace?: () => Promise<void>): Promise<void> {
   await fs.mkdir(path.dirname(target), { recursive: true });
   const temporary = `${target}.${randomUUID()}.tmp`;
   const file = await fs.open(temporary, "wx", 0o600);
   try { await file.writeFile(content); await file.sync(); }
   finally { await file.close(); }
   try {
+    await beforeReplace?.();
     await fs.rename(temporary, target);
     if (process.platform !== "win32") {
       const directory = await fs.open(path.dirname(target), "r");
@@ -97,6 +100,17 @@ async function atomicWrite(target: string, content: string | Buffer): Promise<vo
 async function readJson<T>(file: string): Promise<T | undefined> {
   try { return JSON.parse(await fs.readFile(file, "utf8")) as T; }
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
+}
+
+/** A retry timestamp alone does not establish that any audio left this project. */
+export async function hasRemotePiece(directory: string): Promise<boolean> {
+  for (const name of await fs.readdir(directory)) {
+    if (!/^piece-\d{5}\.json$/.test(name)) continue;
+    const journal = await readJson<PieceJournal>(path.join(directory, name));
+    // A lost transport response or an older journal without this evidence remains protected.
+    if (journal && (journal.phase !== "submitting" || journal.remotePossible !== false)) return true;
+  }
+  return false;
 }
 
 function inside(root: string, relative: string): string {
@@ -116,7 +130,8 @@ export class TranscriptionWorker {
    * One bounded advance per wake: plan the recording, send every missing piece, save each
    * result durably before acknowledging it, then publish the transcript. Re-entrant after any crash.
    */
-  async advance(job: TranscriptionJob, signal?: AbortSignal, onFirstSaved?: () => Promise<void>): Promise<TranscriptionOutcome> {
+  async advance(job: TranscriptionJob, signal?: AbortSignal, onFirstSaved?: () => Promise<void>,
+    beforePublish?: () => Promise<void>): Promise<TranscriptionOutcome> {
     const recording = recordingId(job);
     const directory = transcriptionDirectory(job.projectRoot, recording);
     const media = inside(job.projectRoot, job.sourcePath);
@@ -140,11 +155,19 @@ export class TranscriptionWorker {
       const journalFile = path.join(directory, `piece-${String(piece.index).padStart(5, "0")}.json`);
       const resultFile = path.join(directory, `piece-${String(piece.index).padStart(5, "0")}.result.json`);
       const journal = await readJson<PieceJournal>(journalFile)
-        ?? { jobId: derivedId("editorlm-piece-v1", recording, String(piece.index), String(piece.startMs), String(piece.endMs)), phase: "submitting" as const, failures: 0, retryAt: 0 };
+        ?? { jobId: derivedId("editorlm-piece-v1", recording, String(piece.index), String(piece.startMs), String(piece.endMs)), phase: "submitting" as const, remotePossible: false, failures: 0, retryAt: 0 };
       if (journal.retryAt > this.now()) { deferred ??= new TranscriptionDeferred(journal.retryAt); continue; }
       try {
         if (journal.phase === "submitting") {
-          const response = await this.recoverOrSubmit(job, recording, journal.jobId, media, piece, directory, signal);
+          // Persist uncertainty immediately before transport. A cancelled or interrupted PUT
+          // must be recovered by this same job id, even in a different extension host.
+          const markRemote: TranscriptionUploadGuard = async stage => {
+            if (stage === "check" || journal.remotePossible !== false) return;
+            journal.remotePossible = true;
+            await atomicWrite(journalFile, JSON.stringify(journal));
+          };
+          const response = await this.recoverOrSubmit(job, recording, journal.jobId, media, piece, directory, markRemote, signal);
+          journal.remotePossible = true;
           if (response.status !== "succeeded") {
             journal.retryAt = this.now() + 5_000;
             await atomicWrite(journalFile, JSON.stringify(journal));
@@ -193,7 +216,8 @@ export class TranscriptionWorker {
     // Results are durable in the workspace: only now is the gateway asked to settle and delete them.
     // This runs for every saved piece, including ones settled unsuccessfully on an earlier run.
     const settleRetryAt = await this.settle(directory, signal);
-    const outcome = { ...await this.publish(job, directory, transcript), settlementPending: settleRetryAt !== undefined };
+    if (deferred && transcript.pieces.every(piece => piece.status === "pending")) throw deferred;
+    const outcome = { ...await this.publish(job, directory, transcript, beforePublish), settlementPending: settleRetryAt !== undefined };
     if (deferred && !outcome.complete) throw deferred;
     return outcome;
   }
@@ -229,7 +253,7 @@ export class TranscriptionWorker {
   }
 
   private async recoverOrSubmit(job: TranscriptionJob, recording: string, jobId: string, media: string,
-    piece: { index: number; startMs: number; endMs: number }, directory: string, signal?: AbortSignal) {
+    piece: { index: number; startMs: number; endMs: number }, directory: string, markRemote: TranscriptionUploadGuard, signal?: AbortSignal) {
     // A result retained after a lost answer is recovered without sending audio again.
     try {
       // A running job already owns the upload. Only an explicit recoverable absence permits another submit.
@@ -237,13 +261,14 @@ export class TranscriptionWorker {
     } catch (error) {
       if (!(error instanceof TranscriptionGatewayError)) throw error;
       if (!["transcription_request_not_found", "transcription_result_expired", "transcription_submission_unknown"].includes(error.code)) throw error;
+      if (error.code !== "transcription_request_not_found") await markRemote();
     }
     const output = path.join(directory, `piece-${String(piece.index).padStart(5, "0")}.${randomUUID()}.flac`);
     try {
       await this.extractor.extractPiece(media, piece, output, signal).catch(() => { throw new MediaNotTranscribable("unreadable_media"); });
       const bytes = await fs.readFile(output);
       return await this.gateway.submit({ jobId, recordingId: recording, provider: job.provider, bytes, sha256: sha(bytes),
-        mediaType: extractedMediaType, durationMs: piece.endMs - piece.startMs, ...(job.language ? { language: job.language } : {}) }, signal);
+        mediaType: extractedMediaType, durationMs: piece.endMs - piece.startMs, ...(job.language ? { language: job.language } : {}) }, signal, markRemote);
     } finally { await fs.unlink(output).catch(() => {}); }
   }
 
@@ -252,7 +277,8 @@ export class TranscriptionWorker {
    * cannot lose an edit. Comparison transcripts are written but never read back as corrections.
    * Edits are read only from a file that names this exact recording version and provider.
    */
-  private async publish(job: TranscriptionJob, directory: string, transcript: Transcript): Promise<Omit<TranscriptionOutcome, "settlementPending">> {
+  private async publish(job: TranscriptionJob, directory: string, transcript: Transcript,
+    beforePublish?: () => Promise<void>): Promise<Omit<TranscriptionOutcome, "settlementPending">> {
     const visiblePath = job.purpose === "active" ? visibleTranscriptPath(job.sourcePath) : comparisonTranscriptPath(job.sourcePath, job.provider);
     const visibleFile = inside(job.projectRoot, visiblePath);
     const stateFile = visibleStateFile(directory, visiblePath);
@@ -261,9 +287,14 @@ export class TranscriptionWorker {
     let corrections = await readJson<TextCorrections>(correctionsFile) ?? { mediaSha256: transcript.mediaSha256, provider: transcript.provider, bySegment: {} };
     let rejected: RejectedEdit[] = [];
     let previousVersionCopy: string | undefined;
-    let current: string | undefined;
-    try { current = await fs.readFile(visibleFile, "utf8"); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+    // Check the original identity after settlement, before touching any visible transcript.
+    // Read the editor's latest version only after this potentially lengthy source check.
+    await beforePublish?.();
+    const readVisible = () => fs.readFile(visibleFile, "utf8").catch(error => {
+      if (error.code !== "ENOENT") throw error;
+      return undefined;
+    });
+    const current = await readVisible();
     const userEdited = current !== undefined && (!state || sha(current) !== state.renderedSha256);
     if (job.purpose === "active" && current !== undefined && userEdited) {
       const marker = readRecordingMarker(current);
@@ -282,7 +313,9 @@ export class TranscriptionWorker {
     // Active: edits were absorbed into corrections, so re-rendering keeps them. Comparison: never
     // overwrite a file the user changed, because its edits are not read back.
     if (!rejected.length && !(job.purpose === "comparison" && userEdited)) {
-      if (current !== rendered) await atomicWrite(visibleFile, rendered);
+      if (current !== rendered) await atomicWrite(visibleFile, rendered, async () => {
+        if (await readVisible() !== current) throw new Error("transcription_visible_edits_unresolved");
+      });
       await atomicWrite(stateFile, JSON.stringify({ renderedSha256: sha(rendered) }));
     }
     const pending = transcript.pieces.some(piece => piece.status === "pending" || piece.status === "failed" || piece.status === "unclear_audio");
@@ -357,9 +390,9 @@ export class TranscriptionWorker {
       const before = await this.publishSaved({ ...previous, purpose: "active" });
       if (before?.rejectedEdits.length) throw new Error("transcription_visible_edits_unresolved");
       if (before) {
-        const rebased = rebaseCorrections(before.transcript, before.corrections, nextTranscript);
-        review = rebased.review;
-        await atomicWrite(path.join(nextDirectory, "corrections.json"), JSON.stringify(rebased.corrections));
+        // Each directory already owns the corrections for this exact media version and provider.
+        // A change of provider yields review items only. Its empty rebase must not erase prior edits.
+        review = rebaseCorrections(before.transcript, before.corrections, nextTranscript).review;
         await atomicWrite(path.join(nextDirectory, "corrections-review.json"), JSON.stringify(review));
       }
     }

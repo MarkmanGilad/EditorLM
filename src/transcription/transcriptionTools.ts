@@ -4,10 +4,10 @@ import { AudioExtractor, ffmpegRunner } from "./audioExtraction.js";
 import { readSourceRegistry, safeProjectFile, fileSha256 } from "../sources/sourceRegistry.js";
 import { cancelPendingTranscriptions as cancelRequests, runTranscriptionRequest, pinTranscriptionAccess, withRecordingLock, type RequestControl, type RequestDecisions, type TranscriptionHooks } from "./transcriptionRequests.js";
 export type { TranscriptionHooks } from "./transcriptionRequests.js";
-import { TranscriptionGatewayError, type TranscriptionGateway } from "./provider.js";
+import { TranscriptionGatewayError, type TranscriptionGateway, type TranscriptionUploadGuard } from "./provider.js";
 import { isTranscriptionProvider, type Transcript, type TranscriptionProviderId } from "./transcriptModel.js";
 import { activeTranscriptionProvider, transcriptionProviderChoice, readTranscriptionSettings, setActiveTranscriptionProvider, setDefaultTranscriptionProvider } from "./transcriptionSettings.js";
-import { MediaNotTranscribable, TranscriptionDeferred, TranscriptionWorker, recordingId, transcriptionDirectory, type TranscriptionJob, type TranscriptionOutcome } from "./transcriptionWork.js";
+import { hasRemotePiece, MediaNotTranscribable, TranscriptionDeferred, TranscriptionWorker, recordingId, transcriptionDirectory, type TranscriptionJob, type TranscriptionOutcome } from "./transcriptionWork.js";
 import type { TranscriptLocale } from "./visibleTranscript.js";
 
 export const providerNames: Record<TranscriptionProviderId, string> = { openai: "OpenAI", azure: "Microsoft Azure" };
@@ -133,7 +133,12 @@ async function recordedProvider(source: TranscriptionSource): Promise<Transcript
   const published = record?.lastProcessed;
   if (published?.sourceSha256 === source.mediaSha256 && published.transcription) return published.transcription.provider;
   const pinned = (await readTranscriptionSettings(projectRoot)).activeBySource[sourcePath];
-  return pinned && await hasSavedRecording(source, pinned) ? pinned : undefined;
+  if (pinned && await hasSavedRecording(source, pinned)) return pinned;
+  // Cancellation may have interrupted an admitted upload before the first result was pinned.
+  for (const candidate of ["openai", "azure"] as const) {
+    if (candidate !== pinned && await hasSavedRecording(source, candidate)) return candidate;
+  }
+  return undefined;
 }
 
 async function hasSavedRecording(source: TranscriptionSource, provider: TranscriptionProviderId): Promise<boolean> {
@@ -147,7 +152,7 @@ async function hasSavedRecording(source: TranscriptionSource, provider: Transcri
   if (transcript.sourceId !== source.sourceId || transcript.mediaSha256 !== source.mediaSha256 || transcript.provider !== provider)
     throw new TranscriptionToolError("transcription_request_invalid", "The saved recording does not match this source.");
   return transcript.pieces.some(p => p.status !== "pending" && p.status !== "failed")
-    || (await fs.readdir(directory)).some(name => /^piece-\d{5}\.json$/.test(name));
+    || await hasRemotePiece(directory);
 }
 
 const estimates = new Map<string, { key: string; expires: number }>();
@@ -198,7 +203,8 @@ export async function transcribeSource(source: TranscriptionSource, options: Tra
   if (!session) throw new TranscriptionToolError("transcription_unavailable", "Sign in to EditorLM and retry.");
   const permissions = hooks;
   const confirmed = options.confirmCost === true;
-  return runTranscriptionRequest(request, confirmed, options, permissions, async (signal, check, decisions) => {
+  const changed = { status: "failed", code: "transcription_source_changed", complete: false };
+  const reply = await runTranscriptionRequest(request, confirmed, options, permissions, async (signal, check, decisions) => {
     const cancelled = { status: "cancelled", complete: false };
     const current = async () => {
       await check();
@@ -229,9 +235,15 @@ export async function transcribeSource(source: TranscriptionSource, options: Tra
     const guarded: TranscriptionGateway = {
       poll: async id => { await check(); return session.poll(id, signal); },
       acknowledge: async (id, digest) => { await check(); return session.acknowledge(id, digest, signal); },
-      submit: async piece => {
+      submit: async (piece, _signal, markRemote) => {
+        const admitted: TranscriptionUploadGuard = async stage => {
+          await beforeUpload();
+          if (stage === "check") return;
+          await markRemote?.(stage);
+          await beforeUpload();
+        };
         await beforeUpload();
-        try { return await session.submit(piece, signal, beforeUpload); }
+        try { return await session.submit(piece, signal, admitted); }
         catch (error) {
           if (!(error instanceof TranscriptionGatewayError) || error.code !== "transcription_consent_required"
               || decisions.askedForConsent || !permissions.requestConsent) throw error;
@@ -248,33 +260,40 @@ export async function transcribeSource(source: TranscriptionSource, options: Tra
           if (granted !== true || consentSignal.aborted) throw error;
           if (!await current()) throw new TranscriptionToolError("transcription_source_changed", "Check the recording before retrying.");
           // The UI cannot admit audio. Repeat the normal server admission with this exact job and provider.
-          return session.submit(piece, signal, beforeUpload);
+          return session.submit(piece, signal, admitted);
         }
       },
     };
     try {
+      const beforePublish = async () => {
+        if (!await current()) throw new TranscriptionToolError("transcript_stale", "Check the recording before retrying.");
+      };
       const onFirstSaved = purpose === "active" && !pinned ? async () => {
-        await check();
+        if (!await current()) return;
         await setActiveTranscriptionProvider(source.projectRoot, source.sourcePath, selected);
       } : undefined;
-      const outcome = await new TranscriptionWorker(guarded, await extractor()).advance(request, signal, onFirstSaved);
+      const outcome = await new TranscriptionWorker(guarded, await extractor()).advance(request, signal, onFirstSaved, beforePublish);
       await check();
       const firstFailure = outcome.transcript.pieces.find(p => p.status === "failed");
       const hasText = outcome.transcript.segments.length > 0;
       const status = !hasText ? (firstFailure ? "failed" : "no_speech") : outcome.complete ? "transcribed" : "partial";
       const result = { status, ...summary(outcome), ...(firstFailure ? { code: firstFailure.failureReason } : {}) };
-      if (purpose === "comparison" || !hasText) return result;
+      if (purpose === "comparison" || !hasText) return await current() ? result : changed;
       const other = selected === "openai" ? "azure" : "openai";
       // Only suggest a genuinely new alternative. An unreadable history is not evidence of absence.
       const alreadyTried = await hasSavedRecording(source, other).catch(() => true);
       await check();
       await setActiveTranscriptionProvider(source.projectRoot, source.sourcePath, selected);
       await check();
-      return { ...result, ...(!alreadyTried ? { alternativeProvider: other } : {}), ...await publish?.(result) };
+      const publication = await publish?.(result);
+      return await current() ? { ...result, ...(!alreadyTried ? { alternativeProvider: other } : {}), ...publication } : changed;
     } catch (error) {
       await check();
+      if (error instanceof Error && "code" in error && error.code === "transcript_stale") return changed;
       if (error instanceof TranscriptionDeferred) {
-        if (purpose === "active") await setActiveTranscriptionProvider(source.projectRoot, source.sourcePath, selected);
+        if (!await current()) return changed;
+        if (purpose === "active" && await hasSavedRecording(source, selected))
+          await setActiveTranscriptionProvider(source.projectRoot, source.sourcePath, selected);
         return { status: "pending", retryAt: new Date(error.retryAt).toISOString() };
       }
       if (error instanceof TranscriptionGatewayError && error.code === "transcription_consent_required") {
@@ -287,6 +306,10 @@ export async function transcribeSource(source: TranscriptionSource, options: Tra
       throw error;
     }
   });
+  // A completed reply may have been waiting for its consumer after an earlier pending response.
+  if (options.resumeId && ["transcribed", "partial", "no_speech", "confirmation_required"].includes(String(reply.status))
+      && !await isCurrentTranscriptionSource(source)) return changed;
+  return reply;
 }
 
 /** Makes a finished comparison transcript the searched and cited one. Nothing is sent again. */

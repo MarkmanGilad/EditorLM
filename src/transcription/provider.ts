@@ -23,10 +23,13 @@ export type TranscriptionResponse =
  */
 export type TranscriptionRates = Record<TranscriptionProviderId, string | null>;
 
+/** A local recheck grants no upload. A guard called with no stage is the final pre-transport guard. */
+export type TranscriptionUploadGuard = (stage?: "check" | "dispatch") => Promise<void>;
+
 export interface TranscriptionGateway {
   /** Enabled rates from the account gateway, in integer microcredits per audio minute. */
   creditRates?(signal?: AbortSignal): Promise<TranscriptionRates>;
-  submit(request: TranscriptionRequest, signal?: AbortSignal, beforeUpload?: () => Promise<void>): Promise<TranscriptionResponse>;
+  submit(request: TranscriptionRequest, signal?: AbortSignal, beforeUpload?: TranscriptionUploadGuard): Promise<TranscriptionResponse>;
   /** Recovers a result the gateway still retains, without sending audio again. */
   poll(jobId: string, signal?: AbortSignal): Promise<TranscriptionResponse>;
   acknowledge(jobId: string, resultSha256: string, signal?: AbortSignal): Promise<{ status: "acknowledged" }>;

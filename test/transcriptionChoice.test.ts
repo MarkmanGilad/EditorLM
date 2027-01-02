@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { loadSearchSources } from "../src/embedding/projectCorpus.js";
+import { chunkSource } from "../src/embedding/chunker.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { tmpdir } from "node:os";
@@ -11,7 +15,7 @@ import { AudioExtractor, type FfmpegRunner } from "../src/transcription/audioExt
 import { TranscriptionGatewayError, type TranscriptionGateway, type TranscriptionRequest, type TranscriptionResponse } from "../src/transcription/provider.js";
 import { readTranscriptionSettings, setActiveTranscriptionProvider, setDefaultTranscriptionProvider } from "../src/transcription/transcriptionSettings.js";
 import * as tools from "../src/transcription/transcriptionTools.js";
-import { TranscriptionDeferred, TranscriptionWorker } from "../src/transcription/transcriptionWork.js";
+import { recordingId, transcriptionDirectory, TranscriptionDeferred, TranscriptionWorker } from "../src/transcription/transcriptionWork.js";
 
 const source = "sources/recording.webm";
 const file = "work/transcripts/recording.webm.md";
@@ -34,7 +38,7 @@ class Gateway implements TranscriptionGateway {
     if (this.mode === "running") return { status: "running" };
     throw new TranscriptionGatewayError("transcription_request_not_found");
   }
-  async submit(request: TranscriptionRequest, _signal?: AbortSignal, beforeUpload?: () => Promise<void>): Promise<TranscriptionResponse> {
+  async submit(request: TranscriptionRequest, _signal?: AbortSignal, beforeUpload?: (stage?: "check" | "dispatch") => Promise<void>): Promise<TranscriptionResponse> {
     this.admissions.push(request);
     if (this.mode === "denied") throw new TranscriptionGatewayError("transcription_consent_required");
     if (this.mode === "failed") throw new TranscriptionGatewayError("transcription_provider_failed");
@@ -249,15 +253,15 @@ test("a delayed request returns a bound handle. Another provider cannot steal it
     assert.equal(waiting.status, "pending");
     assert.match(waiting.resumeId, /^[a-f0-9-]{36}$/);
     assert.equal((await transcribe({ provider: "openai" })).status, "transcription_busy");
-    assert.equal((await transcribe({ provider: "openai", resumeId: waiting.resumeId })).status, "cancelled");
-    assert.equal((await transcribe({ ...active, resumeId: "invalid" })).status, "cancelled");
+    assert.equal((await transcribe({ provider: "openai", resumeId: waiting.resumeId })).code, "transcription_request_not_found");
+    assert.equal((await transcribe({ ...active, resumeId: "invalid" })).code, "transcription_request_not_found");
     assert.equal(gateway.admissions.length, 1);
     gateway.mode = "ok";
     release(true);
     const completed = await transcribe({ ...active, resumeId: waiting.resumeId });
     assert.equal(completed.status, "transcribed");
     assert.equal(completed.provider, "azure");
-    assert.equal((await transcribe({ ...active, resumeId: waiting.resumeId })).status, "cancelled");
+    assert.equal((await transcribe({ ...active, resumeId: waiting.resumeId })).code, "transcription_request_not_found");
     assert.equal(gateway.sent.length, 1);
     assert.equal(prompts, 1);
     const pollCount = gateway.polls;
@@ -335,7 +339,7 @@ test("a delayed rejection cannot reopen consent on a status check or any subsequ
     rejectChoice();
     assert.equal((await transcribe(resume)).status, "consent_required");
     await tools.transcriptionStatus(root);
-    assert.equal((await transcribe(resume)).status, "cancelled");
+    assert.equal((await transcribe(resume)).code, "transcription_request_not_found");
     assert.equal(prompts, 1);
     assert.equal(gateway.admissions.length, 1);
     assert.equal(gateway.sent.length, 0);
@@ -421,4 +425,261 @@ test("a blocked comparison cannot reuse the first estimate on a new request afte
     assert.equal((await transcribe(approved)).status, "confirmation_required");
     assert.equal(prompts, 1);
     assert.deepEqual(gateway.sent.map(r => r.provider), ["openai"]);
+  }));
+
+async function afterUnlock(root: string) {
+  const directory = path.join(root, ".editorlm", "state");
+  for (let n = 0; n < 200; n++) {
+    if (!(await fs.readdir(directory)).some(name => name.startsWith("transcribe-") && name.endsWith(".lock"))) {
+      await new Promise(resolve => setImmediate(resolve));
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.fail("The recording lock was not released.");
+}
+
+test("a recording lock excludes a separate host and cancellation by handle stops late consent without optional comparison fields", () =>
+  fixture(async ({ root, gateway, setup, transcribe }) => {
+    await transcribe({ provider: "openai" });
+    let release!: (granted: boolean) => void;
+    const modal = new Promise<boolean>(resolve => { release = resolve; });
+    let observed!: AbortSignal;
+    setup(async request => { observed = request.signal; return modal; });
+    gateway.mode = "denied";
+    const other = { provider: "azure", purpose: "comparison", language: "he" };
+    assert.equal((await transcribe(other)).status, "confirmation_required");
+    const waiting = await transcribe({ ...other, confirmCost: true });
+    assert.equal(waiting.status, "pending");
+    try {
+      const competing = await promisify(execFile)(process.execPath, ["-e", [
+        "const tool = require(process.argv[1]);",
+        "const root = process.argv[2], source = process.argv[3];",
+        "const service = require(process.argv[4]);",
+        "tool.configureTranscription(new Proxy({}, {get: () => () => { throw Error('unexpected gateway call'); }}));",
+        "new service.ManagedToolService(root, async () => {}).transcribeSource(source, {provider:'openai'})",
+        "  .then(r => console.log(r.status)).finally(() => service.disposeSourceProcessingQueues());",
+      ].join("\n"), require.resolve("../src/transcription/transcriptionTools.js"), root, source,
+        require.resolve("../src/tools/managedToolService.js")],
+      { timeout: 8_000, windowsHide: true, env: { SystemRoot: process.env.SystemRoot, TEMP: tmpdir(), TMP: tmpdir() } });
+      assert.equal(competing.stdout.trim(), "transcription_busy");
+      const stop = { provider: "azure", resumeId: waiting.resumeId, cancel: true };
+      const wrong = await transcribe({ ...stop, provider: "openai" });
+      const foreign = await transcribe({ ...stop, resumeId: "another-operation" });
+      const mismatch = await transcribe({ provider: "azure", resumeId: waiting.resumeId });
+      const notAborted = !observed.aborted;
+      const stopped = await transcribe(stop);
+      gateway.mode = "ok";
+      release(true);
+      await afterUnlock(root);
+      assert.equal(stopped.status, "cancelled");
+      assert.equal(notAborted, true);
+      assert.equal(observed.aborted, true);
+      assert.deepEqual(gateway.sent.map(r => r.provider), ["openai"]);
+      assert.deepEqual([wrong.status, foreign.status, mismatch.status], ["failed", "failed", "failed"]);
+      assert.equal((await transcribe(stop)).status, "failed");
+    } finally { release(false); }
+  }));
+
+test("a late rejection survives the pending reply as a sanitized terminal failure without a second request", () =>
+  fixture(async ({ root, gateway, transcribe }) => {
+    let fail!: (reason: Error) => void;
+    gateway.submit = async piece => {
+      gateway.admissions.push(piece);
+      return new Promise<TranscriptionResponse>((_, reject) => { fail = reject; });
+    };
+    const waiting = await transcribe({ provider: "openai" });
+    assert.equal(waiting.status, "pending");
+    fail(new Error("synthetic-secret raw error /private/fixture.mp3"));
+    await afterUnlock(root);
+    const continuation = { provider: "openai", resumeId: waiting.resumeId };
+    const reply = await transcribe(continuation);
+    assert.equal(reply.status, "failed");
+    assert.equal(reply.complete, false);
+    assert.equal(reply.code, "transcription_failed");
+    assert.doesNotMatch(JSON.stringify(reply), /synthetic-secret|raw error|private|fixture/);
+    assert.equal((await transcribe(continuation)).status, "failed");
+    assert.equal(gateway.admissions.length, 1);
+    assert.equal(gateway.sent.length, 0);
+  }));
+
+test("round trips restore each provider's own corrections in the visible file, canonical text and searchable chunks", () =>
+  fixture(async ({ root, gateway, service, transcribe }) => {
+    const visible = path.join(root, file);
+    const check = async (which: string, absent: string) => {
+      const record = (await readSourceRegistry(root)).sources[source]!;
+      assert.equal(record.lastProcessed?.transcription?.provider, which);
+      const text = await fs.readFile(path.join(root, record.lastProcessed!.parsedTextPath), "utf8");
+      const searchable = await loadSearchSources(root, [source]);
+      assert.equal(searchable.sources.length, 1);
+      assert.equal(searchable.excluded.length, 0);
+      const chunks = chunkSource(searchable.sources[0]!);
+      for (const content of [text, await fs.readFile(visible, "utf8"), searchable.sources[0]!.text, chunks.map(c => c.text).join(" ")]) {
+        assert.ok(content.includes(which + " corrected"), which);
+        assert.ok(!content.includes(absent + " corrected"), absent);
+      }
+    };
+    const correct = async (which: string) => {
+      await fs.writeFile(visible, (await fs.readFile(visible, "utf8")).replace(which + " original", which + " corrected"));
+      assert.equal((await service.applyTranscriptEdits(file)).status, "applied");
+    };
+    await transcribe({ provider: "openai" });
+    await correct("openai");
+    const other = { provider: "azure", purpose: "comparison" };
+    await transcribe(other);
+    await transcribe({ ...other, confirmCost: true });
+    await check("openai", "azure");
+    const swapped = await service.selectActiveTranscript(source, "azure") as any;
+    assert.deepEqual(swapped.correctionsForReview.map((r: any) => r.text), ["openai corrected"]);
+    assert.doesNotMatch(await fs.readFile(visible, "utf8"), /openai corrected/);
+    await correct("azure");
+    await check("azure", "openai");
+    for (const [which, prior] of [["openai", "azure"], ["azure", "openai"]]) {
+      const result = await service.selectActiveTranscript(source, which) as any;
+      assert.deepEqual(result.correctionsForReview.map((r: any) => r.text), [prior + " corrected"]);
+      await check(which!, prior!);
+    }
+    assert.equal(gateway.sent.length, 2);
+  }));
+
+for (const purpose of ["active", "comparison"]) {
+  test("replacement during provider reply never publishes obsolete " + purpose + " text or damages edits", () =>
+    fixture(async ({ root, gateway, transcribe }) => {
+      const original = path.join(root, source);
+      const visible = path.join(root, file);
+      const request = purpose === "active" ? { provider: "openai" } : { provider: "azure", purpose, confirmCost: true };
+      if (purpose === "comparison") {
+        await transcribe({ provider: "openai" });
+        await fs.writeFile(visible, (await fs.readFile(visible, "utf8")).replace("openai original", "user edit"));
+        await transcribe({ provider: "azure", purpose });
+      }
+      const previous = purpose === "comparison" ? await fs.readFile(visible, "utf8") : undefined;
+      const initial = gateway.submit.bind(gateway);
+      gateway.submit = async (...args) => {
+        const result = await initial(...args);
+        await fs.writeFile(original, "next media");
+        return result;
+      };
+      const reply = await transcribe(request);
+      assert.equal(reply.status, "failed");
+      assert.equal(reply.code, "transcription_source_changed");
+      assert.equal(reply.publication, undefined);
+      assert.equal(reply.visibleTranscript, undefined);
+      assert.equal(await fs.readFile(visible, "utf8").catch(() => undefined), previous);
+      assert.deepEqual(await fs.readdir(path.join(root, "work/transcripts/compare")).catch(() => []), []);
+      assert.equal((await readTranscriptionSettings(root)).activeBySource[source], purpose === "comparison" ? "openai" : undefined);
+      assert.equal((await loadSearchSources(root, [source])).sources.length, 0);
+      assert.equal(gateway.acks, purpose === "active" ? 1 : 2);
+      gateway.submit = initial;
+      await fs.writeFile(original, "test media");
+      if (purpose === "comparison") await transcribe({ provider: "azure", purpose });
+      const recovered = await transcribe(request);
+      assert.equal(recovered.status, "transcribed");
+      assert.equal(gateway.sent.length, purpose === "active" ? 1 : 2);
+    }));
+}
+
+test("failure in the initial poll does not pin a provider or require a comparison after cancelling", () =>
+  fixture(async ({ root, gateway, transcribe }) => {
+    const poll = gateway.poll.bind(gateway);
+    gateway.poll = async () => { throw new TranscriptionGatewayError("transcription_unavailable", true); };
+    const waiting = await transcribe({ provider: "openai", language: "he" });
+    assert.equal(waiting.status, "pending");
+    assert.equal(gateway.sent.length, 0);
+    assert.equal((await transcribe({ provider: "openai", language: "he", cancel: true, resumeId: waiting.resumeId })).status, "cancelled");
+    gateway.poll = poll;
+    const next = await transcribe({ provider: "azure" });
+    assert.equal(next.status, "transcribed");
+    assert.equal(next.provider, "azure");
+    assert.equal(next.alternativeProvider, "openai");
+    assert.equal((await readTranscriptionSettings(root)).activeBySource[source], "azure");
+    assert.deepEqual(gateway.sent.map(item => item.provider), ["azure"]);
+  }));
+
+for (const phase of ["admission", "token check only", "uncertain upload", "running job"]) {
+  test("cancelling a pending request correctly distinguishes " + phase + " from other phases", () =>
+    fixture(async ({ gateway, transcribe, root }) => {
+      const submit = gateway.submit.bind(gateway);
+      const reachedTransport = phase === "uncertain upload" || phase === "running job";
+      gateway.submit = async (piece, _signal, beforeUpload) => {
+        if (phase !== "admission") await beforeUpload?.("check");
+        if (reachedTransport) {
+          await beforeUpload?.("dispatch");
+          gateway.sent.push(piece);
+        }
+        if (phase === "running job") return { status: "running" };
+        throw new TranscriptionGatewayError("transcription_unavailable", true);
+      };
+      const waiting = await transcribe({ provider: "openai" });
+      assert.equal(waiting.status, "pending");
+      assert.equal((await transcribe({ provider: "openai", cancel: true, resumeId: waiting.resumeId })).status, "cancelled");
+      gateway.submit = submit;
+      const next = await transcribe({ provider: "azure" });
+      assert.equal(next.status, reachedTransport ? "comparison_required" : "transcribed");
+      assert.equal(gateway.sent.length, 1);
+      assert.equal(gateway.sent[0]!.provider, reachedTransport ? "openai" : "azure");
+      assert.equal((await readTranscriptionSettings(root)).activeBySource[source], gateway.sent[0]!.provider);
+    }));
+}
+
+test("completion check detects a replacement after publication callback and never returns stale success", () =>
+  fixture(async ({ gateway, root }) => {
+    const item = (await readSourceRegistry(root)).sources[source]!;
+    const result = await tools.transcribeSource({ projectRoot: root, sourcePath: source, mediaSha256: item.sourceSha256!,
+      sourceId: item.sourceId!, locale: "en" }, { provider: "openai" }, async () => {
+        await fs.writeFile(path.join(root, source), "next media");
+        return { publication: { complete: true } };
+      });
+    assert.equal(result.status, "failed");
+    assert.equal(result.code, "transcription_source_changed");
+    assert.equal(result.visibleTranscript, undefined);
+    assert.equal(result.publication, undefined);
+    assert.equal(gateway.sent.length, 1);
+  }));
+
+test("a visible edit made during the final source check is included before any transcript rewrite", () =>
+  fixture(async ({ root, transcribe, gateway }) => {
+    await transcribe({ provider: "openai" });
+    const item = (await readSourceRegistry(root)).sources[source]!;
+    const visible = path.join(root, file);
+    const text = await fs.readFile(visible, "utf8");
+    await fs.writeFile(visible, text.replace("openai original", "earlier edit"));
+    const outcome = await new TranscriptionWorker(gateway, new AudioExtractor(media)).advance({
+      projectRoot: root, sourcePath: source, mediaSha256: item.sourceSha256!, sourceId: item.sourceId!,
+      locale: "en", purpose: "active", provider: "openai",
+    }, undefined, undefined, async () => { await fs.writeFile(visible, text.replace("openai original", "latest edit")); });
+    assert.match(await fs.readFile(visible, "utf8"), /latest edit/);
+    assert.match(outcome.canonical.text, /latest edit/);
+    assert.equal(gateway.sent.length, 1);
+  }));
+
+test("a direct worker journals uncertainty only at dispatch even with two local token checks", () =>
+  fixture(async ({ root, gateway }) => {
+    const item = (await readSourceRegistry(root)).sources[source]!;
+    const job = { projectRoot: root, sourcePath: source, mediaSha256: item.sourceSha256!, sourceId: item.sourceId!,
+      locale: "en", purpose: "active", provider: "openai" } as const;
+    const journal = path.join(transcriptionDirectory(root, recordingId(job)), "piece-00000.json");
+    const evidence = async () => JSON.parse(await fs.readFile(journal, "utf8")).remotePossible;
+    let now = 1;
+    let dispatch = false;
+    gateway.submit = async (piece, _signal, beforeUpload) => {
+      await beforeUpload?.("check");
+      await beforeUpload?.("check");
+      if (dispatch) {
+        assert.equal(await evidence(), false);
+        await beforeUpload?.("dispatch");
+        assert.equal(await evidence(), true);
+        gateway.sent.push(piece);
+      }
+      throw new TranscriptionGatewayError("transcription_unavailable", true);
+    };
+    const worker = new TranscriptionWorker(gateway, new AudioExtractor(media), () => now);
+    await assert.rejects(worker.advance(job), TranscriptionDeferred);
+    assert.equal(await evidence(), false);
+    assert.equal(gateway.sent.length, 0);
+    dispatch = true;
+    now += 60_000;
+    await assert.rejects(worker.advance(job), TranscriptionDeferred);
+    assert.equal(await evidence(), true);
+    assert.equal(gateway.sent.length, 1);
   }));

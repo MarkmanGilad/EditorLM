@@ -2,7 +2,7 @@ import { accessTokenSubject } from "./accountIdentity.js";
 import { serviceDeployment } from "./serviceDeployment.js";
 import { boundedJson } from "./transportPolicy.js";
 import type { EditorLmGatewaySessionProvider } from "./embeddingGatewayClient.js";
-import { TranscriptionGatewayError, type TranscriptionGateway, type TranscriptionRequest, type TranscriptionResponse, type TranscriptionRates } from "../transcription/provider.js";
+import { TranscriptionGatewayError, type TranscriptionGateway, type TranscriptionRequest, type TranscriptionResponse, type TranscriptionRates, type TranscriptionUploadGuard } from "../transcription/provider.js";
 import type { ProviderResult } from "../transcription/transcriptModel.js";
 
 /** The account service proxies the sandbox gateway on the same authenticated origin. */
@@ -104,7 +104,7 @@ export class TranscriptionGatewayClient implements TranscriptionGateway {
     return { status: "succeeded", result, resultSha256: value.resultSha256 };
   }
 
-  async submit(request: TranscriptionRequest, signal?: AbortSignal, beforeUpload?: () => Promise<void>): Promise<TranscriptionResponse> {
+  async submit(request: TranscriptionRequest, signal?: AbortSignal, beforeUpload?: TranscriptionUploadGuard): Promise<TranscriptionResponse> {
     const { jobId, provider, bytes, mediaType, sha256, recordingId, durationMs, language } = request;
     if (!/^[a-f0-9-]{36}$/.test(jobId)) throw new TranscriptionGatewayError("transcription_request_invalid");
     const selection = { "X-Transcription-Provider": provider };
@@ -126,12 +126,12 @@ export class TranscriptionGatewayClient implements TranscriptionGateway {
           throw new TranscriptionGatewayError("transcription_response_invalid");
         const current = await this.accessToken(false, signal);
         if (current !== token) { token = current; continue; }
-        if (beforeUpload) await beforeUpload();
+        await beforeUpload?.("check");
         // A source/permission check may outlive a token rotation. Recheck the broker,
         // then enforce the local guard immediately before transmitting with the pinned token.
         const checked = await this.accessToken(false, signal);
         if (checked !== token) { token = checked; continue; }
-        if (beforeUpload) await beforeUpload();
+        await beforeUpload?.("dispatch");
         return this.reply(await this.send(jobId, "PUT", "", signal, bytes, upload, false, token));
       } catch (error) {
         if (error !== authorizationExpired) throw error;

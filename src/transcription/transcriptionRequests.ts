@@ -36,7 +36,9 @@ export interface RequestDecisions {
 
 interface Operation extends RequestDecisions {
   id: string;
+  scope: string;
   key: string;
+  pendingIssued?: boolean;
   controller: AbortController;
   revision?: number;
   promise?: Promise<Reply>;
@@ -47,6 +49,15 @@ interface Operation extends RequestDecisions {
 // One owner per recording. The id only joins an existing request, never authorizes a new one.
 const operations = new Map<string, Operation>();
 const cancelled = () => ({ status: "cancelled", complete: false });
+const failed = (code: string) => ({ status: "failed", code, complete: false });
+const retentionMs = 10 * 60_000;
+// A fresh operation may acquire the recording while a detached failure still awaits its original poll.
+// Only retain a closed result for the matching handle, never the exception or a provider response.
+const failures = new Map<string, { slot: string; key: string; revision?: number; timer: NodeJS.Timeout }>();
+function forgetFailure(id: string) {
+  clearTimeout(failures.get(id)?.timer);
+  failures.delete(id);
+}
 const requestWindowMs = 8_000;
 let generation = 0;
 
@@ -78,6 +89,7 @@ function clear(slot: string, op: Operation) {
 
 export function cancelPendingTranscriptions(): void {
   generation++;
+  for (const id of failures.keys()) forgetFailure(id);
   for (const [slot, op] of operations) {
     clear(slot, op);
     op.controller.abort();
@@ -87,22 +99,38 @@ export function cancelPendingTranscriptions(): void {
 export async function runTranscriptionRequest(request: TranscriptionRequestScope, confirmed: boolean,
   control: RequestControl, hooks: TranscriptionHooks, action: (signal: AbortSignal, check: () => Promise<void>, decisions: RequestDecisions) => Promise<Reply>): Promise<Reply> {
   const slot = path.resolve(request.projectRoot, request.sourcePath);
-  const key = JSON.stringify([request.sourceId, request.mediaSha256, request.provider, request.purpose, request.language, confirmed]);
+  const scope = JSON.stringify([request.sourceId, request.mediaSha256, request.provider]);
+  const key = JSON.stringify([scope, request.purpose, request.language, confirmed]);
   const revision = hooks.accountRevision?.();
+  if (control.resumeId !== undefined || control.cancel !== undefined) {
+    if (typeof control.resumeId !== "string" || (control.cancel !== undefined && control.cancel !== true))
+      return failed("transcription_request_invalid");
+    if ((control.authorized && !await control.authorized().catch(() => false)) || control.signal?.aborted
+        || hooks.accountRevision?.() !== revision) return failed("transcription_request_not_found");
+    const failure = failures.get(control.resumeId);
+    if (failure && failure.revision === revision && failure.slot === slot && failure.key === key) {
+      forgetFailure(control.resumeId);
+      return failed("transcription_failed");
+    }
+  }
   let op = operations.get(slot);
   if (op && op.revision !== revision) {
     clear(slot, op);
     op.controller.abort();
     op = undefined;
   }
-  if (control.signal?.aborted || (control.resumeId !== undefined && (!op || control.resumeId !== op.id || op.key !== key)))
-    return cancelled();
-  if (control.cancel !== undefined) {
-    if (control.cancel === true && control.resumeId !== undefined && op) {
+  if (control.signal?.aborted) return cancelled();
+  if (control.resumeId !== undefined) {
+    if (!op || op.id !== control.resumeId || op.scope !== scope) return failed("transcription_request_not_found");
+    // Stopping a live request only needs its handle, account, source and provider. Continuing it
+    // requires the original language, purpose and comparison decision as well.
+    if (control.cancel === true) {
+      if (op.finished && op.finished.status !== "pending") return failed("transcription_request_finished");
       op.controller.abort();
       clear(slot, op);
+      return cancelled();
     }
-    return cancelled();
+    if (op.key !== key) return failed("transcription_request_mismatch");
   }
   if (op && op.key !== key) {
     if (!op.finished || op.finished.status === "pending") return { status: "transcription_busy", complete: false };
@@ -110,7 +138,7 @@ export async function runTranscriptionRequest(request: TranscriptionRequestScope
     op = undefined;
   }
   if (!op) {
-    op = { key, id: randomUUID(), controller: new AbortController(), revision };
+    op = { scope, key, id: randomUUID(), controller: new AbortController(), revision };
     operations.set(slot, op);
   }
   const current = op;
@@ -132,12 +160,16 @@ export async function runTranscriptionRequest(request: TranscriptionRequestScope
       return withRecordingLock(request, () => action(signal, check, current));
     }).catch(error => {
       if (signal.aborted) return cancelled();
-      throw error;
+      if (!current.pendingIssued) throw error;
+      const timer = setTimeout(() => forgetFailure(current.id), retentionMs).unref();
+      failures.set(current.id, { slot, key, revision, timer });
+      clear(slot, current);
+      return failed("transcription_failed");
     });
     // Observe both branches even if the foreground call has already returned pending.
     current.promise.then(result => {
       current.finished = result;
-      if (operations.get(slot) === current) current.retire = setTimeout(() => clear(slot, current), 10 * 60_000).unref();
+      if (operations.get(slot) === current) current.retire = setTimeout(() => clear(slot, current), retentionMs).unref();
     }, () => clear(slot, current));
   }
   let timer: NodeJS.Timeout | undefined;
@@ -153,7 +185,12 @@ export async function runTranscriptionRequest(request: TranscriptionRequestScope
       clear(slot, current);
       return cancelled();
     }
-    if (reply.status !== "pending") { clear(slot, current); return reply; }
+    if (reply.status !== "pending") {
+      forgetFailure(current.id);
+      clear(slot, current);
+      return reply;
+    }
+    current.pendingIssued = true;
     return { ...reply, provider: request.provider, complete: false, resumeId: current.id };
   } finally {
     clearTimeout(timer);

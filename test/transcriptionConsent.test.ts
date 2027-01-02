@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import * as fs from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { initializeTestProject } from "./projectFixture.js";
+import { processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
+import { readSourceRegistry } from "../src/sources/sourceRegistry.js";
+import { ManagedToolService, disposeSourceProcessingQueues } from "../src/tools/managedToolService.js";
+import { AudioExtractor } from "../src/transcription/audioExtraction.js";
+import { configureTranscription } from "../src/transcription/transcriptionTools.js";
+import { recordingId, transcriptionDirectory } from "../src/transcription/transcriptionWork.js";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import test from "node:test";
@@ -374,3 +383,81 @@ test("Losing local access during the final broker check prevents upload even wit
     async () => { if (reads >= 3) throw Error("revoked"); }), /revoked/);
   assert.deepEqual(methods, ["POST"]);
 });
+
+// Exercise the compiled Desktop account service, real gateway client, request lock and on-disk job journal
+// together. Only the broker, transport and audio extraction are synthetic.
+for (const phase of ["permission lost", "access unavailable", "lost response"] as const) {
+  test(`Provider recovery records an uncertain upload only at dispatch: ${phase}`, async () => {
+    const root = await fs.mkdtemp(join(tmpdir(), "elm-dispatch-"));
+    const source = "sources/fixture.webm";
+    const { account, deployment } = fixture();
+    const { TranscriptionGatewayClient } = load("gateway/transcriptionGatewayClient", { "./serviceDeployment.js": deployment }, {});
+    const puts: string[] = [], admissions: string[] = [];
+    let active = true, readsAfterAdmission = 0, markerAtPut: boolean | undefined;
+    try {
+      await initializeTestProject(root);
+      await fs.writeFile(join(root, source), "fixture media");
+      await processExistingBasicTextSources(root);
+      const row = (await readSourceRegistry(root)).sources[source]!;
+      const id = recordingId({ sourceId: row.sourceId!, mediaSha256: row.sourceSha256!, provider: "openai" });
+      const journal = join(transcriptionDirectory(root, id), "piece-00000.json");
+      const marker = async () => {
+        try { return JSON.parse(await fs.readFile(journal, "utf8")).remotePossible; }
+        catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
+      };
+      const client = new TranscriptionGatewayClient({
+        getActiveAccessToken: async (refresh: boolean) => {
+          const token = await account.getTranscriptionAccessToken(refresh);
+          if (admissions.at(-1) === "openai" && ++readsAfterAdmission === 2) {
+            if (phase === "permission lost") active = false;
+            if (phase === "access unavailable") throw Error("session unavailable");
+          }
+          return token;
+        },
+      }, async (url: string, init: any) => {
+        if (init.method === "GET") return Response.json({code:"transcription_request_not_found"}, {status:404});
+        const provider = init.headers["X-Transcription-Provider"];
+        if (url.endsWith("/admission")) {
+          admissions.push(provider);
+          return Response.json({status:"admitted", balanceUnit:"microcredits"});
+        }
+        if (url.endsWith("/ack")) return Response.json({status:"acknowledged"});
+        puts.push(provider);
+        if (provider === "openai") {
+          markerAtPut = await marker();
+          throw Error("lost transport reply");
+        }
+        return Response.json({status:"succeeded", result:{ phrases:[{text:"test fixture"}] }, resultSha256:"a".repeat(64)});
+      });
+      configureTranscription(client, new AudioExtractor(async args => {
+        if (args.includes("flac")) await fs.writeFile(args.at(-1)!, "synthetic");
+        if (args.includes("flac") || args.some(arg => arg.startsWith("silencedetect"))) return {code:0, stderr:""};
+        return {code:1, stderr:"Duration: 00:00:08.00, start: 0\n  Stream #0:0: Audio: opus, 48000 Hz\n"};
+      }), {accountRevision: () => account.transcriptionAccountRevision});
+      const service = new ManagedToolService(root, async () => {});
+      const attempt = await service.transcribeSource(source, {provider:"openai", authorized:async () => active}) as {status:string;resumeId?:string};
+      assert.equal(attempt.status, phase === "permission lost" ? "cancelled" : "pending");
+      assert.equal(readsAfterAdmission, 2);
+      const uncertain = phase === "lost response";
+      assert.deepEqual(puts, uncertain ? ["openai"] : []);
+      assert.equal(markerAtPut, uncertain ? true : undefined);
+      const saved = await marker();
+      if (phase === "access unavailable") assert.equal(saved, false);
+      assert.equal(saved === true, uncertain);
+      active = true;
+      if (attempt.status === "pending") {
+        assert.ok(attempt.resumeId);
+        const stop = await service.transcribeSource(source, { provider:"openai", cancel:true, resumeId:attempt.resumeId }) as {status:string};
+        assert.equal(stop.status, "cancelled");
+      }
+      const alternate = await service.transcribeSource(source, {provider:"azure"}) as {status:string};
+      assert.equal(alternate.status, uncertain ? "comparison_required" : "transcribed");
+      assert.deepEqual(admissions, uncertain ? ["openai"] : ["openai","azure"]);
+      assert.deepEqual(puts, [uncertain ? "openai" : "azure"]);
+    } finally {
+      configureTranscription(undefined);
+      disposeSourceProcessingQueues();
+      await fs.rm(root, {recursive:true, force:true});
+    }
+  });
+}
