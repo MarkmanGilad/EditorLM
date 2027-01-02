@@ -1,4 +1,4 @@
-import os,subprocess,shutil,json,argparse,sys
+import os,subprocess,shutil,json,argparse,sys,runpy
 from pathlib import Path
 root=Path(__file__).resolve().parents[2]
 parser=argparse.ArgumentParser();parser.add_argument('--output',required=True,type=Path);parser.add_argument('--build-only',action='store_true');args=parser.parse_args()
@@ -63,6 +63,7 @@ for version,script in [('9.9.0',old),('9.9.1',stable),('9.9.2',stable)]:
 
 if not args.build_only:
  if os.environ.get('GITHUB_ACTIONS')!='true' and not Path('C:/EditorLM-2711-UpgradeCheck/.isolated-test').exists():raise RuntimeError('Disposable runner required')
- import runpy
- runpy.run_path(str(root/'desktop/test/first_install.py'))['verify'](out,compiler)
+# Build-only must also validate and compile the isolated 9.9.3 wizard.
+runpy.run_path(str(root/'desktop/test/first_install.py'))['verify'](out,compiler,compile_only=args.build_only)
+if not args.build_only:
  subprocess.run([shutil.which('pwsh') or 'powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(root/'desktop/test/windows-entry-point.ps1'),'-Fixtures',str(out)],check=True,timeout=120)

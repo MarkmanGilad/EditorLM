@@ -21,6 +21,29 @@ def once(text, old, new):
     return text.replace(old, new)
 
 
+def read_setup_log(raw):
+    encoding = "utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+    text = raw.decode(encoding, errors="replace")
+    return text, dict(re.findall(r"QA_(\w+)=([^\r\n]*)", text))
+
+
+def verify_language(language, fresh, fields):
+    # LANG alone does not prove that the visible copy did not fall back to English.
+    # Check the localized navigation, not the shared English disclosure below it.
+    first, upgrade, progress = {
+        "en": ("Choose Install.", "Choose Install to update", "Installing the editor"),
+        "fr": ("Choisissez « Installer ».", "Choisissez « Installer » pour mettre à jour", "Installation de l’éditeur"),
+        "es": ("Elija «Instalar».", "Elija «Instalar» para actualizar", "Instalando el editor"),
+        "ar": ("اختر «تثبيت».", "اختر «تثبيت» لتحديث", "جارٍ تثبيت المحرّر"),
+        "he": ("לחץ על ״התקנה״.", "לחץ על ״התקנה״ לעדכון", "מתקינים את העורך"),
+    }[language]
+    if (fields["LANG"] != language or
+            not fields["CAPTION"].startswith(first if fresh else upgrade) or
+            not fields["PROGRESS"].startswith(progress) or
+            "\ufffd" in fields["CAPTION"] + fields["PROGRESS"]):
+        raise AssertionError(("Unexpected setup language", language, fresh))
+
+
 def interactive_desktop():
     """Inno ignores Cancel in a non-visible window station such as PowerShell Direct."""
     user = ctypes.WinDLL("user32", use_last_error=True)
@@ -47,6 +70,8 @@ def verify(out, compiler, *, compile_only=False, suite="auto"):
     with tempfile.TemporaryDirectory(prefix="entry-") as scratch:
         root = Path(scratch).resolve()
         app = root / "app"
+        if any(char in str(app) for char in "{}\r\n"):
+            raise ValueError("Unsafe Inno fixture directory")
         payload = out / "payload"
         test_id = str(uuid.uuid4()).upper()
         production_id = "B0FB4598-7FB1-4884-9D7B-BA05A9DDACC7"
@@ -68,6 +93,10 @@ def verify(out, compiler, *, compile_only=False, suite="auto"):
         script = once(script, r"Local\EditorLM.Desktop.Setup", instance)
         script = once(script, "SetupCaption = 'EditorLM Desktop';", "SetupCaption = '" + test_id + "';")
         script = once(script, r"{userappdata}\EditorLM\desktop-account.bin", r"{app}\desktop-account.bin")
+        # Compare {app} against the same fixed destination as DefaultDirName.
+        # Keep the real upgrade guard: an overridden destination must not match.
+        script = once(script, r"ExpandConstant('{localappdata}\Programs\EditorLM Desktop')",
+                      "'" + str(app).replace("'", "''") + "'")
         # Query the real extended window style (GWL_EXSTYLE / WS_EX_TOPMOST).
         # Never substitute a fake success for the installer's own SetWindowPos.
         script = once(script, "procedure ReleaseSetup;", r"""
@@ -169,7 +198,7 @@ end;
 procedure CurPageChanged""")
         for token in ("[Registry]", "[Icons]", "{userprograms}", "{userdesktop}", "{userappdata}",
                       "{localappdata}", "RefreshOwnedShortcuts(ExpandConstant", production_id):
-            if token in setup or token in script:
+            if token.casefold() in setup.casefold() or token.casefold() in script.casefold():
                 raise ValueError("Unisolated setup copy: " + token)
         (root / "windows-entry-point.iss").write_text(script, encoding="utf8")
         (root / "first.iss").write_text(setup, encoding="utf8")
@@ -212,9 +241,7 @@ procedure CurPageChanged""")
             finally:
                 if logfile.is_file():
                     shutil.copyfile(logfile, out / ("setup-" + name + ".log"))
-            raw = logfile.read_bytes()
-            text = raw.decode("utf-16" if raw.startswith(b"\xff\xfe") else "utf-8-sig", errors="replace")
-            fields = dict(re.findall(r"QA_(\w+)=([^\r\n]*)", text))
+            text, fields = read_setup_log(logfile.read_bytes())
             if result.returncode != exit_code or not fields:
                 raise AssertionError(f"Unexpected {name} setup: {result.returncode} " + text[-550:])
             return text, fields
@@ -307,7 +334,8 @@ procedure CurPageChanged""")
             if (any(fields.get(k) != "1" for k in ("READY", "PREPARING", "INSTALLING", "PRELAUNCH"))
                     or fields.get("HANDOFF") != "0"):
                 raise AssertionError(("Ready window order", fields))
-            if fields["LANG"] != language or "%n" in fields["CAPTION"] or text.count("QA_LANG=") != 1:
+            verify_language(language, new, fields)
+            if "%n" in fields["CAPTION"] or text.count("QA_LANG=") != 1:
                 raise AssertionError(fields)
             if fields["PROGRESS"].count("%") != 1 or "50%" not in fields["PROGRESS"] or int(fields["REM"]) < 0:
                 raise AssertionError(fields)
@@ -324,7 +352,7 @@ procedure CurPageChanged""")
             if (Path(lines[0]).resolve() != app / "EditorLM.exe" or lines[2] != str(int(new)) or lines[3] != "0"
                     or lines[4] != (selected[agent] if new else "")):
                 raise AssertionError("Wrong first sign-in hint for " + str((language, new, lines[2:])))
-            proof.append(dict(language=language, fresh=new, clicks=text.count("QA_LANG="),
+            proof.append(dict(language=language, fresh=new, localized=True, clicks=text.count("QA_LANG="),
                               margin=int(fields.get("MARGIN", fields["REM"])), progress=fields["PROGRESS"],
                               browserHint=lines[2], agents=lines[4].split(",") if new else [], firstAgent=lines[4].split(",")[0]))
         for name, args, pinned in [
