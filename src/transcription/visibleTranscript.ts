@@ -1,4 +1,5 @@
 import * as path from "node:path";
+import { sha256 } from "../embedding/fingerprints.js";
 import {
   clockRange, clockTime, effectiveText, emptyCorrections, segmentPrefix,
   type TextCorrections, type Transcript, type TranscriptionProviderId, type TranscriptPiece, type TranscriptSegment,
@@ -53,11 +54,10 @@ function segmentLine(segment: TranscriptSegment, transcript: Transcript, correct
   return `${segmentPrefix(segment)} ${segment.speaker ? `${segment.speaker}: ` : ""}${effectiveText(segment, corrections, transcript)}`;
 }
 
-export function renderVisibleTranscript(transcript: Transcript, corrections: TextCorrections | undefined,
-  locale: TranscriptLocale = "en", options: { comparison?: boolean } = {}): string {
+function transcriptHeader(transcript: Transcript, locale: TranscriptLocale, comparison = false): string[] {
   const label = labels[locale];
-  const header = [
-    `# ${options.comparison ? label.comparison : label.title}: ${path.posix.basename(transcript.sourcePath)}`,
+  return [
+    `# ${comparison ? label.comparison : label.title}: ${path.posix.basename(transcript.sourcePath)}`,
     "",
     recordingMarkerLine(transcript),
     "",
@@ -67,9 +67,14 @@ export function renderVisibleTranscript(transcript: Transcript, corrections: Tex
     "",
     label.automatic,
     ...(transcript.audioTrackOnly ? [label.audioOnly] : []),
-    options.comparison ? label.notSearched : label.edit,
+    comparison ? label.notSearched : label.edit,
     "",
   ];
+}
+
+export function renderVisibleTranscript(transcript: Transcript, corrections: TextCorrections | undefined,
+  locale: TranscriptLocale = "en", options: { comparison?: boolean } = {}): string {
+  const header = transcriptHeader(transcript, locale, options.comparison);
   const body: Array<{ startMs: number; order: number; line: string }> = [];
   for (const piece of transcript.pieces) {
     if (piece.status !== "transcribed") body.push({ startMs: piece.startMs, order: 0, line: pieceLine(piece, locale) });
@@ -108,12 +113,27 @@ export type RejectedEdit =
   | { kind: "not_editable"; line: number }
   | { kind: "empty_text"; line: number; segmentId: number };
 
+// A project language change affects the next rendering, not the fixed lines in the saved file.
+// Prefer the previous rendering's digest. If the transcript has since advanced, its full
+// generated header still identifies the language independently of the line being checked.
+function savedLocale(content: string, transcript: Transcript, corrections: TextCorrections | undefined,
+  fallback: TranscriptLocale, renderedSha256?: string): TranscriptLocale | undefined {
+  const locales = Object.keys(labels) as TranscriptLocale[];
+  if (renderedSha256) {
+    const saved = locales.find(lang => sha256(renderVisibleTranscript(transcript, corrections, lang)) === renderedSha256);
+    if (saved) return saved;
+  }
+  const header = locales.find(lang => content.startsWith(transcriptHeader(transcript, lang).join("\n") + "\n"));
+  return header ?? (renderedSha256 ? undefined : fallback);
+}
+
 /**
  * Reads the user's edited transcript. Lines are matched by segment ID, never by time alone, so a
  * correction in overlapping speech changes only the segment it was written in. Anything that cannot be
  * attributed unambiguously is rejected and reported, never applied. Missing lines change nothing.
  */
-export function readVisibleTranscriptEdits(content: string, transcript: Transcript, corrections: TextCorrections | undefined, locale: TranscriptLocale = "en"):
+export function readVisibleTranscriptEdits(content: string, transcript: Transcript, corrections: TextCorrections | undefined,
+  locale: TranscriptLocale = "en", renderedSha256?: string):
   { corrections: TextCorrections; changedSegmentIds: number[]; rejected: RejectedEdit[] } {
   const current = corrections?.mediaSha256 === transcript.mediaSha256 && corrections.provider === transcript.provider
     ? { ...corrections, bySegment: { ...corrections.bySegment } } : emptyCorrections(transcript);
@@ -122,13 +142,15 @@ export function readVisibleTranscriptEdits(content: string, transcript: Transcri
   const seen = new Set<number>();
   const changed: number[] = [];
   const rejected: RejectedEdit[] = [];
-  content.replace(/\r\n?/g, "\n").split("\n").forEach((raw, index) => {
+  const normalized = content.replace(/\r\n?/g, "\n");
+  const gapLocale = normalized.includes("[~") ? savedLocale(normalized, transcript, corrections, locale, renderedSha256) : undefined;
+  normalized.split("\n").forEach((raw, index) => {
     const line = index + 1;
     if (!raw.startsWith("[")) return;
     const gap = /^\[~(\d{1,9}) /.exec(raw);
     if (gap) {
       const piece = pieces.get(Number(gap[1]));
-      if (!piece || raw.trimEnd() !== pieceLine(piece, locale)) rejected.push({ kind: "not_editable", line });
+      if (!piece || !gapLocale || raw.trimEnd() !== pieceLine(piece, gapLocale)) rejected.push({ kind: "not_editable", line });
       return;
     }
     const match = /^\[#(\d{1,9}) (\d{2}:\d{2}:\d{2})–(\d{2}:\d{2}:\d{2})\] ?(.*)$/.exec(raw);

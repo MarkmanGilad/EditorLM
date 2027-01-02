@@ -318,10 +318,13 @@ export class TranscriptionWorker {
     if (job.purpose === "active" && current !== undefined && userEdited) {
       const marker = readRecordingMarker(current);
       if (markerMatches(marker, transcript)) {
-        const edits = readVisibleTranscriptEdits(current, transcript, corrections, job.locale);
-        corrections = edits.corrections;
+        const edits = readVisibleTranscriptEdits(current, transcript, corrections, job.locale, state?.renderedSha256);
         rejected = edits.rejected;
-        await atomicWrite(correctionsFile, JSON.stringify(corrections));
+        // Keep the last rendered corrections for language checks on retry. Edits stay in the visible file.
+        if (!rejected.some(edit => edit.kind === "not_editable")) {
+          corrections = edits.corrections;
+          await atomicWrite(correctionsFile, JSON.stringify(corrections));
+        }
       } else {
         // The file belongs to another recording version (or provider). Its lines are never read as
         // corrections of this one: they go back to their own version, or are kept aside unchanged.
@@ -355,7 +358,8 @@ export class TranscriptionWorker {
       const ownTranscript = await readJson<Transcript>(path.join(ownDirectory, "transcript.json"));
       if (ownTranscript && markerMatches(marker, ownTranscript)) {
         const ownCorrectionsFile = path.join(ownDirectory, "corrections.json");
-        const edits = readVisibleTranscriptEdits(content, ownTranscript, await readJson<TextCorrections>(ownCorrectionsFile), job.locale);
+        const edits = readVisibleTranscriptEdits(content, ownTranscript, await readJson<TextCorrections>(ownCorrectionsFile),
+          job.locale, ownState?.renderedSha256);
         if (!edits.rejected.length) {
           await atomicWrite(ownCorrectionsFile, JSON.stringify(edits.corrections));
           await atomicWrite(visibleStateFile(ownDirectory, visiblePath), JSON.stringify({ renderedSha256: sha(content) }));
