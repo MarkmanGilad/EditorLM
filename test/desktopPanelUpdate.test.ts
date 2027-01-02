@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import { getEditorLmPanelHtml, getPanelLayoutKey } from "../src/ui/panel.js";
 import { parseDesktopUpdateStatus, parseDesktopUpdateCheck } from "../src/gateway/desktopSession.js";
+import * as desktopMessages from "../src/ui/desktopMessages.js";
 
 test("only idempotent readiness notifications retry a transient desktop handoff", async () => {
   const source = await readFile("out/src/gateway/desktopSession.js", "utf8");
@@ -13,10 +14,14 @@ test("only idempotent readiness notifications retry a transient desktop handoff"
   runInNewContext(source, {
     exports: api, process: { platform: "win32", env: { EDITORLM_DESKTOP_SESSION_FILE: "C:/fixture/session-123.json" } },
     require: (id:string) => id === "node:path" ? require("node:path").win32 :
+      id.endsWith("/interfaceLocale.js") ? { getInterfaceLocale: () => "ar" } :
       { readFile: async () => JSON.stringify({port:12345,secret:"e".repeat(64)}) },
     setTimeout: (fn: () => void) => fn(), AbortSignal,
-    fetch: async (uri:string) => {
-      requests.push(uri.split("/").at(-1)!);
+    fetch: async (uri:string, {headers}:{headers:Record<string, string>}) => {
+      const action = uri.split("/").at(-1)!;
+      assert.equal(new URL(uri).origin, "http://127.0.0.1:12345");
+      assert.equal(headers["X-EditorLM-Locale"], ["download-update", "show-update", "diagnostics"].includes(action) ? "ar" : undefined);
+      requests.push(action);
       const status = statuses.shift() ?? 200;
       return {ok:status===200, status};
     },
@@ -32,7 +37,7 @@ test("only idempotent readiness notifications retry a transient desktop handoff"
     await assert.rejects(api.desktopSession(action), /unavailable/);
     assert.equal(requests.length,1);
   }
-  for (const action of ["sign-out","refresh","download-update","diagnostics"]) {
+  for (const action of ["sign-out","refresh","download-update","show-update","diagnostics"]) {
     requests.length=0; statuses=[503];
     await assert.rejects(api.desktopSession(action), /unavailable/);
     assert.deepEqual(requests,[action]);
@@ -195,6 +200,7 @@ test("a focused startup offers the verified update without opening a panel or do
   let status:Record<string,unknown> = {availableVersion:"2.7.27",sizeMB:920,unsigned:true};
   let selected = 2;
   const offer = runInNewContext(`(${source.slice(start,end)})`, {
+    desktopMessages_js_1: desktopMessages, process: {platform:"win32"},
     interfaceLocale_js_1:{getInterfaceLocale:()=>"he"},
     desktopSession_js_1:{
       desktopUpdateStatus:async (action:string) => {assert.equal(action,"update-offer");return status;},
@@ -241,6 +247,7 @@ test("checking reports a result without offering installation or calling downloa
   const start = source.indexOf("async function checkForDesktopUpdates()"), end = source.indexOf("\n}\n",start)+2;
   let answer: unknown, checks=0;const messages:string[]=[];
   const check = runInNewContext(`(${source.slice(start,end)})`, {
+    desktopMessages_js_1: desktopMessages,
     interfaceLocale_js_1:{getInterfaceLocale:()=>"en"}, desktopSession_js_1:{desktopCheckForUpdates:async()=>{checks++;return answer;}},
     vscode:{ProgressLocation:{Window:1},window:{withProgress:async (_options:unknown,task:()=>Promise<unknown>)=>task(),
       showInformationMessage:(message:string)=>messages.push(message),showWarningMessage:(message:string)=>messages.push(message)}}

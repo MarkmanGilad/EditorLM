@@ -28,7 +28,13 @@ test("DOCX creation resolves template, output and validation problems and report
 
 test("active DOCX validators cover numbering, inherited RTL, tables, hyperlink identities and document-only styles", async () => {
   const result = await promisify(execFile)("python", ["-B", "test/docx_validation_test.py"]);
-  assert.match(result.stderr, /Ran 9 tests/);
+  assert.match(result.stderr, /Ran 17 tests/);
+  assert.match(result.stderr, /OK/);
+});
+
+test("new Word files keep script-specific languages, source text and selected templates", async () => {
+  const result = await promisify(execFile)("python", ["-B", "test/word_languages_test.py"]);
+  assert.match(result.stderr, /Ran 3 tests/);
   assert.match(result.stderr, /OK/);
 });
 

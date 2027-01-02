@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import { agentHosts } from "../src/core/agentHosts.js";
 import { getEditorLmPanelHtml } from "../src/ui/panel.js";
 import { shouldShowWelcome } from "../src/ui/welcome.js";
+import * as homeMessages from "../src/ui/homeMessages.js";
 
 class TabInputText {
   constructor(readonly uri = { scheme: "file" }) {}
@@ -93,6 +94,7 @@ async function launch(options: WindowCase = {}) {
     desktopSession_js_1: { desktopSessionFile: () => desktop ? "fixture" : undefined },
     usageConsent_js_1: { hasUsageConsent: async () => options.consent !== false },
     welcome_js_1: { welcomeStartupDelayMs: 0, shouldShowWelcome },
+    homeMessages_js_1: homeMessages,
     setupFolder_js_1: { cloudDocumentsRoot: () => undefined }, node_os_1: { homedir: () => "fixture" },
     capabilityIntegration_js_1: { consumeExistingProjectHandoff: async () => false, revealCapabilitySetup: () => false },
     capabilityMessages_js_1: { capabilityMessage: String }, interfaceLocale_js_1: { getInterfaceLocale: () => "en" },

@@ -1,4 +1,5 @@
 {
+  "editorlm.tags.viewName": "תגיות",
   "editorlm.office.doubleClickOpens.description": "בחירת היישום שייפתח בלחיצה כפולה על קובץ Word, \u200fExcel או PowerPoint \u200f(\u2066.docx\u2069, \u2066.xlsx\u2069 או \u2066.pptx\u2069) בתיקייה \u2066work/\u2069.",
   "editorlm.office.doubleClickOpens.viewer": "פתיחה במציג המובנה.",
   "editorlm.office.doubleClickOpens.office": "פתיחה ביישום Microsoft Office המתאים המותקן במחשב הזה."

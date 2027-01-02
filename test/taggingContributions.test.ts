@@ -21,13 +21,14 @@ test("tag controls are scoped to the single trusted Desktop workspace and langua
   }
   assert.equal(commands.length, new Set(commands).size);
   for (const cmd of ["show", "passage", "documents", "text", "open", "quick", "details", "undo", "redo", "preview", "back", "toggle"])
-    for (const suffix of ["", "He"]) assert.ok(commands.includes("editorlm.tags." + cmd + suffix));
+    for (const suffix of ["", "Fr", "Es", "Ar", "He"]) assert.ok(commands.includes("editorlm.tags." + cmd + suffix));
   for (const menu of Object.keys(c.menus)) for (const item of c.menus[menu]) {
     if (!item.command?.startsWith("editorlm.tags.")) continue;
     assert.ok(commands.includes(item.command));
     check(item.when);
-    assert.equal(item.when.includes("editorlm.tagsAtCursor"), /^editorlm\.tags\.details(?:He)?$/.test(item.command));
-    assert.ok(item.when.includes("editorlm.interfaceLocale " + (item.command.endsWith("He") ? "==" : "!=") + " he"));
+    assert.equal(item.when.includes("editorlm.tagsAtCursor"), /^editorlm\.tags\.details(?:Fr|Es|Ar|He)?$/.test(item.command));
+    const suffix = /(?:Fr|Es|Ar|He)$/.exec(item.command)?.[0];
+    assert.ok(item.when.includes("editorlm.interfaceLocale " + (suffix ? "== " + suffix.toLowerCase() : "!= he")));
   }
   for (const item of c.keybindings) if (item.command.startsWith("editorlm.tags.")) {
     check(item.when);

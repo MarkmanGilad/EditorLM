@@ -1,4 +1,5 @@
 {
+  "editorlm.tags.viewName": "Tags",
   "editorlm.office.doubleClickOpens.description": "What opens when you double-click a Word, Excel or PowerPoint file (.docx, .xlsx or .pptx) under work/.",
   "editorlm.office.doubleClickOpens.viewer": "Open in the built-in viewer.",
   "editorlm.office.doubleClickOpens.office": "Open in the corresponding Microsoft Office app installed on this computer."
