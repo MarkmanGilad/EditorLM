@@ -1,5 +1,23 @@
 # 11. Verification and History
 
+**2027-01-02 — Desktop 2.8.3 acceptance in progress**
+
+- On Apple Silicon, the signed package passed notarization, ticket validation and Gatekeeper. A clean install and a direct package upgrade over 2.7.65 reached sign-in. Both in-app update paths and signed-in chat readiness remain unverified on Mac.
+- Isolated Windows guests passed the separate local update and relaunch checks from 2.7.65 to 2.8.3 and from 2.8.3 to the private 2.8.60003 build. These used real installers, synthetic accounts and simulated confirmation. The full in-app update from 2.8.3 is still open.
+- In the connected Windows trial, one account received an automatic offer. Canceling restored the button. The installation prompt appeared within 169.617 s of retry. The offer was withdrawn with the regular catalog unchanged. After Windows approval, the project reopened automatically on 2.8.3 with the edit visible once in each pane and Codex ready for sign-in. The gaps between observations were 16.933 s from installer completion and 6.798 s from the active opening message to that screen.
+- A normal shortcut launch showed the project within 6.074 s. Both panes, the caret and the single edit remained stable for another 19.052 s before any input. All five interface languages worked in the panel, status bar and Help, including Arabic and Hebrew right-to-left display. Switching back to English left the document language unchanged.
+- The packaged preview tests passed. In an isolated browser with a simulated editor host, the packaged Office 0.92.4 viewer navigated to slides 2, 26 and 27, selected 26 for a 26–27 range, reported missing slide 28 once and returned to slide 2. Zoom and worksheet switching worked without changing either source. Native editor clicks and direct cell focus were outside this check.
+- Each offline timing run recorded all seven repeats per version, with no delay flags. Times below are seconds to a usable Codex sign-in control. The first three time columns start at the active opening message. The last starts at process creation.
+
+| Run | Version | First | Repeat median | Repeat maximum (above median) | Process median |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | 2.7.65 | 11.078 | 5.830 | 6.324 (+0.494) | 6.117 |
+| 1 | 2.8.3 | 12.913 | 6.136 | 6.323 (+0.187) | 6.513 |
+| 2 | 2.7.65 | 11.194 | 6.025 | 6.172 (+0.147) | 6.316 |
+| 2 | 2.8.3 | 13.142 | 6.128 | 6.480 (+0.352) | 6.541 |
+
+- Repeat medians from the message increased by 0.306 s and 0.103 s. The last two 2.7.65 launches in run 2 may have overlapped the connected update. All eight 2.8.3 launches in that run followed its completion. Both offline runs failed the keyboard focus check on the first no-folder restore. Both panes were visible in 7/7 repeats on 2.8.3 and 0/7 on 2.7.65 in each run. In the second run Codex held keyboard focus in all 17 samples over 5.245 s and at each of seven repeat checks. A visible caret in the connected test does not establish keyboard focus.
+
 **2027-01-02 — Desktop 2.8.3 private builds and first local Windows test**
 
 - [2.8.3](https://github.com/MarkmanGilad/EditorLM/actions/runs/53298753958) and the [private 2.8.60003 update target](https://github.com/MarkmanGilad/EditorLM/actions/runs/53298842016) used source `8ca59da3acc3a8661c8186bf6965a7f425824f61`. Both include English, French, Spanish, Arabic and Hebrew. Neither includes the optional science package. Each build used one VSIX for Windows and Mac.
