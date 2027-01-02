@@ -99,7 +99,7 @@ const coreAdaptations = {
   'out/src/tagging/host.js':['createTagView','registerTagViewers','TagTextEditors','pendingTagWrite','CancellationTokenSource'],
   'out/src/tagging/assignments.js':['undoBatchFor','promptToken'],
   'out/src/tagging/editorState.js':['sameProject','projectOwner','pinTagProject'],
-  'out/src/tagging/presentation.js':['selectionKey','disk_full'],
+  'out/src/tagging/presentation.js':['selectionKey'],
   'out/src/tagging/tagView.js':['registerWebviewViewProvider','enableCommandUris','editorlm.tags','passageUpdate','resync'],
   'out/src/tagging/actions.js':['saveCapture','saveDocuments'],
   'out/src/tagging/store.js':['readTags','writeTags','backupTags','restoreTags','pendingTagWrite','settleScratch','disk_full'],
@@ -123,6 +123,42 @@ const coreAdaptations = {
   'resources/pdf-viewer/assets/readingTags.mjs':['installReadingTags','editorlm-reading-tags/v1','elm-reading-chip','@media print','afterprint','sameText','currentText']
 };
 
+// From 2.8.3 the picker delegates localized errors to tagMessages.
+// Inspect the retained CommonJS modules and the activation bundle separately.
+// Do not evaluate staged code. esbuild escapes non-ASCII string literals.
+function checkTagErrors(version, requireText) {
+  const picker = 'out/src/tagging/presentation.js';
+  // Private forward versions encode the underlying patch as 60000 + patch.
+  if (compare(version,'2.8.3') < 0 || /^2\.8\.6000[012]$/.test(version)) {
+    requireText(picker,'disk_full');
+    return;
+  }
+  function check(presentation, messages, loader) {
+    const call = /return \(0, (tagMessages_js_\d+)\.tagText\)\(\(0, files_js_\d+\.problem\)\(error\)\.code, \{\}, locale\);/.exec(presentation);
+    if (!call || !presentation.includes(call[1]+' = '+loader+';') ||
+        !/exports\d*\.tagText = tagText;/.test(messages) ||
+        !/return \(0, interfaceLocale_js_\d+\.message\)\(exports\d*\.tagMessages, locale, key, params\);/.test(messages))
+      throw Error('Missing tagging error adaptation');
+    const table = /exports\d*\.tagMessages = \{([\s\S]*?)^\s*\};/m.exec(messages)?.[1] ?? '';
+    const blocks = [...table.matchAll(/\bdisk_full:\s*\{([^{}]*)\}/g)];
+    if (blocks.length !== 1) throw Error('Missing unique disk_full adaptation');
+    const labels = [...blocks[0][1].matchAll(/^\s*(\w+):\s*("(?:[^"\\\r\n]|\\u[\da-f]{4}|\\x[\da-f]{2})*"),?\s*$/gim)];
+    const terms = {en:'space',he:'מקום',fr:'espace',es:'espacio',ar:'مساحة'};
+    // esbuild emits Latin-1 as \xHH and other supported characters as \uHHHH.
+    const text = Object.fromEntries(labels.map(([,lang,value])=>[lang,JSON.parse(value.replace(/\\x([\da-f]{2})/gi,'\\u00$1'))]));
+    if (labels.length !== 5 || new Set(Object.values(text)).size !== 5 ||
+        Object.entries(terms).some(([lang,term])=>!text[lang]?.toLowerCase().includes(term) || text[lang].includes('\uFFFD')))
+      throw Error('Missing localized disk_full adaptation');
+    return text;
+  }
+  const labels = check(requireText(picker),requireText('out/src/tagging/tagMessages.js'),'require("./tagMessages.js")');
+  const entry = requireText('out/src/extension.js','"tagging/presentation.js"','"tagging/tagMessages.js"');
+  const body = name => (entry.split('"tagging/'+name+'.js"')[1] ?? '').split(/\r?\n\/\/ /,1)[0];
+  const active = check(body('presentation'),body('tagMessages'),'require_tagMessages()');
+  if (Object.keys(labels).some(lang=>labels[lang] !== active[lang]))
+    throw Error('Inconsistent disk_full adaptation in Desktop bundle');
+}
+
 // Check executable paths and their calling sites, not only the vendor version.
 // Markers detect missing adaptations at packaging. Native tests cover behavior.
 function checkAdaptations(id, group) {
@@ -137,6 +173,7 @@ function checkAdaptations(id, group) {
     const main = manifest.main.replace(/^\.\//,'');
     if (main !== 'out/src/extension.js') throw Error('Review the active EditorLM entry point');
     for (const [name,markers] of Object.entries(coreAdaptations)) requireText(name,...markers);
+    checkTagErrors(manifest.version,requireText);
     // Older signed cores use PDF.js 4. Keep that path intact. PDF.js 6 owns
     // the local-link service and must share the webview API with EditorLM.
     const assets = 'resources/pdf-viewer/assets/';

@@ -6,7 +6,9 @@ const os = require('node:os');
 const fs = require('node:fs/promises');
 const {generateKeyPairSync} = require('node:crypto');
 const {build,prepare} = require('../package_components.cjs');
-const {coreAdaptations,checkStagedExtensions} = require('../component_continuity.cjs');
+const {coreAdaptations:sharedAdaptations,checkStagedExtensions} = require('../component_continuity.cjs');
+const pickerFile='out/src/tagging/presentation.js';
+const coreAdaptations={...sharedAdaptations,[pickerFile]:[...sharedAdaptations[pickerFile],'disk_full']};
 
 async function fixtureCore(folder) {
   for (const [file,markers] of Object.entries(coreAdaptations)) {
@@ -672,6 +674,63 @@ test('packaging rejects unadapted viewers and missing navigation, direction, ref
   const v='2.7.60';
   const {commands,views}=require('../../package.json').contributes;
   const current=changeManifest(core,{version:v,contributes:{commands,views}});
+  // The active esbuild output and retained tsc modules must each route the
+  // space error to the same five translations. Neither can mask the other.
+  const presentation='out/src/tagging/presentation.js', messages='out/src/tagging/tagMessages.js';
+  const call='return (0, tagMessages_js_1.tagText)((0, files_js_1.problem)(error).code, {}, locale);';
+  const lookup='return (0, interfaceLocale_js_1.message)(exports.tagMessages, locale, key, params);';
+  const table='exports.tagMessages = {\n  disk_full: {\n'+
+    '    en: "Disk space",\n    he: "אין מספיק מקום",\n    fr: "Espace insuffisant, libérez",\n'+
+    '    es: "Sin espacio",\n    ar: "مساحة غير كافية",\n  },\n};';
+  const source='selectionKey\nconst tagMessages_js_1 = require("./tagMessages.js");\n'+call;
+  const labels='exports.tagText = tagText;\n'+table+'\n'+lookup;
+  const entry=main.slice(2), bundled=updated[entry]+'\n// tagging/presentation.js\n"tagging/presentation.js"\n'+
+    source.replace('require("./tagMessages.js")','require_tagMessages()')+'\n// tagging/tagMessages.js\n"tagging/tagMessages.js"\n'+
+    labels.replaceAll('exports.', 'exports2.').replaceAll('é','\\xe9').replace(/[\u0080-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
+  const translated={...updated,[presentation]:source,[messages]:labels,[entry]:bundled};
+  const release=(version,contents)=>pack('editorlm',contents,{main,version,contributes:{commands,views}});
+  const verify=(version,contents,ok)=>{
+    const rows=release(version,contents);
+    for(const run of [()=>completeSnapshot({...input,version,minBase:version},rows),
+      ()=>checkStagedExtensions([...rows,...all],markdown)]) {
+      if(ok) assert.doesNotThrow(run,version);
+      else assert.throws(run,/adaptation/,version);
+    }
+  };
+  for(const version of ['2.7.65','2.7.60066','2.8.0','2.8.2','2.8.60000','2.8.60002']){
+    verify(version,updated,true);
+    verify(version,{...updated,[presentation]:'selectionKey',[messages]:labels},false);
+  }
+  for(const version of ['2.8.3','2.8.60003','2.9.0']){
+    verify(version,translated,true);
+    verify(version,updated,false);
+  }
+  const damaged=(name,marker,replacement='missing')=>{
+    const changed=translated[name].replace(marker,replacement);
+    assert.notEqual(changed,translated[name],marker);
+    verify('2.8.3',{...translated,[name]:changed},false);
+  };
+  damaged(presentation,'selectionKey');
+  damaged(presentation,'require("./tagMessages.js")','require("./other.js") /* disk_full */');
+  damaged(presentation,'problem)(error).code');
+  damaged(presentation,'{}, locale','{}, "en"');
+  damaged(messages,'exports.tagText = tagText');
+  damaged(messages,'tagMessages, locale','tagMessages, "en"');
+  damaged(entry,'tagMessages_js_1.tagText');
+  for(const name of [entry,messages]){
+    damaged(name,'disk_full:','other:');
+    for(const lang of ['en','he','fr','es','ar'])damaged(name,lang+': "',lang+'X: "');
+  }
+  damaged(messages,'Espace insuffisant, libérez','Disk space');
+  damaged(messages,'exports.tagMessages = {','exports.other = {');
+  damaged(entry,'require_tagMessages()','require_other()');
+  verify('2.8.3',{...translated,[entry]:bundled.replace('require_tagMessages()', 'other()')+
+    '\n// tagging/other.js\nvar tagMessages_js_1 = require_tagMessages();'},false);
+  damaged(messages,'אין מספיק מקום','');
+  damaged(entry,'Sin espacio','Otro espacio');
+  const { [messages]:omitted, ...missingTable }=translated;
+  verify('2.8.60003',missingTable,false);
+
   for(const [platform,minBase] of [['windows','2.7.56'],['macos','2.7.45']]){
     const snapshot=files=>completeSnapshot({...input,platform,minBase,version:v},files);
     assert.throws(()=>snapshot(current),/matching Word viewer/);
