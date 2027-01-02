@@ -294,7 +294,7 @@ export class TranscriptionWorker {
    * Edits are read only from a file that names this exact recording version and provider.
    */
   private async publish(job: TranscriptionJob, directory: string, transcript: Transcript,
-    beforePublish?: () => Promise<void>): Promise<Omit<TranscriptionOutcome, "settlementPending">> {
+    beforePublish?: () => Promise<void>, replacing?: string): Promise<Omit<TranscriptionOutcome, "settlementPending">> {
     const visiblePath = job.purpose === "active" ? visibleTranscriptPath(job.sourcePath) : comparisonTranscriptPath(job.sourcePath, job.provider);
     const visibleFile = inside(job.projectRoot, visiblePath);
     const stateFile = visibleStateFile(directory, visiblePath);
@@ -311,14 +311,20 @@ export class TranscriptionWorker {
       return undefined;
     });
     const current = await readVisible();
-    const userEdited = current !== undefined && (!state || sha(current) !== state.renderedSha256);
+    // A promotion may replace only the previous provider's already absorbed text.
+    // The check before rename below also protects edits saved while writing the new file.
+    if (replacing !== undefined && current !== replacing) throw new Error("transcription_visible_edits_unresolved");
+    const userEdited = replacing === undefined && current !== undefined && (!state || sha(current) !== state.renderedSha256);
     if (job.purpose === "active" && current !== undefined && userEdited) {
       const marker = readRecordingMarker(current);
       if (markerMatches(marker, transcript)) {
-        const edits = readVisibleTranscriptEdits(current, transcript, corrections, job.locale);
-        corrections = edits.corrections;
+        const edits = readVisibleTranscriptEdits(current, transcript, corrections, job.locale, state?.renderedSha256);
         rejected = edits.rejected;
-        await atomicWrite(correctionsFile, JSON.stringify(corrections));
+        // Keep the last rendered corrections for language checks on retry. Edits stay in the visible file.
+        if (!rejected.some(edit => edit.kind === "not_editable")) {
+          corrections = edits.corrections;
+          await atomicWrite(correctionsFile, JSON.stringify(corrections));
+        }
       } else {
         // The file belongs to another recording version (or provider). Its lines are never read as
         // corrections of this one: they go back to their own version, or are kept aside unchanged.
@@ -352,7 +358,8 @@ export class TranscriptionWorker {
       const ownTranscript = await readJson<Transcript>(path.join(ownDirectory, "transcript.json"));
       if (ownTranscript && markerMatches(marker, ownTranscript)) {
         const ownCorrectionsFile = path.join(ownDirectory, "corrections.json");
-        const edits = readVisibleTranscriptEdits(content, ownTranscript, await readJson<TextCorrections>(ownCorrectionsFile), job.locale);
+        const edits = readVisibleTranscriptEdits(content, ownTranscript, await readJson<TextCorrections>(ownCorrectionsFile),
+          job.locale, ownState?.renderedSha256);
         if (!edits.rejected.length) {
           await atomicWrite(ownCorrectionsFile, JSON.stringify(edits.corrections));
           await atomicWrite(visibleStateFile(ownDirectory, visiblePath), JSON.stringify({ renderedSha256: sha(content) }));
@@ -401,23 +408,19 @@ export class TranscriptionWorker {
       || nextTranscript.provider !== next.provider || piecesToSend(nextTranscript).length || !nextTranscript.segments.length)
       throw new Error("transcription_not_available");
     let review: CorrectionForReview[] = [];
-    const visiblePath = visibleTranscriptPath(next.sourcePath);
+    let replacing: string | undefined;
     if (previous && previous.provider !== next.provider) {
       const before = await this.publishSaved({ ...previous, purpose: "active" });
       if (before?.rejectedEdits.length) throw new Error("transcription_visible_edits_unresolved");
       if (before) {
+        replacing = renderVisibleTranscript(before.transcript, before.corrections, previous.locale);
         // Each directory already owns the corrections for this exact media version and provider.
         // A change of provider yields review items only. Its empty rebase must not erase prior edits.
         review = rebaseCorrections(before.transcript, before.corrections, nextTranscript).review;
         await atomicWrite(path.join(nextDirectory, "corrections-review.json"), JSON.stringify(review));
       }
     }
-    // The visible file now holds absorbed edits only, so the next provider may replace it.
-    try {
-      const current = await fs.readFile(inside(next.projectRoot, visiblePath), "utf8");
-      await atomicWrite(visibleStateFile(nextDirectory, visiblePath), JSON.stringify({ renderedSha256: sha(current) }));
-    } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-    const outcome = await this.publish(next, nextDirectory, nextTranscript);
+    const outcome = await this.publish(next, nextDirectory, nextTranscript, undefined, replacing);
     return { ...outcome, settlementPending: await this.unsettled(nextDirectory), correctionsForReview: review, review };
   }
 
