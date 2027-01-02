@@ -290,27 +290,57 @@ def without_attached_template(data_by_name):
         data_by_name[rels] = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
 
 
+def blank_presentation_language(presentation, proofing, rtl):
+    """Set defaults for slides added later, only in the library's empty presentation."""
+    from pptx.oxml.ns import qn
+    presentation.core_properties.language = proofing
+    paragraphs = {qn("a:pPr"), qn("a:defPPr"), *(qn(f"a:lvl{i}pPr") for i in range(1, 10))}
+    runs = {qn("a:defRPr"), qn("a:rPr"), qn("a:endParaRPr")}
+    parts = [presentation]
+    for master in presentation.slide_masters:
+        parts.extend([master, *master.slide_layouts])
+    for part in parts:
+        for element in part._element.iter():
+            if element.tag in runs:
+                element.set("lang", proofing)
+            elif rtl and element.tag in paragraphs:
+                element.set("rtl", "1")
+                if element.get("algn") == "l":
+                    element.set("algn", "r")
+                if "marL" in element.attrib and "marR" not in element.attrib:
+                    element.set("marR", element.attrib.pop("marL"))
+
+
 def blank_document(kind, language, staged):
+    # These are Office proofing tags for an explicitly chosen document language.
+    # No user template, existing document, host preference or OCR hint is changed.
+    proofing = {"en": "en-US", "fr": "fr-FR", "es": "es-ES", "ar": "ar-SA", "he": "he-IL"}.get(str(language))
+    rtl = language in ("he", "ar")
     if kind == "word":
         from docx import Document
         document = Document()
-        if language == "he":
+        if proofing:
             from docx.oxml.ns import qn
             from docx.oxml import OxmlElement
-            for style_name in ("Normal",):
-                properties = document.styles[style_name].element.get_or_add_pPr()
-                properties.append(OxmlElement("w:bidi"))
-                run_properties = document.styles[style_name].element.get_or_add_rPr()
-                language_element = OxmlElement("w:lang")
-                language_element.set(qn("w:bidi"), "he-IL")
-                run_properties.append(language_element)
+            document.core_properties.language = proofing
+            normal = document.styles["Normal"].element
+            if rtl:
+                normal.get_or_add_pPr().append(OxmlElement("w:bidi"))
+                table = document.styles["Normal Table"].element.find(qn("w:tblPr"))
+                if table is not None:
+                    table.insert(0, OxmlElement("w:bidiVisual"))
+            # Do not force every text run to RTL. Latin fragments keep their own direction.
+            lang = OxmlElement("w:lang")
+            lang.set(qn("w:bidi" if rtl else "w:val"), proofing)
+            normal.get_or_add_rPr().append(lang)
         document.save(str(staged))
     elif kind == "excel":
         from openpyxl import Workbook
         book = Workbook()
-        if language == "he":
-            book.active.sheet_view.rightToLeft = True
-            book.active.title = "גיליון1"
+        if proofing:
+            book.properties.language = proofing
+            book.active.sheet_view.rightToLeft = rtl
+            book.active.title = {"he": "גיליון1", "ar": "ورقة1", "fr": "Feuil1", "es": "Hoja1"}.get(language, book.active.title)
         book.save(str(staged))
     else:
         from pptx import Presentation
@@ -318,6 +348,8 @@ def blank_document(kind, language, staged):
         presentation = Presentation()
         presentation.slide_width = Emu(12192000)
         presentation.slide_height = Emu(6858000)
+        if proofing:
+            blank_presentation_language(presentation, proofing, rtl)
         presentation.save(str(staged))
 
 

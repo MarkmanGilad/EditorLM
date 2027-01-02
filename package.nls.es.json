@@ -1,0 +1,5 @@
+{
+  "editorlm.office.doubleClickOpens.description": "Aplicación que se abre al hacer doble clic en un archivo de Word, Excel o PowerPoint (.docx, .xlsx o .pptx) de la carpeta work/.",
+  "editorlm.office.doubleClickOpens.viewer": "Abrir en el visor integrado.",
+  "editorlm.office.doubleClickOpens.office": "Abrir en la aplicación de Microsoft Office correspondiente instalada en este equipo."
+}
