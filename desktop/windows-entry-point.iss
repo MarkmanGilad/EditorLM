@@ -349,10 +349,96 @@ begin
   finally FindClose(Find); end;
 end;
 
+// One PDF.js glyph was renamed in 2.8.0. Never delete by wildcard or by
+// pathname after a separate content check. A locked or unknown file stays.
+const
+  ViewerIconFolder = '\resources\app\extensions\editorlm\resources\pdf-viewer\assets\pdf.js\web\images\';
+  ViewerIconHash = '88098d3e47fd921122c5263dce50ee67c662c9cb65908be0481891dfe521a6c5';
+  ViewerIconSize = 1560;
+type
+  TViewerFileInfo = record
+    Attributes, C1, C2, A1, A2, W1, W2, Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow: LongWord;
+  end;
+  TViewerBytes = array[0..1559] of Byte;
+var
+  ViewerUpgrade: Boolean;
+
+function ViewerAttributes(Path: String): LongWord;
+  external 'GetFileAttributesW@kernel32.dll stdcall';
+function OpenViewerFile(Path: String; Access, Share, Security, Creation, Flags: LongWord; Template: THandle): THandle;
+  external 'CreateFileW@kernel32.dll stdcall';
+function ViewerInfo(FileHandle: THandle; var Info: TViewerFileInfo): Boolean;
+  external 'GetFileInformationByHandle@kernel32.dll stdcall';
+function ViewerPath(FileHandle: THandle; Path: String; Capacity, Flags: LongWord): LongWord;
+  external 'GetFinalPathNameByHandleW@kernel32.dll stdcall';
+function ReadViewerFile(FileHandle: THandle; var Data: TViewerBytes; Count: LongWord; var BytesRead: LongWord; Overlapped: LongWord): Boolean;
+  external 'ReadFile@kernel32.dll stdcall';
+function MarkViewerFile(FileHandle: THandle; InfoClass: LongWord; var Mark: Byte; Size: LongWord): Boolean;
+  external 'SetFileInformationByHandle@kernel32.dll stdcall';
+function CloseViewerFile(FileHandle: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function CheckedViewerIcon(const Path: String; Handle: THandle): Boolean;
+var Info: TViewerFileInfo; Data: TViewerBytes; Actual: String; Raw: String; Count: LongWord; I: Integer;
+begin
+  Result := False;
+  if not ViewerInfo(Handle, Info) then Exit;
+  if ((Info.Attributes and $410) <> 0) or (Info.Links <> 1) or
+     (Info.SizeHigh <> 0) or (Info.SizeLow <> ViewerIconSize) then Exit;
+  // Also guard a directory replacement between the walk and CreateFile.
+  SetLength(Actual, 1024);
+  Count := ViewerPath(Handle, Actual, Length(Actual), 0);
+  if (Count = 0) or (Count >= Length(Actual)) then Exit;
+  if CompareText(Copy(Actual, 1, Count), '\\?\' + Path) <> 0 then Exit;
+  if not ReadViewerFile(Handle, Data, ViewerIconSize, Count, 0) then Exit;
+  if Count <> ViewerIconSize then Exit;
+  SetLength(Raw, ViewerIconSize);
+  for I := 0 to ViewerIconSize - 1 do begin
+    if Data[I] > 127 then Exit;
+    Raw[I + 1] := Chr(Data[I]);
+  end;
+  Result := CompareText(GetSHA256OfString(AnsiString(Raw)), ViewerIconHash) = 0;
+end;
+
+procedure RetireViewerIcon(const AppDir: String);
+var Folder, Previous, Current: String; I: Integer; OldHandle, NewHandle: THandle; DeletePending: Byte;
+begin
+  Folder := AppDir + ViewerIconFolder;
+  if Copy(Folder, 2, 2) <> ':\' then Exit;
+  for I := 4 to Length(Folder) do
+    if Folder[I] = '\' then
+      if (ViewerAttributes(Copy(Folder, 1, I - 1)) and $410) <> $10 then Exit;
+  Previous := Folder + 'toolbarButton-sidebarToggle.svg';
+  Current := Folder + 'toolbarButton-viewsManagerToggle.svg';
+  // OPEN_EXISTING, OPEN_REPARSE_POINT, read-only sharing. Only the old
+  // handle requests DELETE. Both handles stay open through disposition.
+  OldHandle := OpenViewerFile(Previous, $10081, 1, 0, 3, $00200000, 0);
+  if OldHandle = THandle(-1) then Exit;
+  try
+    if not CheckedViewerIcon(Previous, OldHandle) then Exit;
+    NewHandle := OpenViewerFile(Current, $81, 1, 0, 3, $00200000, 0);
+    if NewHandle = THandle(-1) then Exit;
+    try
+      if not CheckedViewerIcon(Current, NewHandle) then Exit;
+      DeletePending := 1;
+      if MarkViewerFile(OldHandle, 4, DeletePending, 1) then
+        Log('Retired the verified previous PDF viewer icon.');
+    finally CloseViewerFile(NewHandle); end;
+  finally CloseViewerFile(OldHandle); end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if CurStep = ssInstall then PresentSetup;
+  if CurStep = ssInstall then begin
+    ViewerUpgrade := (CompareText(ExpandConstant('{app}'), ExpandConstant('{localappdata}\Programs\EditorLM Desktop')) = 0) and
+      FileExists(ExpandConstant('{app}\EditorLM.exe'));
+    PresentSetup;
+  end;
   if CurStep = ssPostInstall then begin
+    if ViewerUpgrade then begin
+      try RetireViewerIcon(ExpandConstant('{app}'));
+      except Log('Kept the previous PDF viewer icon after a failed check.'); end;
+    end;
     RefreshOwnedShortcuts(ExpandConstant('{userappdata}\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'));
     RefreshOwnedShortcuts(ExpandConstant('{userdesktop}'));
   end;
