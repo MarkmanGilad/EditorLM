@@ -87,13 +87,23 @@ const extension = require(path.join(root, 'out/src/extension.js'));
 assert.equal(typeof extension.activate, 'function');
 const { agentHostIds } = require(path.join(root, 'out/src/core/agentHosts.js'));
 const { desktopHelpHtml } = require(path.join(root, 'out/src/ui/desktopHelp.js'));
-for (const locale of ['en', 'he']) {
+const displayOrder = ['en', 'fr', 'es', 'ar', 'he'];
+for (const locale of displayOrder) {
   const help = desktopHelpHtml(locale, agentHostIds, {base:'guide',csp:'file:'});
+  const dir = ['ar', 'he'].includes(locale) ? 'rtl' : 'ltr';
+  assert.ok(help.includes(`<html lang="${locale}" dir="${dir}">`));
   assert.ok(help.includes('data-command="help-language"'));
+  assert.deepEqual([...help.matchAll(/<option value="([a-z]+)"/g)].map(item => item[1]), displayOrder);
+  assert.ok(help.includes(`<option value="${locale}" lang="${locale}" dir="${dir}" selected>`));
   assert.ok(help.includes('data-directory hidden'));
   for (const host of agentHostIds) assert.ok(help.includes('data-instructions="' + host + '"'));
   const images = [...help.matchAll(/<img src="guide\/([\w-]+\.png)"/g)];
-  assert.ok(images.length > 0);
+  // The current screenshots show Hebrew. The other guides supply localized text.
+  if (locale === 'he') assert.ok(images.length > 0);
+  else {
+    assert.doesNotMatch(help, /<img\b|img-src/);
+    assert.doesNotMatch(help.replace(/<select\b[^>]*>[\s\S]*?<\/select>/g, ''), /[\u0590-\u05ff]/);
+  }
   for (const [, image] of images) assert.ok(require('fs').existsSync(path.join(root, 'resources/guide', image)));
 }
 assert.equal(Object.keys(require.cache).some(name => name.endsWith('tiktoken.cjs')), false);

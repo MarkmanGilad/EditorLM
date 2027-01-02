@@ -36,7 +36,7 @@ test("desktop Help starts with one provider's sign-in, separate help topics and 
       assert.doesNotMatch(page, /<input|<form|https?:\/\/|fetch\(|localStorage|setup-notice/);
       for (const section of page.matchAll(/<section data-instructions="[^"]+"[^>]*hidden>([\s\S]*?)<\/section>/g)) {
         assert.equal(section[1].match(/<li>/g)?.length, 3);
-        assert.match(section[1], /<details><summary>/);
+        assert.match(section[1], /<details id="help-retry-[a-z-]+"><summary>/);
       }
     }
   } finally {

@@ -4,6 +4,7 @@ import { cloudDocumentsRoot } from "../project/setupFolder.js";
 import { agentHosts, agentHostIds, claudeAgentHost, desktopAgentSelected, isAgentHost, isAgentHostList, type AgentHost } from "../core/agentHosts.js";
 import { readProjectCapabilitiesOptional } from "../capabilities/projectState.js";
 import { getInterfaceLocale } from "../ui/interfaceLocale.js";
+import { agentNavigationText } from "../ui/agentNavigationMessages.js";
 import { desktopAgentStatus } from "../gateway/desktopSession.js";
 
 function projectPath(): string | undefined {
@@ -26,15 +27,16 @@ export async function focusSelectedAgent(host: unknown): Promise<boolean> {
   const metadata = agentHosts[host];
   if (process.env.EDITORLM_DESKTOP_SESSION_FILE && process.env.EDITORLM_DESKTOP_BACKGROUND_AGENTS?.split(",").includes(metadata.extensionId) &&
       !vscode.extensions.getExtension(metadata.extensionId)) {
+    const project = projectPath();
     const item = (await desktopAgentStatus().catch(() => [])).find(entry => entry.id === metadata.extensionId);
+    // Selection can change while the launcher reports progress.
+    if (project !== projectPath() || !(await selectedProjectAgents()).includes(host)) return false;
     if (item && item.phase !== "ready") {
-      const he = getInterfaceLocale() === "he";
-      const details = he ? "פרטי ההתקנה" : "Installation details";
-      const message = item.phase === "failed"
-        ? he ? "ההתקנה נעצרה. אפשר לנסות שוב במסך ההתקנה." : "Installation stopped. Retry from the installation screen."
-        : he ? "הסוכן עדיין מותקן ברקע. בינתיים אפשר להמשיך לעבוד." : "This assistant is still installing. You can keep working.";
+      const locale = getInterfaceLocale();
+      const details = agentNavigationText(locale, "details");
+      const message = agentNavigationText(locale, item.phase === "failed" ? "stopped" : "installing", host);
       void vscode.window.showInformationMessage(message, details).then(choice => {
-        if (choice === details) void vscode.commands.executeCommand("editorlm.openWelcome");
+        if (choice === details && project === projectPath()) void vscode.commands.executeCommand("editorlm.openWelcome");
       });
       return false;
     }
@@ -49,17 +51,13 @@ export async function focusSelectedAgent(host: unknown): Promise<boolean> {
       await vscode.commands.executeCommand(metadata.inputFocusCommand);
     return true;
   } catch {
-    void vscode.window.showInformationMessage(getInterfaceLocale() === "he"
-      ? "לא ניתן להציג את הסוכן. בדוק את ההגדרה שלו בהגדרות EditorLM."
-      : "This assistant could not be shown. Check its setup in EditorLM Settings.");
+    void vscode.window.showInformationMessage(agentNavigationText(getInterfaceLocale(), "unavailable", host));
     return false;
   }
 }
 
 export function registerAgentNavigation(context: vscode.ExtensionContext): void {
-  const report = (error: unknown) => vscode.window.showErrorMessage(getInterfaceLocale() === "he"
-    ? "לא ניתן לקרוא את בחירת הסוכנים בפרויקט. פתח את הגדרות EditorLM."
-    : "The project's assistant selection could not be read. Open EditorLM Settings.");
+  const report = () => vscode.window.showErrorMessage(agentNavigationText(getInterfaceLocale(), "unreadable"));
   let revision = 0;
   const refresh = async () => {
     const current = ++revision;
@@ -72,24 +70,24 @@ export function registerAgentNavigation(context: vscode.ExtensionContext): void 
     watcher.onDidDelete(() => void refresh()), vscode.workspace.onDidChangeWorkspaceFolders(() => void refresh()));
   void refresh();
   for (const host of agentHostIds) context.subscriptions.push(vscode.commands.registerCommand(`editorlm.focus${agentHosts[host].commandSuffix}`, async () => {
-    try { return await focusSelectedAgent(host); } catch (error) { void report(error); return false; }
+    try { return await focusSelectedAgent(host); } catch { void report(); return false; }
   }));
   context.subscriptions.push(
     vscode.commands.registerCommand("editorlm.focusAgent", async (host: unknown) => {
-      try { return await focusSelectedAgent(host); } catch (error) { void report(error); return false; }
+      try { return await focusSelectedAgent(host); } catch { void report(); return false; }
     }),
     vscode.commands.registerCommand("editorlm.showAgents", async () => {
       try {
-        const project = projectPath(), hosts = await selectedProjectAgents(), he = getInterfaceLocale() === "he";
+        const project = projectPath(), hosts = await selectedProjectAgents(), locale = getInterfaceLocale();
         if (!hosts.length) {
-          void vscode.window.showInformationMessage(he ? "בחר סוכנים בהגדרות EditorLM." : "Choose assistants in EditorLM Settings.");
+          void vscode.window.showInformationMessage(agentNavigationText(locale, "none"));
           return;
         }
         const choice = await vscode.window.showQuickPick(hosts.map(host => ({ label: agentHosts[host].label, host })), {
-          title: he ? "סוכנים" : "Agents", placeHolder: he ? "לאיזה סוכן לעבור?" : "Which assistant would you like to use?",
+          title: agentNavigationText(locale, "agents"), placeHolder: agentNavigationText(locale, "choose"),
         });
         if (choice && projectPath() === project) await focusSelectedAgent(choice.host);
-      } catch (error) { void report(error); }
+      } catch { void report(); }
     }),
     vscode.commands.registerCommand("editorlm.setupAgentsReady", async (ready?: unknown) => {
       try {
@@ -98,7 +96,7 @@ export function registerAgentNavigation(context: vscode.ExtensionContext): void 
         if (hosts.length === 1 && (ready === undefined || (ready as AgentHost[]).includes(hosts[0])))
           await focusSelectedAgent(hosts[0]);
         else if (hosts.length > 1) await vscode.commands.executeCommand("editorlm.gettingStarted");
-      } catch (error) { void report(error); }
+      } catch { void report(); }
     }),
   );
 }
