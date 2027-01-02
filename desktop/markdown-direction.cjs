@@ -7,7 +7,8 @@ function direction(current, token) {
   if (current === 'rtl') return current;
   for (const part of token.children || []) {
     if (part.type !== 'text' && part.type !== 'code_inline') continue;
-    if (/[\u0590-\u077f]/.test(part.content)) return 'rtl';
+    // A date in Arabic-Indic digits or a punctuation mark is not an RTL label.
+    if (/(?=\p{L})[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}]/u.test(part.content)) return 'rtl';
     if (/\p{L}/u.test(part.content)) current = 'ltr';
   }
   return current;

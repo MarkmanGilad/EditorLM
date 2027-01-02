@@ -1,25 +1,32 @@
 <!doctype html>
-<html lang="he" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="stylesheet" href="account.css">
-<title>חשבון EditorLM Desktop</title>
+<title>EditorLM · Desktop</title>
 </head>
-<body>
+<body hidden>
 <div class="frame">
 <main>
-  <ol class="steps" aria-label="שלבי הפתיחה">
-    <li data-step="1"><span class="n" aria-hidden="true">1</span>כניסה</li>
-    <li data-step="2"><span class="n" aria-hidden="true">2</span>אימות מנוי</li>
-    <li data-step="3"><span class="n" aria-hidden="true">3</span>פתיחת העורך</li>
-  </ol>
-  <h1 id="heading">כניסה לסביבת העבודה</h1>
-  <p id="note" class="setup-note">העורך וחלון השיחה ייפתחו אוטומטית.</p>
-  <p id="reassure" class="reassure">המסמכים שלך שמורים במחשב ולא נפגעו. אחרי חידוש המנוי העורך ייפתח מיד.</p>
-  <p id="message" role="status" aria-live="polite">הכניסה לחשבון מתבצעת בדפדפן. לאחר אימות המנוי, העורך ייפתח במחשב הזה.</p>
-  <label id="agent-choice" hidden>עם מי להתחיל?
+  <div class="topline">
+    <ol class="steps" aria-label="Startup steps">
+      <li data-step="1"><span class="n" aria-hidden="true">1</span><span data-label="stepSignIn"></span></li>
+      <li data-step="2"><span class="n" aria-hidden="true">2</span><span data-label="stepPlan"></span></li>
+      <li data-step="3"><span class="n" aria-hidden="true">3</span><span data-label="stepEditor"></span></li>
+    </ol>
+    <label class="language">
+      <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.5" ry="8"/><path d="M2 10h16"/></svg>
+      <select id="language" aria-label="Language"></select>
+    </label>
+    <h1 id="heading"></h1>
+  </div>
+  <p id="language-warning" role="alert" hidden></p>
+  <p id="note" class="setup-note" data-label="note"></p>
+  <p id="reassure" class="reassure" data-label="reassure"></p>
+  <p id="message" role="status" aria-live="polite"></p>
+  <label id="agent-choice" hidden><span data-label="firstAgent"></span>
     <select id="first-agent" dir="ltr">
       <option value="openai.chatgpt">Codex (ChatGPT)</option>
       <option value="anthropic.claude-code">Claude Code</option>
@@ -27,32 +34,34 @@
     </select>
   </label>
   <fieldset id="agent-options" hidden>
-    <legend>סמנו סוכן אחד או יותר. אפשר להוסיף בהגדרות.</legend>
+    <legend data-label="assistants"></legend>
     <label><input type="checkbox" value="openai.chatgpt" checked> <bdi>Codex</bdi></label>
     <label><input type="checkbox" value="anthropic.claude-code"> <bdi>Claude Code</bdi></label>
     <label><input type="checkbox" value="github.copilot-chat"> <bdi>Copilot</bdi></label>
   </fieldset>
-  <ul id="tasks" class="tasks" aria-label="רכיבים" hidden></ul>
+  <ul id="tasks" class="tasks" aria-label="Components" hidden></ul>
   <div class="actions">
-    <button type="button" class="primary" id="login"><span id="login-label">כניסה דרך הדפדפן</span><span class="arrow" aria-hidden="true">←</span></button>
-    <button type="button" class="secondary" id="retry" hidden>בדיקה חוזרת</button>
-    <button type="button" class="primary" id="save" hidden>ניסיון שמירה נוסף</button>
+    <button type="button" class="primary" id="login"><span id="login-label"></span><span class="arrow" aria-hidden="true">←</span></button>
+    <button type="button" class="secondary" id="retry" hidden></button>
+    <button type="button" class="primary" id="save" data-label="retrySave" hidden></button>
   </div>
   <footer>
-    <p class="setup-consent">הכניסה מאשרת הכנת פרויקט עם <span id="consent-agents">Codex,‏ Claude Code ו־Copilot</span>, עיבוד מקומי ואינדוקס לצורך חיפוש סמנטי בחיוב קרדיטים של EditorLM. בחיבור החשבון בדפדפן אפשר לאשר גם זיהוי טקסט בעמודים סרוקים באמצעות Microsoft Azure. השימוש בסוכן מחויב בחשבון שלך אצל הספק.</p>
+    <p class="setup-consent"><span id="notice-language" hidden></span> <bdi id="notice"></bdi></p>
     <div class="links">
-      <button id="account" type="button">ניהול וחידוש מנוי</button>
-      <button id="diagnostics" type="button">דיווח על תקלה</button>
+      <button id="account" type="button"></button>
+      <button id="diagnostics" type="button" data-label="report"></button>
     </div>
   </footer>
 </main>
 <aside class="brand" aria-hidden="true">
   <div class="identity" dir="ltr"><img src="account-mark.png" alt="" width="40" height="40"><span>Editor<span class="lm">LM</span></span></div>
   <div class="edition">DESKTOP</div>
-  <p id="tagline" class="tagline">כתיבה מבוססת מקורות, עם הסוכן שלך, על המחשב שלך.</p>
+  <p id="tagline" class="tagline"></p>
   <svg class="sheet" viewBox="0 0 100 130"><rect x="8" y="6" width="80" height="112" rx="8" fill="none" stroke="currentColor" stroke-width="3"/><path d="M22 34h52M22 48h52M22 62h36" stroke="currentColor" stroke-width="3"/></svg>
 </aside>
 </div>
+<script src="languages.js"></script>
+<script src="account-text.js"></script>
 <script src="account.js"></script>
 </body>
 </html>

@@ -29,6 +29,7 @@ function gate(options = {}) {
     commit:()=>events.push('commit'),cancel:()=>events.push('cancel'),running:()=>!options.stopped
   };
   const mock = {
+    language:{current:options.locale || 'he'}, updateText:require('../access/update-text.js').format,
     base:'2.7.29',platform:'macos',path,app,session:{lease},config:{},ipcMain:{},
     preparingWorkspace:false,workbenchReady:true,proposing:false,closing:false,componentState:undefined,
     expiry:()=>options.expired ? 0 : Date.now()+60000,
@@ -197,12 +198,14 @@ test('the launch guard ignores stale PIDs and an installation failure is shown o
 test('the Mac progress view never displays a Windows warning, prompt or keyboard shortcut',()=>{
   const nodes = new Map();
   const getElementById = id=>{
-    if (!nodes.has(id)) nodes.set(id,{removeAttribute(){}});
+    if (!nodes.has(id)) nodes.set(id,{removeAttribute(){},setAttribute(){}});
     return nodes.get(id);
   };
   let render;
   runInNewContext(read('update.js'),{
-    document:{body:{dataset:{}},getElementById},window:{editorlmUpdate:{status:fn=>{render=fn;}}}
+    document:{documentElement:{},body:{dataset:{}},getElementById},
+    window:{EditorLmLanguages:require('../access/languages.js'),EditorLmUpdateText:require('../access/update-text.js'),
+      editorlmUpdate:{status:fn=>{render=state=>fn({locale:'he',...state});}}}
   });
   for (const phase of ['checking','connecting','downloading','verifying','saving','installer','installerFailed','saveIncomplete']) {
     render({phase,windows:false,unsigned:false});
@@ -290,5 +293,20 @@ test('the helper never installs after crash, cancel, or tampering and never laun
     assert.equal(commands.includes('/usr/sbin/installer'),['failed','incomplete','untrusted'].includes(mode),mode);
     assert.equal(commands.includes('/usr/bin/open'),['corrupt','failed'].includes(mode),mode);
     assert.equal(failed,!['crash','cancel'].includes(mode),mode);
+  }
+});
+
+test('the project language captions the native Mac confirmation and Later leaves every window open',async()=>{
+  const {messages}=require('../access/update-text.js');
+  for (const locale of require('../access/languages.js').locales) {
+    const run=gate({response:1,locale});
+    await run.offer();
+    assert.deepEqual(run.events,['download','close']);
+    const [prompt]=run.prompts;
+    assert.equal(prompt.buttons[0],messages.saveInstall[locale]);
+    assert.equal(prompt.buttons[1],messages.later[locale]);
+    assert.equal(prompt.detail,messages.installMac[locale]);
+    assert.doesNotMatch(JSON.stringify(prompt),/Windows|Alt\+Tab/);
+    assert.equal(prompt.cancelId,1);
   }
 });

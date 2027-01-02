@@ -15,6 +15,7 @@ import { TranscriptionGatewayClient } from "./gateway/transcriptionGatewayClient
 import { AccountConnectionNotice } from "./ui/accountConnectionNotice.js";
 import { registerOfficeCommands } from "./ui/officeCommands.js";
 import { registerOfficeDocumentCommands } from "./ui/officeDocuments.js";
+import { registerLanguageCommands } from "./ui/commandLanguages.js";
 import { registerCloudIdleSession } from "./integrations/cloudIdleSession.js";
 import { cloudStorageState } from "./gateway/cloudStorage.js";
 import { StorageWarningMonitor, storageWarningText } from "./ui/cloudStorageWarnings.js";
@@ -54,7 +55,10 @@ import * as vscode from "vscode";
 import { readSourceRegistry } from "./sources/sourceRegistry.js";
 
 import { getEditorLmOpenFolderCommand } from "./core/editorLmProfile.js";
-import { getInterfaceLocale, setInterfaceLocale, onInterfaceLocaleChanged, interfaceLocaleKey } from "./ui/interfaceLocale.js";
+import { getInterfaceLocale, onInterfaceLocaleChanged, entryLocale, isLocale, websiteLocale, type InterfaceLocale } from "./ui/interfaceLocale.js";
+import { windowLocale } from "./ui/windowLocale.js";
+import { homeText } from "./ui/homeMessages.js";
+import { desktopText, isolatedName, updateOffer } from "./ui/desktopMessages.js";
 import { prepareSetupFolder, hasDesktopProjectShell, cloudDocumentsRoot, cloudProjectRoot, type SetupFolderChoice } from "./project/setupFolder.js";
 import { getPrimaryInitializationAction } from "./core/projectWorkflow.js";
 import { registerDocumentRestart } from "./ui/reprocessDocument.js";
@@ -99,9 +103,10 @@ import { capabilityMessage } from "./ui/capabilityMessages.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
 import { initializationWaitHtml } from "./ui/initializationWait.js";
 import { registerCreditPrices } from "./ui/creditPrices.js";
-import { gettingStartedHtml } from "./ui/gettingStarted.js";
+import { gettingStartedHtml, helpPanelTitle, helpReportFallback } from "./ui/gettingStarted.js";
 import { registerAgentNavigation, selectedProjectAgents, focusSelectedAgent } from "./integrations/agentNavigation.js";
 import { accountPageHtml } from "./ui/accountPage.js";
+import { accountPlanStatus, accountText } from "./ui/accountMessages.js";
 import { attachAccountBilling } from "./ui/accountBilling.js";
 import { attachAccountUsage, isUsageStoragePath, startUsageBackground } from "./usage/usageService.js";
 import { tagStoragePath } from "./tagging/storagePath.js";
@@ -121,6 +126,7 @@ import { readProjectCapabilitiesOptional } from "./capabilities/projectState.js"
 import { pruneUnreferencedMcpRuntimes } from "./integrations/mcpRuntime.js";
 import { resolvePdfPageTarget } from "./integrations/pdfPageNavigation.js";
 import { resolvePdfEvidenceLink } from "./sources/pdfEvidenceLink.js";
+import { pdfLinkFailure, pdfLinkPrompt } from "./ui/pdfLinkMessages.js";
 import { EditorLmPdfViewerProvider, editorLmPdfViewType } from "./integrations/pdfViewer.js";
 import { registerHtmlPreview } from "./integrations/htmlPreview.js";
 import { executeProjectStructureMigration, planProjectStructureMigration } from "./project/projectStructureMigration.js";
@@ -143,10 +149,14 @@ interface UsageReviewDocument {
 interface UsageReviewMessage {
   command?: string;
   documentId?: number;
+  language?: string;
   localToolsAccepted?: boolean;
   editorLmTokenCostsAccepted?: boolean;
 }
-const welcomeRenderStates = new WeakMap<vscode.WebviewPanel, {signature: string; review?: UsageReviewDocument}>();
+const welcomeRenderStates = new WeakMap<vscode.WebviewPanel, {
+  signature: string; review?: UsageReviewDocument; state: Parameters<typeof getWelcomeHtml>[0];
+  sessionRevision: number; documentId: number; approvingStarter?: boolean;
+}>();
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   if (await registerCloudProjectManagement(context)) return;
@@ -169,6 +179,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("editorlm.openPreviewPdfPage", (uri: vscode.Uri) => pdfViewerProvider.openPreviewPage(uri)));
   context.subscriptions.push(registerHtmlPreview());
   const accountService = new EditorLmAccountService(context.secrets, cancelPendingTranscriptions);
+  const display = await windowLocale(context, getWorkspaceRoot()?.fsPath, entryLocale(),
+    Boolean(process.env.EDITORLM_DESKTOP_SESSION_FILE), () => accountService.displayPreferenceSubject);
   configureAzureOcr(new OcrGatewayClient(accountService));
   context.subscriptions.push(new vscode.Disposable(() => configureAzureOcr(undefined)));
   // Consent and allowance are enforced by the gateway admission before any audio is sent.
@@ -246,9 +258,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
     void vscode.window.showWarningMessage(`EditorLM local tools are unavailable: ${error instanceof Error ? error.message : String(error)}`);
   });
-  // Only this workspace's explicit choice may survive reload, never a global
-  // preference from an unrelated project. New windows begin in English.
-  setInterfaceLocale(getWorkspaceRoot() ? context.workspaceState.get(interfaceLocaleKey) : "en");
   const desktopFailures = process.env.EDITORLM_DESKTOP_SESSION_FILE
     ? new DesktopSourceFailures(context.workspaceState, getInterfaceLocale, () => getWorkspaceRoot()?.fsPath) : undefined;
   const sourceFeedback = new SourceReadinessFeedback(getWorkspaceRoot, getInterfaceLocale, () => provider.refresh(), desktopFailures);
@@ -256,7 +265,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     editorlmVersion: context.extension.packageJSON.version, refreshProjects: () => void vscode.commands.executeCommand("editorlm.project.refresh"),
   });
   const provider: EditorLmPanelProvider = new EditorLmPanelProvider(accountService, () => void refreshWelcomePanel(accountService, provider),
-    getInterfaceLocale, context, () => sourceFeedback.summary, () => transfers.pendingCount(), desktopFailures);
+    getInterfaceLocale, context, () => sourceFeedback.summary, () => transfers.pendingCount(), desktopFailures, display.choose);
   if (process.env.EDITORLM_DESKTOP_SELECTED_AGENTS)
     context.subscriptions.push(onDesktopAgentAdded(() => provider.refresh()));
   const finishStarterView = async () => {
@@ -332,30 +341,29 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   if (!beforeScan) sourceFeedback.register();
   context.subscriptions.push(sourceFeedback);
   context.subscriptions.push(onInterfaceLocaleChanged(() => {
-    if (getWorkspaceRoot()) void context.workspaceState.update(interfaceLocaleKey, getInterfaceLocale());
-    provider.refresh();
+    provider.localeChanged();
     sourceFeedback.localeChanged();
   }));
-  context.subscriptions.push(accountService, accountService.onDidChangeAccount(() => provider.refresh()));
+  context.subscriptions.push(accountService, accountService.onDidChangeAccount(() => {
+    display.accountChanged();
+    provider.refresh();
+  }));
   const installerActivationPromise = handlePendingInstallerActivation(accountService, provider, mcpRegistrationPromise, context);
   const openAccountWebsite = async (target: "account" | "admin") => {
     const locale = getInterfaceLocale();
     try {
       const url = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification,
-        title: locale === "he" ? "מתחבר ל־EditorLM. הפעולה עשויה להימשך כדקה." : "Connecting to EditorLM. This may take a minute." },
-        () => accountService.startBrowserLink(target, locale));
+        title: desktopText(locale, "connecting") },
+        () => accountService.startBrowserLink(target, websiteLocale(locale)));
       if (!await vscode.env.openExternal(vscode.Uri.parse(url))) throw Error("browser_not_opened");
     } catch {
-      void vscode.window.showErrorMessage(target === "admin"
-        ? (locale === "he" ? "לא ניתן לפתוח את לוח הבקרה כרגע. בדוק שהתחברת בחשבון מנהל ונסה שוב."
-          : "The administrator dashboard could not open. Check that you’re signed in with an administrator account, then try again.")
-        : (locale === "he" ? "לא ניתן לפתוח את החשבון כרגע. בדוק שהתחברת ונסה שוב."
-          : "Your account could not open. Check that you’re signed in, then try My Account again."));
+      void vscode.window.showErrorMessage(desktopText(getInterfaceLocale(), target === "admin" ? "noAdmin" : "noAccount"));
     }
   };
   context.subscriptions.push(vscode.commands.registerCommand("editorlm.myAccount", () => openAccountWebsite("account")));
   registerOfficeCommands(context, accountService);
   registerOfficeDocumentCommands(context);
+  registerLanguageCommands(context);
   if (serviceDeployment().name === "credits-new-azure") {
     const warnings = new StorageWarningMonitor({
       read: cloudStorageState,
@@ -429,7 +437,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         return;
       }
       if (uri.path === "/account-browser-callback") {
-        const he = getInterfaceLocale() === "he";
         try {
           const approved = await accountService.completeBrowserLink(uri, async details => {
             const yes = details.locale === "he" ? "כן, זה המספר" : "Yes, it matches";
@@ -439,10 +446,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
                 : `Account: ${details.email}\nConfirm only if you just opened My Account.` }, yes);
             return answer === yes;
           });
-          if (approved) void vscode.window.showInformationMessage(he ? "הדפדפן חובר. חזור אליו כדי להמשיך." : "Browser connected. Return to it to continue.");
+          if (approved) void vscode.window.showInformationMessage(desktopText(getInterfaceLocale(), "browserConnected"));
         } catch {
-          void vscode.window.showWarningMessage(he ? "הקישור אינו זמין. בחר שוב ׳החשבון שלי׳ בחלון EditorLM המקורי."
-            : "This link is unavailable. Choose My Account again in the original EditorLM window.");
+          void vscode.window.showWarningMessage(desktopText(getInterfaceLocale(), "linkExpired"));
         }
         return;
       }
@@ -451,15 +457,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         const state = await accountService.completePasswordlessSignIn(uri);
         provider.refresh();
         provider.clearSignInForm();
-        void vscode.window.showInformationMessage(state === "active" ? "EditorLM account connected."
-          : state === "invited" ? "You’re signed in. Your account is not active yet."
-          : state === "suspended" ? "Your account is paused. Open My Account or contact the beta owner."
-          : state === "closing" || state === "deleted" ? "Your account is closing or closed. Open My Account to check its status."
-          : "You’re signed in. EditorLM could not check your account yet. Try again shortly.");
+        const locale = getInterfaceLocale();
+        void vscode.window.showInformationMessage(state === "active" ? desktopText(locale, "connected")
+          : homeText(locale, state === "invited" ? "accessPending" : state === "suspended" ? "paused"
+          : state === "closing" ? "closing" : state === "deleted" ? "closed" : "serviceUnavailable"));
       } catch (error) {
         const message = error instanceof Error && error.message === "editorlm_sign_in_state_invalid"
-          ? "Open the EditorLM window where you started sign-in, then choose Sign in again."
-          : error instanceof Error ? error.message : "EditorLM sign-in failed. Choose Sign in again.";
+          ? desktopText(getInterfaceLocale(), "signInAgain") : homeText(getInterfaceLocale(), "signInFailed");
         void vscode.window.showErrorMessage(message);
       }
     },
@@ -692,7 +696,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   registerDocumentRestart(context, {
     trustedRoot: getUsageWorkspaceRoot,
     isReady: async root => await hasUsageConsent() && Boolean(await readProjectCapabilitiesOptional(root)),
-    hebrew: () => getInterfaceLocale() === "he",
+    locale: getInterfaceLocale,
     submit: async (root, source, fingerprint) => {
       const result = await new ManagedToolService(root, openManagedSourcePage).restartSource(source, fingerprint);
       provider.refresh();
@@ -871,18 +875,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const locale = getInterfaceLocale();
       const guideImages = vscode.Uri.joinPath(context.extensionUri, "resources", "guide");
       const guide = vscode.window.createWebviewPanel("editorlm.gettingStarted",
-        locale === "he" ? "EditorLM · עזרה" : "EditorLM · Help",
+        helpPanelTitle(locale),
         firstChat ? {viewColumn: vscode.ViewColumn.Active, preserveFocus: true} : vscode.ViewColumn.Active,
         { enableScripts: true, localResourceRoots: [guideImages] });
       activeGettingStartedPanel = guide;
       let disposed = false, renderVersion = 0;
-      let helpLanguage: "he" | "en" | undefined;
+      let helpLanguage: InterfaceLocale | undefined;
       const render = async () => {
         const version = ++renderVersion;
         const hosts = await selectedProjectAgents().catch(() => []);
         if (disposed || version !== renderVersion) return;
         const language = helpLanguage ?? getInterfaceLocale();
-        guide.title = language === "he" ? "EditorLM · עזרה" : "EditorLM · Help";
+        guide.title = helpPanelTitle(language);
         guide.webview.html = gettingStartedHtml(language, hosts,
           { base: guide.webview.asWebviewUri(guideImages).toString(), csp: guide.webview.cspSource });
       };
@@ -895,14 +899,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       guide.webview.onDidReceiveMessage(async message => {
         if (message?.command === "close") guide.dispose();
         else if (message?.command === "help-language") {
-          helpLanguage = (helpLanguage ?? getInterfaceLocale()) === "he" ? "en" : "he";
+          if (!isLocale(message.locale) || message.locale === (helpLanguage ?? getInterfaceLocale())) return;
+          helpLanguage = message.locale;
           await render();
         }
         else if (message?.command === "report-issue" && process.env.EDITORLM_DESKTOP_SESSION_FILE) {
-          const language = (helpLanguage ?? getInterfaceLocale()) === "he" ? "he" : "en";
-          const url = (supportOrigin() ?? "https://editorlm.com") + "/support/report?lang=" + language;
+          const language = helpLanguage ?? getInterfaceLocale();
+          const url = (supportOrigin() ?? "https://editorlm.com") + "/support/report?lang=" + websiteLocale(language);
           if (!await vscode.env.openExternal(vscode.Uri.parse(url)).then(ok => ok, () => false)) {
-            void vscode.window.showWarningMessage((language === "he" ? "אפשר לפתוח בדפדפן את " : "Open this address in your browser ") + url);
+            void vscode.window.showWarningMessage(helpReportFallback(language, url));
           }
         }
         else if (message?.command === "openExplorer") await vscode.commands.executeCommand("workbench.view.explorer");
@@ -922,20 +927,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       },
       resetViews: async () => {
         closeCapabilitySetup();
-        if (!cloudDocumentsRoot(process.platform, true, homedir())) setInterfaceLocale("en");
+        if (!cloudDocumentsRoot(process.platform, true, homedir())) display.restore();
         provider.accountSignedOut();
         await context.globalState.update("editorlm.pendingCapabilitySetup", undefined);
       },
       openSignIn: async () => {
         if (cloudDocumentsRoot(process.platform, true, homedir())) {
           activeGettingStartedPanel?.dispose();
-          if (!await vscode.env.openExternal(vscode.Uri.parse("https://cloud.editorlm.com/editorlm/sign-out?locale=" + getInterfaceLocale())))
+          if (!await vscode.env.openExternal(vscode.Uri.parse("https://cloud.editorlm.com/editorlm/sign-out?locale=" + websiteLocale(getInterfaceLocale()))))
             throw Error("browser_not_opened");
         } else await openWelcome(accountService, provider);
       },
       progress: async action => vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification,
-        title: "Signing out of EditorLM…",
+        title: desktopText(getInterfaceLocale(), "signingOut"),
         cancellable: false,
       }, action),
       inform: message => { if (!cloudDocumentsRoot(process.platform, true, homedir())) void vscode.window.showInformationMessage(message); },
@@ -1030,6 +1035,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       await mediaRangePlayer.playRange({ sourceId, mediaSha256, startMs, endMs })
         .catch(error => void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM could not open the recording."));
     }),
+    vscode.commands.registerCommand("editorlm.saveTranscriptClipHe", () => vscode.commands.executeCommand("editorlm.saveTranscriptClip")),
     vscode.commands.registerCommand("editorlm.saveTranscriptClip", async () => {
       await mediaRangePlayer.clipFromEditor(vscode.window.activeTextEditor)
         .catch(error => void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM could not open the recording."));
@@ -1094,9 +1100,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (!vscode.workspace.isTrusted) {
       if (!setupTrustNoticeShown && await hasPendingCapabilitySetup(context, accountService)) {
         setupTrustNoticeShown = true;
-        const he = getInterfaceLocale() === "he";
-        const action = he ? "ניהול אמון" : "Manage Trust";
-        void vscode.window.showInformationMessage(he ? "כדי להמשיך בהתקנה, אשר אמון בתיקייה" : "To continue setup, trust this project folder.", action)
+        const locale = getInterfaceLocale();
+        const action = homeText(locale, "openTrust");
+        void vscode.window.showInformationMessage(homeText(locale, "confirmFolderHint"), action)
           .then(choice => { if (choice === action && !vscode.workspace.isTrusted) void vscode.commands.executeCommand("workbench.trust.manage"); });
       }
       return "blocked";
@@ -1180,9 +1186,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         await vscode.commands.executeCommand("workbench.view.extension.editorlm-activitybar");
         await vscode.commands.executeCommand("editorlm.home.focus");
         provider.refresh();
-        void vscode.window.showInformationMessage(getInterfaceLocale() === "he"
-          ? "זה פרויקט קיים. ההגדרות שלו נשמרו."
-          : "This is an existing project. Its settings have been preserved.");
+        void vscode.window.showInformationMessage(desktopText(getInterfaceLocale(), "existingProject"));
         return;
       }
       const setupResult = await setupResume.start();
@@ -1224,46 +1228,38 @@ async function waitForReturningChat(agent: Promise<string | undefined>, opening:
 async function offerDesktopUpdate(): Promise<void> {
   const status = await desktopUpdateStatus("update-offer");
   if (!status?.availableVersion || status.busy || status.componentReady) return;
-  const he = getInterfaceLocale() === "he";
-  const action = status.installerReady ? (he ? "פתיחת המתקין שהורד" : "Open downloaded installer")
-    : (he ? "הורדת עדכון" : "Download update");
-  const size = status.sizeMB ? " (" + status.sizeMB + " MB)" : "";
-  const warning = status.unsigned ? (he ? " המתקין אינו חתום. Windows עשוי להציג אזהרה או לחסום אותו." : " Unsigned installer. Windows may show a warning or block it.") : "";
-  const title = he ? `זמין עדכון ל־EditorLM ${status.availableVersion}` : `EditorLM ${status.availableVersion} is available`;
-  if (await vscode.window.showInformationMessage(title + size + "." + warning, action, he ? "מאוחר יותר" : "Later") === action) {
+  const { title, action, later } = updateOffer(getInterfaceLocale(),
+    { ...status, availableVersion: status.availableVersion }, process.platform);
+  if (await vscode.window.showInformationMessage(title, action, later) === action) {
     try { await desktopSession("download-update"); }
-    catch {
-      void vscode.window.showWarningMessage(he ? "לא ניתן לפתוח את העדכון. אפשר לנסות שוב בפאנל EditorLM."
-        : "Could not open the update. Try again from the EditorLM panel.");
-    }
+    catch { void vscode.window.showWarningMessage(desktopText(getInterfaceLocale(), "openUpdateFailed")); }
   }
 }
 
 async function checkForDesktopUpdates() {
-  const he = getInterfaceLocale() === "he";
   const result = await vscode.window.withProgress({location:vscode.ProgressLocation.Window,
-    title:he ? "בודקים עדכונים…" : "Checking for updates…"}, () => desktopCheckForUpdates().catch(() => undefined));
+    title: desktopText(getInterfaceLocale(), "checking")}, () => desktopCheckForUpdates().catch(() => undefined));
+  const locale = getInterfaceLocale();
+  const version = result?.availableVersion ?? "";
   if (result?.componentReady) {
     if (result.componentRestart) {
-      const show = he ? "הצגת אפשרויות העדכון" : "Show update options";
-      const message = he ? `עדכון ${result.availableVersion} מוכן להפעלה מחדש.` : `Update ${result.availableVersion} is ready to apply on restart.`;
-      if (await vscode.window.showInformationMessage(message, show) === show) {
+      const show = desktopText(locale, "showOptions");
+      if (await vscode.window.showInformationMessage(desktopText(locale, "restartReady", {version}), show) === show) {
         try { await desktopSession("show-update"); }
-        catch { void vscode.window.showWarningMessage(he ? "אפשר לנסות שוב בפאנל EditorLM." : "Try again in the EditorLM panel."); }
+        catch { void vscode.window.showWarningMessage(desktopText(getInterfaceLocale(), "openUpdateFailed")); }
       }
     } else {
-      void vscode.window.showInformationMessage(he ? `עדכון ${result.availableVersion} מוכן. יש לסגור את כל חלונות EditorLM ולפתוח את היישום מחדש. רענון חלון אינו מספיק.` : `Update ${result.availableVersion} is ready. Close all EditorLM windows and reopen the app. Reload Window cannot apply this update.`);
+      void vscode.window.showInformationMessage(desktopText(locale, "closeAll", {version}));
     }
   } else if (result?.state === "available") {
-    void vscode.window.showInformationMessage(he
-      ? `גרסה ${result.availableVersion} זמינה. כפתור ״הורדת עדכון״ מופיע בפאנל EditorLM.`
-      : `Version ${result.availableVersion} is available. Use Download update in the EditorLM panel.`);
+    void vscode.window.showInformationMessage(desktopText(locale, "versionAvailable", {
+      version, action: desktopText(locale, result.installerReady ? "openInstaller" : "download") }));
   } else if (result?.state === "current") {
-    void vscode.window.showInformationMessage(he ? "EditorLM מעודכן. אין כרגע עדכון חדש." : "EditorLM is up to date.");
+    void vscode.window.showInformationMessage(desktopText(locale, "current"));
   } else if (result?.state === "preparing" || result?.state === "busy") {
-    void vscode.window.showInformationMessage(he ? "יש להמתין לסיום הכנת סביבת העבודה או העדכון הפעיל." : "Wait for workspace preparation or the active update to finish.");
+    void vscode.window.showInformationMessage(desktopText(locale, "updateBusy"));
   } else {
-    void vscode.window.showWarningMessage(he ? "לא ניתן לבדוק עדכונים כעת. נסה שוב." : "Updates could not be checked. Try again.");
+    void vscode.window.showWarningMessage(desktopText(locale, "checkFailed"));
   }
   return result;
 }
@@ -1311,12 +1307,10 @@ async function handlePendingInstallerActivation(
 }
 
 async function reloadCodexForChangedMcpRegistration(): Promise<void> {
-  const he = getInterfaceLocale() === "he";
+  const locale = getInterfaceLocale();
   const product = process.env.EDITORLM_DESKTOP_SESSION_FILE ? "EditorLM" : "VS Code";
-  const reload = he ? "טעינה מחדש" : "Reload now";
-  const message = he
-    ? `החיבור של Codex לכלי העריכה השתנה. כדי להפעיל את החיבור החדש, טען את ${product} מחדש כשתסיים לעבוד.`
-    : `The connection to Codex has changed. Reload ${product} when you’re ready to use the updated tools.`;
+  const reload = desktopText(locale, "reload");
+  const message = desktopText(locale, "codexConnection", {product});
   if (await vscode.window.showInformationMessage(message, reload) === reload)
     await vscode.commands.executeCommand("workbench.action.reloadWindow");
 }
@@ -1327,23 +1321,17 @@ async function handlePdfPageUri(uri: Pick<vscode.Uri, "query">, pdfViewerProvide
     const result = await resolvePdfEvidenceLink(root, uri.query);
     if (result.status === "current") {
       await openPdfAtPage(result.target, pdfViewerProvider);
-    } else if (result.status === "path_only") {
-      const choice = await vscode.window.showWarningMessage(
-        "This link identifies a path only. EditorLM cannot verify that it still refers to the original evidence.", "Open file",
-      );
-      if (choice !== "Open file") return;
-      const refreshed = await resolvePdfEvidenceLink(root, uri.query);
-      if (refreshed.status === "path_only") await openPdfAtPage(refreshed.target, pdfViewerProvider);
     } else {
-      const choice = await vscode.window.showWarningMessage(result.reason, "Open current document");
-      if (choice !== "Open current document") return;
+      const { message, action } = pdfLinkPrompt(result.status);
+      if (await vscode.window.showWarningMessage(message, action) !== action) return;
       const refreshed = await resolvePdfEvidenceLink(root, uri.query);
+      if (refreshed.status !== result.status) return;
       // Keep the cited page as a navigation hint after the user accepts the warning.
       const current = refreshed.status === "version_changed" ? refreshed.currentTarget : refreshed.target;
       await openPdfAtPage(current, pdfViewerProvider);
     }
   } catch (error) {
-    void vscode.window.showErrorMessage(error instanceof Error ? error.message : "EditorLM could not open the PDF page.");
+    void vscode.window.showErrorMessage(pdfLinkFailure(error));
   }
 }
 
@@ -1527,7 +1515,7 @@ async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provi
 function showInitializationWait(reuseWelcome = false): void {
   if (pendingInitializationPanel || (activeWelcomePanel && !reuseWelcome) || revealCapabilitySetup()) return;
   const locale = getInterfaceLocale();
-  const title = locale === "he" ? "EditorLM · מכינים את הפרויקט" : "EditorLM · Preparing project";
+  const title = homeText(locale, "preparingTitle");
   const panel = activeWelcomePanel ?? vscode.window.createWebviewPanel("editorlm.initializing",
     title, vscode.ViewColumn.Active, { enableScripts: false });
   if (panel === activeWelcomePanel) {
@@ -1570,9 +1558,7 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
     if (result === "presented" || result === "retired") return;
     if (result === "unconfirmed-warning") {
       if (inHome() && !pendingInitializationPanel && !activeWelcomePanel)
-        void vscode.window.showWarningMessage(provider.locale === "he"
-          ? "לא ניתן לבדוק את מצב החשבון ב־EditorLM. בדקו את החיבור ופתחו שוב את חלונית EditorLM."
-          : "EditorLM could not verify your account. Check your connection and reopen the EditorLM panel.");
+        void vscode.window.showWarningMessage(desktopText(provider.locale, "verifyConnection"));
       return;
     }
     // The view did not confirm presentation. Do not wait on its focus
@@ -1586,7 +1572,7 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
   }
   const panel = vscode.window.createWebviewPanel(
     "editorlm.welcome",
-    "EditorLM Setup",
+    homeText(provider.locale, "setupTitle"),
     vscode.ViewColumn.Active,
     { enableScripts: true },
   );
@@ -1597,14 +1583,32 @@ async function openWelcome(accountService: EditorLmAccountService, provider: Edi
 
   panel.webview.onDidReceiveMessage(async (message: UsageReviewMessage) => {
     if (activeWelcomePanel !== panel) return; // This tab may now belong to capability setup.
+    if (message.command === "interface-language") {
+      const doc = welcomeRenderStates.get(panel);
+      if (panel.visible && doc && message.documentId === doc.documentId && doc.sessionRevision === accountService.displaySessionRevision)
+        await provider.changeLanguage(message.language);
+      return;
+    }
     if (message.command === "desktop-installation-status" && provider.desktopInstallation) {
       void panel.webview.postMessage({type: "agent-installation", rows: provider.desktopInstallation});
       return;
     }
-    if (message.command === "approve-desktop-starter" && provider.desktopStartup?.stage === "consent" && await provider.desktopStartup.ownsCurrent()) {
-      if (!await hasUsageConsent()) await acceptUsageConsent();
-      await acceptHostConsent([...desktopStarterHosts()]);
-      await provider.desktopStartup.finish();
+    if (message.command === "approve-desktop-starter") {
+      const doc = welcomeRenderStates.get(panel), startup = provider.desktopStartup;
+      if (!doc || doc.approvingStarter || doc.documentId !== message.documentId || doc.state.desktopStage !== "consent"
+        || startup?.stage !== "consent" || !requiredDesktopAgentsReady(provider.desktopInstallation)) return;
+      const current = () => activeWelcomePanel === panel && panel.visible && welcomeRenderStates.get(panel) === doc
+        && doc.sessionRevision === accountService.displaySessionRevision && provider.desktopStartup === startup && startup.stage === "consent";
+      doc.approvingStarter = true;
+      try {
+        if (!current() || !await startup.ownsCurrent()) return;
+        const accepted = await hasUsageConsent();
+        if (!current()) return;
+        if (!accepted) await acceptUsageConsent();
+        if (!current()) return;
+        await acceptHostConsent([...desktopStarterHosts()]);
+        if (current()) await startup.finish();
+      } finally { doc.approvingStarter = false; }
       return;
     }
     if (message.command === "retry-desktop-agents" && provider.desktopInstallation) {
@@ -1712,16 +1716,22 @@ async function refreshWelcomePanel(accountService: EditorLmAccountService, provi
     interfaceLocale: provider.locale,
   };
   if (activeWelcomePanel !== panel || revision !== welcomeRenderRevision) return;
+  renderWelcomeState(panel, provider, state, accountService.displaySessionRevision);
+}
+
+function renderWelcomeState(panel: vscode.WebviewPanel, provider: EditorLmPanelProvider,
+  state: Parameters<typeof getWelcomeHtml>[0], sessionRevision: number): void {
   // Preserve button focus during background refreshes. Submission, feedback
   // and reset advance the controller's render revision.
-  const sessionRevision = accountService.displaySessionRevision;
-  const signature = JSON.stringify({ ...state, signInForm: undefined, sessionRevision: usageConsentAccepted ? undefined : sessionRevision,
+  const signature = JSON.stringify({ ...state, signInForm: undefined, sessionRevision,
     signInFormRevision: provider.signInFormRevision });
-  if (welcomeRenderStates.get(panel)?.signature === signature) return;
-  const review = usageConsentAccepted ? undefined : {documentId: revision, accountState, sessionRevision};
-  welcomeRenderStates.set(panel, {signature, review});
-  panel.title = provider.locale === "he" ? "EditorLM · הגדרה" : "EditorLM · Setup";
-  panel.webview.html = getWelcomeHtml(state, revision);
+  const previous = welcomeRenderStates.get(panel);
+  if (previous?.signature === signature) return;
+  const documentId = (previous?.documentId ?? 0) + 1;
+  const review = state.usageConsentAccepted ? undefined : {documentId, accountState: state.accountState, sessionRevision};
+  welcomeRenderStates.set(panel, {signature, state, documentId, sessionRevision, review});
+  panel.title = homeText(provider.locale, "setupTitle");
+  panel.webview.html = getWelcomeHtml(state, documentId);
 }
 
 class EditorLmPanelProvider implements vscode.WebviewViewProvider {
@@ -1744,6 +1754,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private lastPanelLayout: string | undefined;
   private panelDocument = 0;
   private pendingPanelData: ReturnType<typeof getPanelData> | undefined;
+  private panelState?: { state: Parameters<typeof getEditorLmPanelHtml>[0]; sessionRevision: number };
   private checkingDesktopUpdate = false;
   private confirmedDesktopVersion?: string;
   private desktopUpdateState: Awaited<ReturnType<typeof desktopUpdateStatus>>;
@@ -1758,9 +1769,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     };
     const folder = vscode.workspace.workspaceFolders?.[0]?.name ?? "";
     // Identify the folder; the same prompt appears for a new starter and an existing project.
-    const message = this.locale === "he"
-      ? `כדי להפעיל את הסוכנים בתיקייה ״${folder}״, בחר Trust אם אתה מזהה אותה.`
-      : `To start your assistants in the folder "${folder}", choose Trust if you recognize it.`;
+    const message = desktopText(this.locale, "trustFolder", {folder: isolatedName(folder)});
     this.trustPrompt ??= Promise.resolve().then(async () => {
       if (workspace.requestWorkspaceTrust) {
         try { return await workspace.requestWorkspaceTrust({message}); }
@@ -1781,28 +1790,31 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       this.packageStatus.command = "editorlm.openWelcome";
       this.context.subscriptions.push(this.packageStatus);
     }
-    const status = this.packageStatus;
-    const he = this.locale === "he";
-    status.name = he ? "התקנת סוכנים" : "Assistant installation";
     await monitorDesktopAgents(rows => {
       void activeWelcomePanel?.webview.postMessage({type:"agent-installation",rows});
-      const active = rows.find(row => !["queued","ready","failed"].includes(row.phase)) ??
-        rows.find(row => row.phase === "queued");
-      const failed = rows.find(row => row.phase === "failed");
-      if (!active && !failed) { status.hide(); return; }
-      if (active) {
-        const percent = active.total ? Math.min(99, Math.floor(100 * (active.received ?? 0) / active.total)) + "%" : "";
-        const task = active.phase === "extracting" ? he ? "חילוץ" : "Extracting" :
-          active.phase === "downloading" ? he ? "הורדת" : "Downloading" : he ? "התקנת" : "Installing";
-        status.text = "$(sync~spin) " + task + " \u2068" + active.name + " " + percent + "\u2069";
-        status.tooltip = he ? "אפשר לעבוד בזמן ההתקנה. לחצו לפרטים." : "You can keep working. Click for installation details.";
-      } else {
-        status.text = "$(warning) " + failed!.name;
-        status.tooltip = he ? "ההתקנה לא הסתיימה. לחצו לניסיון נוסף." : "Installation did not finish. Click to retry.";
-      }
-      status.show();
+      this.updateBackgroundStatus(rows);
     }, retry);
     this.refresh();
+  }
+  private updateBackgroundStatus(rows: ReturnType<typeof desktopAgentInstallation>): void {
+    const status = this.packageStatus;
+    if (!status) return;
+    const locale = this.locale;
+    status.name = desktopText(locale, "installName");
+    const active = rows.find(row => !["queued","ready","failed"].includes(row.phase)) ??
+      rows.find(row => row.phase === "queued");
+    const failed = rows.find(row => row.phase === "failed");
+    if (active) {
+      const fraction = active.total ? Math.min(99, Math.floor(100 * (active.received ?? 0) / active.total)) / 100 : undefined;
+      const percent = fraction === undefined ? "" : " " + fraction.toLocaleString(locale, {style:"percent"});
+      const task = desktopText(locale, active.phase === "extracting" || active.phase === "downloading" ? active.phase : "installing");
+      status.text = "$(sync~spin) " + task + " " + isolatedName(active.name + percent);
+      status.tooltip = desktopText(locale, "installInfo");
+    } else if (failed) {
+      status.text = "$(warning) " + failed.name;
+      status.tooltip = desktopText(locale, "installInterrupted");
+    } else { status.hide(); return; }
+    status.show();
   }
   async prepareAgents(options?: {trustGranted: boolean; returningAgent?: Promise<string | undefined>}): Promise<void> {
     if (this.desktopStartup && !vscode.workspace.isTrusted) {
@@ -1828,12 +1840,9 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         await vscode.commands.executeCommand("editorlm.openWelcome");
         const id = desktopAgentExtension(failed.name);
         if (id && failed.reason === "registration") {
-          const he = this.locale === "he";
-          const retry = he ? "בדיקה חוזרת" : "Try again";
           await vscode.commands.executeCommand("extension.open", id).then(undefined, () => undefined);
-          void vscode.window.showWarningMessage(he
-            ? `טעינת ${failed.name} נעצרה. אם מופיע Enable, יש ללחוץ עליו. לאחר מכן בחרו Reload אם התבקש, או בדיקה חוזרת.`
-            : `${failed.name} could not start. If Enable is shown, select it. Then reload if prompted, or choose Try again.`, retry)
+          const retry = desktopText(this.locale, "retry");
+          void vscode.window.showWarningMessage(desktopText(this.locale, "retryRegistration", {agent:isolatedName(failed.name)}), retry)
             .then(choice => { if (choice === retry) void this.prepareAgents(); });
         }
         this.refresh();
@@ -1843,9 +1852,8 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     }
     this.refresh();
     if (this.desktopInstallation?.some(row => row.phase === "failed") && !activeWelcomePanel?.visible) {
-      const he = this.locale === "he";
-      const action = he ? "פתיחת מסך ההתקנה" : "View installation";
-      void vscode.window.showWarningMessage(he ? "התקנת הסוכנים לא הושלמה." : "Assistant installation did not finish.", action)
+      const action = desktopText(this.locale, "viewInstallation");
+      void vscode.window.showWarningMessage(desktopText(this.locale, "agentsFailed"), action)
         .then(choice => { if (choice === action) void vscode.commands.executeCommand("editorlm.openWelcome"); });
     }
   }
@@ -1857,12 +1865,13 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     private readonly sourceFeedback?: () => SourceFeedbackSummary | undefined,
     private readonly pendingTransfers?: () => number,
     private readonly desktopFailures?: DesktopSourceFailures,
+    private readonly chooseLocale?: (locale: InterfaceLocale) => Promise<void>,
   ) {
     this.signInForm = new SignInFormController(async () => {
       if (!await hasUsageConsent() || await this.accountService.state() !== "signed-out") {
         throw Error("sign_in_not_available");
       }
-      await this.accountService.startWebsiteSignIn(this.interfaceLocale());
+      await this.accountService.startWebsiteSignIn(websiteLocale(this.interfaceLocale()));
     }, () => this.refresh(), this.interfaceLocale);
   }
 
@@ -1875,11 +1884,8 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   async startSetup(): Promise<void> {
     if (getWorkspaceRoot() && !vscode.workspace.isTrusted) {
       await refreshWelcomePanel(this.accountService, this);
-      const he = this.locale === "he";
-      const action = he ? "פתיחת אישור האמון בתיקייה" : "Open Folder Trust";
-      const choice = await vscode.window.showWarningMessage(he
-        ? "ההגדרה ממתינה לאישור אמון בתיקייה. פתח את הגדרות האמון ובחר Trust כדי להמשיך."
-        : "Setup is waiting for folder trust. Open the trust settings and choose Trust to continue.", action);
+      const action = homeText(this.locale, "openTrust");
+      const choice = await vscode.window.showWarningMessage(desktopText(this.locale, "trustNeeded"), action);
       if (choice === action) await vscode.commands.executeCommand("workbench.trust.manage");
       return;
     }
@@ -1903,53 +1909,69 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
 
   private async openAccountMenu(): Promise<void> {
     if (this.accountPage) { this.accountPage.reveal(); return; }
-    const he = this.interfaceLocale() === "he";
     const page = vscode.window.createWebviewPanel("editorlm.account",
-      he ? "EditorLM · חשבון" : "EditorLM · Account", vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
+      homeText(this.interfaceLocale(), "accountTitle"), vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
     this.accountPage = page;
     let busy = false, disposed = false;
     let renderedActionPending = false;
     let renderedAdministrator = false, administratorRevision = 0;
-    let emailRevision = 0;
+    let emailRevision = 0, readingEmail = false;
+    let localEmail: { email?: string } | undefined;
+    type Snapshot = Awaited<ReturnType<EditorLmAccountService["getDisplayState"]>>["snapshot"];
+    let localSnapshot: Snapshot;
+    let sessionRevision = this.accountService.displaySessionRevision;
+    const currentSnapshot = () => sessionRevision === this.accountService.displaySessionRevision &&
+      localSnapshot && Date.parse(localSnapshot.expiresAt) > Date.now() ? localSnapshot : undefined;
     const updateEmail = async () => {
       const revision = ++emailRevision;
+      readingEmail = true;
       const email = await this.accountService.getSignedInEmail();
-      if (!disposed && revision === emailRevision) void page.webview.postMessage({ type: "account-email", email });
+      if (disposed || revision !== emailRevision) return;
+      readingEmail = false;
+      localEmail = {email};
+      void page.webview.postMessage({ type: "account-email", email });
     };
     const accountChanges = this.accountService.onDidChangeAccount(() => {
+      sessionRevision = this.accountService.displaySessionRevision;
+      localEmail = localSnapshot = undefined;
+      administrator = false;
+      void page.webview.postMessage({ type: "account-summary" });
       void page.webview.postMessage({ type: "account-email" });
       void updateEmail();
       void updateAdministrator();
     });
     const renderAccountPage = () => {
       const locale = this.interfaceLocale();
-      emailRevision++; // Ignore replies targeting the previous language document.
-      page.title = locale === "he" ? "EditorLM · חשבון" : "EditorLM · Account";
+      page.title = homeText(locale, "accountTitle");
       renderedActionPending = busy;
-      renderedAdministrator = administrator;
-      page.webview.html = accountPageHtml(locale, busy, administrator);
+      renderedAdministrator = Boolean(currentSnapshot() && administrator);
+      page.webview.html = accountPageHtml(locale, busy, renderedAdministrator);
     };
     let administrator = false;
+    // Localize the last verified display values without a fresh account request.
+    const postSummary = () => {
+      if (!localSnapshot || !currentSnapshot()) return;
+      const locale = this.interfaceLocale();
+      try {
+        const name = localSnapshot.planName ? "\u2068" + localSnapshot.planName + "\u2069" : undefined;
+        const plan = [name, accountPlanStatus(locale, localSnapshot.planStatus)].filter(Boolean).join(" · ");
+        const summary = { available: panelAmount(localSnapshot, "available", locale),
+          used: panelAmount(localSnapshot, "used", locale), plan: plan || undefined };
+        void page.webview.postMessage({ type: "account-summary", summary });
+      } catch { /* Leave unverified values out. */ }
+    };
     const updateAdministrator = async () => {
       const revision = ++administratorRevision;
-      let value = false; // Unknown status never offers the administrator action.
-      let snapshot: Awaited<ReturnType<EditorLmAccountService["getDisplayState"]>>["snapshot"];
-      try { snapshot = (await this.accountService.getDisplayState()).snapshot; value = snapshot?.planStatus === "administrator"; } catch { value = false; }
-      // Three numbers at the top of the account page; unknown values are left out.
-      if (!disposed && revision === administratorRevision) {
-        let summary: Record<string, string | undefined> | undefined;
-        try {
-          const he = this.interfaceLocale() === "he";
-          const status = ({ active: he ? "בתוקף" : "Active", scheduled: he ? "טרם התחילה" : "Scheduled", expired: he ? "הסתיימה" : "Expired", revoked: he ? "בוטלה" : "Ended", retrying: he ? "ניסיון גבייה" : "Payment retry" } as Record<string, string>)[snapshot?.planStatus ?? ""];
-          summary = snapshot ? { available: panelAmount(snapshot, "available"), used: panelAmount(snapshot, "used"),
-            plan: [snapshot.planName, status].filter(Boolean).join(" · ") || undefined } : undefined;
-        } catch { summary = undefined; }
-        if (summary) void page.webview.postMessage({ type: "account-summary", summary });
-      }
-      if (!disposed && revision === administratorRevision && value !== administrator) {
-        administrator = value;
-        if (!busy) renderAccountPage();
-      }
+      let snapshot: Snapshot;
+      try {
+        const display = await this.accountService.getDisplayState();
+        if (display.state === "active" && !display.stale && display.snapshot?.accountStatus === "active") snapshot = display.snapshot;
+      } catch { /* Unknown roles get no administrator action. */ }
+      if (disposed || revision !== administratorRevision || sessionRevision !== this.accountService.displaySessionRevision) return;
+      localSnapshot = snapshot;
+      administrator = currentSnapshot()?.planStatus === "administrator";
+      if (!busy && administrator !== renderedAdministrator) renderAccountPage();
+      postSummary();
     };
     const languageChanges = onInterfaceLocaleChanged(renderAccountPage);
     renderAccountPage();
@@ -1961,12 +1983,15 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       if (message?.command === "account-page-ready") {
         // A pending action may have finished while the new language document loaded.
         if (renderedActionPending && !busy) void page.webview.postMessage({ type: "action-finished" });
-        void updateAdministrator(); // Also sends the balance summary to the new document.
-        await updateEmail(); return;
+        if (disposed || sessionRevision !== this.accountService.displaySessionRevision) return;
+        postSummary();
+        if (localEmail) void page.webview.postMessage({type: "account-email", ...localEmail});
+        else if (!readingEmail) await updateEmail();
+        return;
       }
       if (message?.command === "close") { page.dispose(); return; }
       if (disposed || busy || !["my-account", "refresh-account", "sign-out", "admin-dashboard"].includes(message?.command)) return;
-      if (message.command === "admin-dashboard" && !administrator) return;
+      if (message.command === "admin-dashboard" && (!administrator || !currentSnapshot())) return;
       busy = true;
       let error: string | undefined;
       try {
@@ -1974,7 +1999,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
         else if (message.command === "admin-dashboard") await vscode.commands.executeCommand("editorlm.adminDashboard");
         else if (message.command === "sign-out") await vscode.commands.executeCommand("editorlm.signOut");
         else this.refresh();
-      } catch { error = this.interfaceLocale() === "he" ? "לא ניתן להשלים את הפעולה בחשבון. נסה שוב." : "EditorLM could not complete the account action. Please try again."; }
+      } catch { error = accountText(this.interfaceLocale(), "accountActionFailed"); }
       finally {
         busy = false;
         if (!disposed && renderedAdministrator !== administrator) renderAccountPage();
@@ -1989,12 +2014,14 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     this.lastRenderState = undefined;
     this.lastPanelLayout = undefined;
     this.pendingPanelData = undefined;
+    this.panelState = undefined;
     this.startPanelWatchdog(view);
     view.onDidDispose(() => {
       if (this.view !== view) return;
       clearTimeout(this.panelLoadTimer);
       this.panelLoadTimer = undefined;
       this.view = undefined;
+      this.panelState = undefined;
       this.renderRevision++;
       this.endUsageReview(false);
     });
@@ -2002,6 +2029,12 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     view.webview.options = { enableScripts: true, enableCommandUris: ["workbench.action.reloadWindow"] };
     view.webview.onDidReceiveMessage(async (message: UsageReviewMessage & { command?: PanelAction | "panel-ready" | "account-retry-visible" | "usage-review-visible" | "accept-usage-consent"; language?: string; email?: unknown }) => {
       if (this.view !== view) return;
+      if (message.command === "interface-language") {
+        if (view.visible && this.panelState && message.documentId === this.panelDocument
+          && this.panelState.sessionRevision === this.accountService.displaySessionRevision)
+          await this.changeLanguage(message.language);
+        return;
+      }
       if (message.command === "account-retry-visible") {
         const request = this.homeReview;
         if (request?.unavailable && request.noticeId === this.panelDocument &&
@@ -2050,9 +2083,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
           if (message.command === "check-desktop-update") await this.checkDesktopUpdates();
           else await desktopSession(message.command === "show-desktop-update" ? "show-update" : "download-update");
         } catch {
-          void vscode.window.showWarningMessage(this.interfaceLocale() === "he"
-            ? "לא ניתן לפתוח את בדיקת העדכון. נסה שוב לאחר פתיחה מחדש של EditorLM."
-            : "The update check could not open. Try again after reopening EditorLM.");
+          void vscode.window.showWarningMessage(desktopText(this.interfaceLocale(), "reopen"));
         } finally {
           if (message.command === "download-desktop-update" && this.view === view) {
             // Re-enable the local button even on cancellation. While terms are
@@ -2128,7 +2159,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
           if (status?.phase === "downloading" && this.desktopUpdateState?.phase === "downloading"
             && status.availableVersion === this.desktopUpdateState.availableVersion) {
             this.desktopUpdateState = status;
-            const updateProgress = updateProgressText(status, this.interfaceLocale() === "he");
+            const updateProgress = updateProgressText(status, this.interfaceLocale());
             if (this.pendingPanelData) this.pendingPanelData.texts.updateProgress = updateProgress;
             void view.webview.postMessage({type:"panel-data", documentId:this.panelDocument, texts:{updateProgress}});
           } else this.refresh();
@@ -2208,7 +2239,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       if (this.homeReview?.document === review) this.endUsageReview(true);
     } catch {
       review.consumed = false;
-      void vscode.window.showErrorMessage(this.locale === "he" ? "לא ניתן לשמור את הבחירה. נסו שוב." : "Could not save your choice. Try again.");
+      void vscode.window.showErrorMessage(desktopText(this.locale, "saveFailed"));
     } finally {
       this.submittingUsage = false;
       this.refresh();
@@ -2246,6 +2277,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     this.lastRenderState = undefined;
     this.lastPanelLayout = undefined;
     this.pendingPanelData = undefined;
+    this.panelState = undefined;
     this.panelDocument++;
     view.webview.html = getPanelLoadErrorHtml(this.interfaceLocale());
   }
@@ -2253,6 +2285,33 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   refresh(): void {
     this.onStateChanged();
     void this.render();
+  }
+
+  async changeLanguage(language: unknown): Promise<void> {
+    if (!isLocale(language) || language === this.interfaceLocale()) return;
+    try { await this.chooseLocale?.(language); }
+    catch { void vscode.window.showWarningMessage(homeText(this.locale, "languageSaveFailed")); }
+  }
+
+  // Reuse the verified display state. Switching language performs no account,
+  // project or installation checks and always retires the old review document.
+  localeChanged(): void {
+    const revision = this.accountService.displaySessionRevision;
+    const locale = this.interfaceLocale();
+    if (this.packageStatus && this.desktopInstallation) this.updateBackgroundStatus(this.desktopInstallation);
+    if (this.view && this.panelState && this.panelState.sessionRevision === revision) {
+      this.presentPanel(this.view, { ...this.panelState.state, interfaceLocale: locale,
+        signInForm: this.signInForm.state, desktopUpdate: this.desktopUpdateState });
+    }
+    const panel = activeWelcomePanel;
+    const doc = panel && welcomeRenderStates.get(panel);
+    if (panel && doc && doc.sessionRevision === revision) {
+      renderWelcomeState(panel, this, { ...doc.state, interfaceLocale: locale, signInForm: this.signInFormState }, revision);
+    }
+    if (pendingInitializationPanel) {
+      pendingInitializationPanel.title = homeText(locale, "preparingTitle");
+      pendingInitializationPanel.webview.html = initializationWaitHtml(locale);
+    }
   }
 
   private async render(): Promise<void> {
@@ -2337,7 +2396,13 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
       pendingTransfers: this.pendingTransfers?.() || undefined,
       migration: migration && !["current", "uninitialized"].includes(migration.state) ? { ...migration, running: root ? isMigrationRunning(root.fsPath) : false } : undefined,
     };
-    const signature = JSON.stringify({ ...state, signInForm: undefined,
+    this.presentPanel(view, state);
+  }
+
+  private presentPanel(view: vscode.WebviewView, state: Parameters<typeof getEditorLmPanelHtml>[0]): void {
+    const sessionRevision = this.accountService.displaySessionRevision;
+    this.panelState = { state, sessionRevision };
+    const signature = JSON.stringify({ ...state, signInForm: undefined, sessionRevision,
       signInFormRevision: this.signInForm.renderRevision });
     if (signature === this.lastRenderState) return;
     this.lastRenderState = signature;
@@ -2352,7 +2417,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     if (this.homeReview) {
       this.homeReview.noticeId = this.homeReview.unavailable ? documentId : undefined;
       this.homeReview.document = this.homeReview.unavailable ? undefined
-        : {documentId, accountState, sessionRevision: this.accountService.displaySessionRevision};
+        : {documentId, accountState: state.accountState!, sessionRevision};
       this.homeReview.visible = false;
     }
     view.webview.html = getEditorLmPanelHtml(state, documentId);
@@ -2360,7 +2425,6 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
 }
 
 async function openEditorLmProjectFolder(beforeOpen: (project: string) => Promise<void>, choice?: string | SetupFolderChoice): Promise<boolean> {
-  const he = getInterfaceLocale() === "he";
   const cloudDocuments = cloudDocumentsRoot(process.platform, true, homedir());
   const scope = cloudProjectRoot(process.platform, true, homedir());
   let selectedPath = typeof choice === "string" ? choice : choice?.path;
@@ -2379,8 +2443,8 @@ async function openEditorLmProjectFolder(beforeOpen: (project: string) => Promis
   const selected = selectedPath !== undefined ? [vscode.Uri.file(selectedPath)] : await vscode.window.showOpenDialog({
     ...(cloudDocuments ? { defaultUri: vscode.Uri.file(cloudDocuments) } : {}),
     canSelectFiles: false, canSelectFolders: true, canSelectMany: false,
-    title: he ? "בחר תיקיית פרויקט קיימת או צור תיקייה חדשה" : "Choose an existing project folder or create a new folder",
-    openLabel: he ? "פתח תיקיית פרויקט" : "Open project folder",
+    title: desktopText(getInterfaceLocale(), "chooseFolder"),
+    openLabel: desktopText(getInterfaceLocale(), "openFolder"),
   });
   if (!selected?.length) return false;
   if (selected[0].scheme !== "file") throw Error("project_folder_invalid");

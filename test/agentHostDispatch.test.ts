@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import * as registry from "../src/core/agentHosts.js";
 import { assistantProgressText } from "../src/ui/capabilityMessages.js";
+import { setupText } from "../src/ui/setupMessages.js";
 
 function findExpression(source: string, name: string): string {
   const file = ts.createSourceFile("fixture.js", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
@@ -54,23 +55,29 @@ test("desktop registration honors broker state and a declared audio dependency",
 test("the Mac preference handler rejects missing consent, stale accounts, concurrent setup and withdrawn trust", async () => {
   const source = await readFile("out/src/integrations/capabilityIntegration.js", "utf8");
   const handler = source.slice(source.indexOf('if (message.action === "saveStartupAgents")'),source.indexOf('if (message.action === "saveDraft")'));
+  const currentDocument = source.slice(source.indexOf("function currentDocument("), source.indexOf("function cancelConfirmation("));
+  const roots = [{uri:{scheme:"file",fsPath:"project"}}];
   assert.match(handler,/saveDesktopStartupAgents/);
   const results: string[] = [];
   const writes: string[] = [];
   let consent = false, subject = "owner";
   const context = {
     settingsRevision:"r", startupChoice:{subject:"owner",current:"legacy"}, disposed:false, project:"project",
+    windowProject:"project", documentId:"original", page:{session:1,subject:"owner"},
     catalog:[{id:"provider.codex"}], busy:false, confirmation:undefined, operationId:undefined,
     agentHosts_js_2:registry, panel:{visible:true,webview:{postMessage:({startupResult}:{startupResult:string})=>results.push(startupResult)}},
-    vscode:{workspace:{isTrusted:true,workspaceFolders:[{uri:{fsPath:"project"}}]}},
+    vscode:{workspace:{isTrusted:true,workspaceFolders:roots}},
     usageConsent_js_1:{missingHostConsent:async()=>consent ? [] : ["codex"]},
-    accountIdentity_js_1:{accessTokenSubject:()=>subject}, account:{getActiveAccessToken:async()=>undefined},
+    accountIdentity_js_1:{accessTokenSubject:()=>subject}, account:{displaySessionRevision:1,getActiveAccessToken:async()=>undefined},
     desktopSession_js_1:{saveDesktopStartupAgents:async (previous:string, hosts:string[])=>{
       writes.push(previous+":"+hosts.join(","));
       return {current:"openai.chatgpt",hosts};
     }}
   };
-  const run=runInNewContext(`(async message=>{${handler}})`,context);
+  const run=runInNewContext(`(async message=>{${currentDocument}
+    const source = documentId;
+    const current = () => currentDocument(source);
+    ${handler}})`,context);
   const valid={action:"saveStartupAgents",revision:"r",confirmed:true,hosts:["provider.codex"]};
   await run(valid); assert.equal(results.pop(),"consent");
   consent=true;
@@ -78,9 +85,18 @@ test("the Mac preference handler rejects missing consent, stale accounts, concur
     await run({...valid,...patch}); assert.equal(results.pop(),"changed");
   }
   subject="other"; await run(valid); assert.equal(results.pop(),"changed"); subject="owner";
-  context.vscode.workspace.isTrusted=false; await run(valid); assert.equal(results.pop(),"changed");
+  context.vscode.workspace.isTrusted=false; await run(valid); assert.equal(results.length,0);
   context.vscode.workspace.isTrusted=true;
   context.busy=true; await run(valid); assert.equal(results.pop(),"busy"); context.busy=false;
+  const changingDisplay=run(valid);
+  context.documentId = "replaced";
+  await changingDisplay;
+  assert.equal(results.length,0,"no stale response for the replacement page");
+  const changingAccount = run(valid);
+  context.account.displaySessionRevision++;
+  await changingAccount;
+  assert.equal(results.length,0,"no stale write in the next session");
+  context.page.session = context.account.displaySessionRevision;
   assert.equal(writes.length,0);
   const one=run(valid);
   await run(valid); await one;
@@ -95,7 +111,7 @@ test("desktop settings remember a newly selected provider only after success and
   let fail = true;
   const add = desktopHelper<void>("addSelectedDesktopAgent", source, {
     process:{env}, agentHosts_js_2:registry,
-    capabilityMessages_js_1:{assistantProgressText},
+    capabilityMessages_js_1:{assistantProgressText}, setupMessages_js_1:{setupText},
     interfaceLocale_js_1:{getInterfaceLocale:()=>"en"},
     vscode:{ProgressLocation:{Window:1}, window:{withProgress:async (_:unknown, run:(output:unknown)=>Promise<void>) =>
       run({report:({message}:{message:string})=>progress.push(message)})}},
@@ -156,6 +172,41 @@ test("installation and disable dispatch invoke only the selected native adapter"
     calls.length = 0; await assert.rejects(run("unknown")); assert.deepEqual(calls, []);
   }
 });
+test("native installation and removal decisions expire on a locale round trip, session or folder change", async () => {
+  const source = await readFile("out/src/integrations/capabilityIntegration.js", "utf8");
+  const helper = source.match(/async function confirmInWindow\([\s\S]*?\n    \}/)?.[0] ?? "";
+  assert.ok(helper);
+  for (const kind of ["confirm", "confirmChange"]) {
+    const expression = findExpression(source, kind);
+    for (const change of ["none", "cancel", "locale", "session", "project", "trust"]) {
+      let consent = 0, locale = "fr";
+      const listeners = new Set<() => void>();
+      const account = { displaySessionRevision: 1, getActiveAccessToken: async () => "session" };
+      const workspace = { isTrusted:true, workspaceFolders:[{uri:{scheme:"file",fsPath:"here"}}] };
+      const choose = async (_message: string, _options: unknown, label: string) => {
+        if (change === "locale") for (const next of ["ar","fr"]) { locale = next; for (const changed of listeners) changed(); }
+        if (change === "session") account.displaySessionRevision++;
+        if (change === "project") workspace.workspaceFolders[0].uri.fsPath = "elsewhere";
+        if (change === "trust") workspace.isTrusted = false;
+        return change === "cancel" ? undefined : label;
+      };
+      const run = runInNewContext(`${helper}\n(${expression})`, {
+        account, project:"here", subject:"owner", accountIdentity_js_1:{accessTokenSubject:()=>"owner"},
+        vscode:{workspace,window:{showInformationMessage:choose,showWarningMessage:choose}},
+        setupMessages_js_1:{setupText}, capabilityMessages_js_1:{hostConsentText:()=>""},
+        interfaceLocale_js_1:{getInterfaceLocale:()=>locale,onInterfaceLocaleChanged:(fn:()=>void)=>{
+          listeners.add(fn); return { dispose:()=>listeners.delete(fn) };
+        }},
+        usageConsent_js_1:{ missingHostConsent:async()=>["codex"], acceptHostConsent:async()=>{ consent++; } }
+      });
+      const accepted = kind === "confirm" ? await run({totalBytes:0,releases:[]}) : await run("disable",["provider.codex"]);
+      assert.equal(accepted, change === "none", kind + " " + change);
+      assert.equal(consent, kind === "confirm" && change === "none" ? 1 : 0);
+      assert.equal(listeners.size,0);
+    }
+  }
+});
+
 test("rollback and resume cannot silently add another agent with historical consent", async () => {
   const source = await readFile("out/src/integrations/capabilityIntegration.js", "utf8");
   const allowed = new Set(["codex"]);

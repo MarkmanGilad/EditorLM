@@ -1972,7 +1972,7 @@ test("EditorLM contributes its setup and registration-status view in its own Act
   }]);
   assert.deepEqual(manifest.contributes.views?.explorer, [
     { id: "editorlm.projects", name: "Projects", when: "editorlm.cloudProjectFolders && editorlm.projectListVisible" },
-    { id: "editorlm.tags", name: "תגיות · Tags", type: "webview", visibility: "collapsed", when: "isWorkspaceTrusted && editorlm.tagsReady" },
+    { id: "editorlm.tags", name: "%editorlm.tags.viewName%", type: "webview", visibility: "collapsed", when: "isWorkspaceTrusted && editorlm.tagsReady" },
   ]);
   assert.equal(manifest.author, "Gilad Markman");
   assert.ok(manifest.activationEvents.includes("onStartupFinished"));
@@ -2475,10 +2475,11 @@ test("the EditorLM panel directs sign-in to the website", () => {
   assert.doesNotMatch(html, /Send another email|type="email"/);
 });
 
-test("the panel leaves language selection to the capability wizard", () => {
+test("the panel switches the interface only and leaves project languages to settings", () => {
   const html = getEditorLmPanelHtml({ initialized: false, primaryAction: "open-setup" });
   assert.match(html, /Settings/);
-  assert.doesNotMatch(html, /language-select|set-conversation|set-artifact|data-command="create-project"/);
+  assert.match(html, /<select[^>]*id="interface-language"/);
+  assert.doesNotMatch(html, /set-conversation|set-artifact|data-command="create-project"/);
 });
 
 test("the EditorLM panel does not choose or copy an agent workflow prompt", () => {
@@ -2547,7 +2548,7 @@ test("registration does not inherit a saved setup language", async () => {
   assert.ok(provider);
   assert.doesNotMatch(provider, /globalState/);
   assert.match(provider, /getInterfaceLocale/);
-  assert.match(source, /getWorkspaceRoot\(\) \? context.workspaceState.get\(interfaceLocaleKey\) : "en"/);
+  assert.match(source, /windowLocale\(context, getWorkspaceRoot\(\)\?\.fsPath, entryLocale\(\)/);
   assert.match(source, /private readonly interfaceLocale: \(\) => string = \(\) => "en"/);
 });
 

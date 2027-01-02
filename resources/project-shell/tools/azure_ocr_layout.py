@@ -11,6 +11,26 @@ import unicodedata
 VERSION = 1
 
 
+def is_content_token(text):
+    """Count letters and decimal digits, excluding punctuation, detached marks and Arabic elongation."""
+    return any(c.isdecimal() or (c.isalpha() and c != '\u0640') for c in text)
+
+
+def _rtl_prose(rows):
+    # Numbers, combining marks and punctuation must not vote on the order of columns.
+    balance = 0
+    for row in rows:
+        for cell in row:
+            for c in cell['text']:
+                if c.isalpha() and c != '\u0640':
+                    direction = unicodedata.bidirectional(c)
+                    if direction in ('R', 'AL'):
+                        balance += 1
+                    elif direction == 'L':
+                        balance -= 1
+    return balance > 0
+
+
 def handwriting_quality(page, styles):
     """Count each content word once, using Azure's shared span coordinate units.
 
@@ -35,8 +55,7 @@ def handwriting_quality(page, styles):
     count = weak = 0
     for word in page.get('words', []):
         text = word.get('content', '')
-        if not any('A' <= c <= 'Z' or 'a' <= c <= 'z' or c.isdecimal()
-                   or '\u0590' <= c <= '\u05ff' and unicodedata.category(c).startswith('L') for c in text):
+        if not is_content_token(text):
             continue
         span = interval(word.get('span'))
         confidence = word.get('confidence')
@@ -68,6 +87,10 @@ def fragments(line, words, width):
         poly=word.get('polygon',[])
         if type(a) is int and type(n) is int and start<=a<a+n<=start+length and isinstance(poly,list) and len(poly)==8:
             if not all(isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v) for v in poly): continue
+            # A provider span may count text elements or UTF-16 units. Split only
+            # when the offsets reproduce the original word including its marks.
+            if line['content'][a-start:a+n-start] != word.get('content'):
+                return [(line['content'],line['polygon'])], True
             selected.append((a-start,a+n-start,poly))
     selected.sort()
     if len(selected)<2: return [(line['content'],line['polygon'])], False
@@ -156,7 +179,7 @@ def reconstruct(page):
             block.append(row)
         if len(block)>=3 and max(r[0]['x1'] for r in block)<min(r[1]['x0'] for r in block):
             if i in prose_rows: continue
-            rtl=sum(len(re.findall('[\u0590-\u05ff]',c['text'])) for r in block for c in r) > sum(len(re.findall('[A-Za-z]',c['text'])) for r in block for c in r)
+            rtl = _rtl_prose(block)
             rendered.append('[Parallel prose columns; verify reading order]')
             for k in ([1,0] if rtl else [0,1]):
                 rendered.append('[Spatial column '+str(k+1)+']\n'+'\n'.join(r[k]['text'] for r in block))

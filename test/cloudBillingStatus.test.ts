@@ -38,6 +38,7 @@ function fixture() {
   const connection = attachAccountBilling(page, account, () => he ? "he" : "en");
   return { account, connection, posted, start: () => message({ command: "cloud-billing-ready" }),
     stop: () => message({ command: "stop-cloud-billing" }),
+    refresh: () => message({ command: "refresh-cloud-billing" }),
     reads: () => reads, change: () => change(), foreign: () => { current = false; }, hebrew: () => { he = true; } };
 }
 test("workload detail is bounded and bound to a running machine without an operation", () => {
@@ -67,6 +68,12 @@ test("native shutdown requires the displayed owner, suppresses duplicate clicks 
     finish(); await turn(); assert.match(f.posted.at(-1).lines.join("\n"), /Shutdown requested/);
     assert.equal(f.posted.at(-1).canStop, false);
     assert.equal(JSON.stringify(f.posted.at(-1)).includes("scope"), false);
+    f.hebrew(); f.start(); await turn();
+    assert.match(f.posted.at(-1).lines.join("\n"), /בקשת הכיבוי התקבלה/);
+    assert.equal(f.posted.at(-1).canStop, false);
+    f.stop(); await turn();
+    assert.equal(calls, 1);
+    assert.equal(f.reads(), 1);
   } finally { f.connection.dispose(); }
 });
 
@@ -103,6 +110,9 @@ test("native balance notifications do not recursively poll and rendering contain
     assert.equal(JSON.stringify(message).includes("scope"), false);
     f.hebrew(); f.start(); await turn();
     assert.match(f.posted.at(-1).lines.join("\n"), /הסביבה פועלת/);
+    assert.equal(f.reads(), 1, "replacing the language document reuses the last display");
+    f.refresh(); await turn();
+    assert.equal(f.reads(), 2, "a user refresh still retrieves current data");
   } finally { f.connection.dispose(); }
 });
 
@@ -116,6 +126,9 @@ test("changing owner while balance loads clears all displayed status and drops t
     f.start(); await turn(); f.foreign(); f.change(); release(); await turn();
     assert.equal(f.reads(), 1); assert.equal(f.posted.some(v => v.lines), false);
     assert.equal(f.posted.at(-1).enabled, true);
+    f.hebrew(); f.start(); await turn();
+    assert.equal(f.reads(), 1);
+    assert.equal(f.posted.at(-1).lines, undefined);
   } finally { f.connection.dispose(); }
 });
 

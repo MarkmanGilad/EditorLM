@@ -6,14 +6,16 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { buildPdfPageLink, parsePdfEvidenceQuery } from "../src/integrations/pdfPageNavigation.js";
-import { resolvePdfEvidenceLink } from "../src/sources/pdfEvidenceLink.js";
+import { PdfEvidenceError, resolvePdfEvidenceLink } from "../src/sources/pdfEvidenceLink.js";
 import { buildSlideLink, parseSlideQuery } from "../src/sources/slideEvidenceLink.js";
 import { buildMediaRangeLink, parseMediaRangeQuery } from "../src/transcription/mediaLink.js";
 import { processBasicTextSource, processExistingBasicTextSources } from "../src/sources/basicProcessing.js";
 import { readSourceRegistry } from "../src/sources/sourceRegistry.js";
 import { writeProjectSettings } from "../src/core/projectSettings.js";
+import { getInterfaceLocale, setInterfaceLocale, locales } from "../src/ui/interfaceLocale.js";
+import * as pdfLinkMessages from "../src/ui/pdfLinkMessages.js";
 
-async function fixture(t: any) {
+async function fixture(t: any, source = "sources/דו״ח #1.pdf") {
   const root = await fs.mkdtemp(path.join(tmpdir(), "editorlm-pdf-link-"));
   t.after(async () => {
     assert.equal(path.dirname(path.resolve(root)), path.resolve(tmpdir()));
@@ -27,7 +29,6 @@ async function fixture(t: any) {
   await fs.mkdir(path.join(root, ".editorlm/state"), { recursive: true });
   await fs.writeFile(path.join(root, ".editorlm/state/source-registry.json"), JSON.stringify({ schemaVersion: 2, sources: {}, deletedSources: {}, approvals: {}, unresolvedIdentities: {} }));
   await writeProjectSettings(root, { layoutVersion: 2, conversation: "English", artifact: "English" });
-  const source = "sources/דו״ח #1.pdf";
   await fs.writeFile(path.join(root, source), "PDF link fixture; no PDF parsing.");
   await processBasicTextSource(root, source);
   const record = (await readSourceRegistry(root)).sources[source]!;
@@ -108,6 +109,7 @@ test("evidence query decoding rejects malformed, duplicated, incomplete and esca
 async function editorEvidenceHarness(root: string) {
   const opened: Array<{ relativePath: string; page: number }> = [];
   const warnings: string[] = [];
+  const actions: string[] = [];
   const errors: string[] = [];
   let choice: string | undefined;
   let command: (link: string) => Promise<void>;
@@ -121,7 +123,9 @@ async function editorEvidenceHarness(root: string) {
       },
     },
     window: {
-      showWarningMessage: async (message: string) => { warnings.push(message); return choice; },
+      showWarningMessage: async (message: string, action: string) => {
+        warnings.push(message); actions.push(action); return choice;
+      },
       showErrorMessage: (message: string) => { errors.push(message); },
     },
   };
@@ -135,6 +139,7 @@ async function editorEvidenceHarness(root: string) {
   runInNewContext(extension.slice(handlerStart, handlerEnd) + "\n" + extension.slice(start, end).trim().replace(/,$/, ";"), {
     vscode, URL, Error, pdfViewerProvider: {}, requireWorkspaceRoot: () => ({ fsPath: root }),
     pdfEvidenceLink_js_1: { resolvePdfEvidenceLink },
+    pdfLinkMessages_js_1: pdfLinkMessages,
     openPdfAtPage: async (target: { relativePath: string; page: number }) => { opened.push(target); },
   });
   async function loadVendor(name: string, requireModule: (id: string) => unknown) {
@@ -151,10 +156,96 @@ async function editorEvidenceHarness(root: string) {
     if (id === "./linkPolicy") return policy;
     throw new Error(`Unexpected import: ${id}`);
   });
-  return { opened, warnings, errors, choose: (value?: string) => { choice = value; },
+  return { opened, warnings, actions, errors, choose: (value?: string) => { choice = value; },
+    click: (link: string) => editor.openDocumentLink(link, {}),
     open: (query: string, scheme = "vscode") => editor.openDocumentLink(`${scheme}://editorlm.editorlm/open-pdf?${query.replace(/^\?/, "")}`, {}),
   };
 }
+
+test("localized Markdown labels and filenames leave evidence identity and physical page intact", async t => {
+  const original = getInterfaceLocale();
+  t.after(() => setInterfaceLocale(original));
+  const labels = {
+    ar: "تقرير الفحص، الصفحة ٧", en: "Review report, page 7", es: "Informe de revisión, página 7",
+    fr: "Compte rendu, page 7", he: "דוח הבדיקה, עמוד 7",
+  };
+  const { root, source, identity } = await fixture(t, "sources/نتائج ٢٠٢٧ #1 – א + données 50%.pdf");
+  const editor = await editorEvidenceHarness(root);
+  const link = buildPdfPageLink(source, 7, identity);
+  const work = path.join(root, "work");
+  await fs.mkdir(work);
+  const registry = path.join(root, ".editorlm/state/source-registry.json");
+  const before = await fs.readFile(registry);
+  for (const locale of locales) {
+    setInterfaceLocale(locale);
+    const file = path.join(work, labels[locale] + ".md");
+    const draft = `# ${labels[locale]}\n\n١٢٫٥٪ – 12,5 % [${labels[locale]}](${link})\n`;
+    await fs.writeFile(file, draft);
+    const [, label, href] = /\[([^\]]+)\]\(([^)]+)\)/u.exec(await fs.readFile(file, "utf8"))!;
+    assert.equal(label, labels[locale]);
+    const query = new URL(href).search;
+    assert.deepEqual(parsePdfEvidenceQuery(root, query).identity, identity);
+    assert.equal(new URLSearchParams(query).get("page"), "7");
+    await editor.click(href);
+    assert.equal(editor.opened.at(-1)?.relativePath, source);
+    assert.equal(editor.opened.at(-1)?.page, 7);
+    assert.equal(await fs.readFile(file, "utf8"), draft);
+  }
+  assert.equal(editor.opened.length, locales.length);
+  assert.deepEqual(editor.warnings, []);
+  assert.deepEqual(editor.errors, []);
+  assert.deepEqual(await fs.readFile(registry), before);
+});
+
+test("each locale preserves explicit consent for stale and path-only citations and shows safe diagnostics", async t => {
+  const original = getInterfaceLocale();
+  t.after(() => setInterfaceLocale(original));
+  const { root, source, query } = await fixture(t);
+  const editor = await editorEvidenceHarness(root);
+  const stale = new URLSearchParams(query);
+  stale.set("canonicalRevision", "1");
+  const pathOnly = new URL(buildPdfPageLink(source, 5)).search;
+  for (const locale of locales) {
+    setInterfaceLocale(locale);
+    for (const [status, link, page] of [["path_only", pathOnly, 5], ["version_changed", stale.toString(), 7]] as const) {
+      const prompt = pdfLinkMessages.pdfLinkPrompt(status, locale);
+      const before = editor.opened.length;
+      editor.choose();
+      await editor.open(link);
+      assert.equal(editor.opened.length, before);
+      assert.equal(editor.warnings.at(-1), prompt.message);
+      assert.equal(editor.actions.at(-1), prompt.action);
+      if (locale !== "en") {
+        const english = pdfLinkMessages.pdfLinkPrompt(status, "en");
+        assert.notEqual(prompt.message, english.message);
+        assert.notEqual(prompt.action, english.action);
+        editor.choose(english.action);
+        await editor.open(link);
+        assert.equal(editor.opened.length, before);
+      }
+      editor.choose(prompt.action);
+      await editor.open(link);
+      assert.equal(editor.opened.length, before + 1);
+      assert.equal(editor.opened.at(-1)?.page, page);
+    }
+  }
+  await fs.unlink(path.join(root, source));
+  await processExistingBasicTextSources(root);
+  const detail = "private-file.pdf?token=123";
+  for (const locale of locales) {
+    setInterfaceLocale(locale);
+    await editor.open(query);
+    assert.equal(editor.errors.at(-1), pdfLinkMessages.pdfLinkFailure(new PdfEvidenceError("deleted", detail)));
+    assert.doesNotMatch(pdfLinkMessages.pdfLinkFailure(new Error(detail)), /private-file|token/);
+  }
+  assert.equal(new Set(editor.errors).size, locales.length);
+  assert.equal(new Set(locales.map(locale => pdfLinkMessages.pdfPrintFailure(locale))).size, locales.length);
+  for (const issue of ["unresolved", "deleted", "unregistered", "word", "changed", "failed"] as const) {
+    const localized = locales.map(locale => pdfLinkMessages.pdfLinkFailure(new PdfEvidenceError(issue, detail), locale));
+    assert.equal(new Set(localized).size, locales.length);
+    assert.ok(localized.every(value => value && !value.includes(detail)));
+  }
+});
 
 test("Markdown citations preserve identity and revision through the shared host handler", async t => {
   const { root, source, query } = await fixture(t);

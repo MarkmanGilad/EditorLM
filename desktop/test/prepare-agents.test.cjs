@@ -4,7 +4,9 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const os=require('node:os');
 const {createHash}=require('node:crypto');
-const {prepareAgents,downloadAgent,preparationMessage,extractionReporter,planAgents,backgroundAgents}=require('../access/prepare-agents.cjs');
+const {prepareAgents,downloadAgent,preparationMessageKey,extractionReporter,planAgents,backgroundAgents}=require('../access/prepare-agents.cjs');
+const {format}=require('../access/account-text.js');
+const preparationMessage = error => format('he',preparationMessageKey(error));
 
 test('extraction progress counts completed files separately from archive entries and ignores unrelated output', () => {
   const seen=[], read=extractionReporter((...args)=>seen.push(args));
@@ -284,7 +286,7 @@ test('an exhausted engine timeout is distinct locally and leaves the installatio
   assert.equal(evidence.reason,'agent_engine_timeout');
   assert.equal(evidence.stage,'registration');
   assert.doesNotMatch(JSON.stringify(evidence),/sensitive|provider|\.exe|\.vsix/);
-  assert.match(installer.preparationMessage({preparation:evidence}),/בדיקת ההפעלה של Codex/);
+  assert.match(format('he',installer.preparationMessageKey({preparation:evidence})),/בדיקת ההפעלה של Codex/);
   assert.deepEqual((await installer.planAgents(opts,ids[0])).foreground,[ids[0]]);
   await fs.writeFile(path.join(root,'resume'),'ok');
   await install();

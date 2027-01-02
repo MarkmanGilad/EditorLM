@@ -63,7 +63,7 @@ export function registerTagging(context: vscode.ExtensionContext, watcher: vscod
       const host = current;
       if (host) void host.renamed(files).catch(error => host.warn(error));
     }),
-    onInterfaceLocaleChanged(() => current?.refresh()),
+    onInterfaceLocaleChanged(() => current?.refreshLanguage()),
   ];
   for (const name of tagCommands) for (const language of ["", "He"]) {
     subscriptions.push(vscode.commands.registerCommand("editorlm.tags." + name + language,

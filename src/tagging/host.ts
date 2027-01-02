@@ -1,4 +1,6 @@
 import * as vscode from "vscode";
+import { tagText } from "./tagMessages.js";
+import { tagAdminText } from "./tagAdminMessages.js";
 import { randomUUID } from "node:crypto";
 import { getInterfaceLocale } from "../ui/interfaceLocale.js";
 import { nestedRootFromMarker } from "../shared/projectBoundary.js";
@@ -9,7 +11,7 @@ import type { TagFiles } from "./files.js";
 import { pathKey, TagError } from "./model.js";
 import { TagNavigation } from "./navigation.js";
 import type { PanelAction, PanelFocus, PanelHost, PanelState, TagView } from "./panelContract.js";
-import { explanation, panel, tr } from "./presentation.js";
+import { explanation, panel } from "./presentation.js";
 import { moveTags, verifyTags } from "./review.js";
 import { maintainTags, pendingTagWrite, tagDatabase, tagToken } from "./store.js";
 import { createTagView } from "./tagView.js";
@@ -131,6 +133,12 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
     this.selected = next;
     clearTimeout(this.uiTimer);
     this.uiTimer = setTimeout(() => { if (!this.disposed) this.view.refresh(); }, 180);
+  }
+
+  refreshLanguage() {
+    // A display preference does not invalidate the current text selection,
+    // a pending reading action, or the annotation snapshot in each viewer.
+    if (!this.disposed) this.view.refresh();
   }
 
   refresh(files?: TagFiles) {
@@ -256,9 +264,8 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
     if (vscode.window.activeTextEditor && !vscode.window.activeTextEditor.selection.isEmpty) return false;
     const file = this.currentPath();
     if (!file) throw new TagError("invalid");
-    const whole = tr("תייג מסמך שלם", "Tag whole document");
-    if (whole !== await vscode.window.showInformationMessage(tr("סמנו את המילים לתייג, או בחרו את המסמך כולו.",
-      "Select words to tag or choose the whole document."), whole)) return false;
+    const whole = tagText("whole");
+    if (whole !== await vscode.window.showInformationMessage(tagAdminText("chooseWhole"), whole)) return false;
     return this.assignments.documents([file]);
   }
 
@@ -270,7 +277,7 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
     if (name === "details") {
       const ids = this.editor.idsAtCursor();
       if (!ids.length) {
-        void vscode.window.showInformationMessage(tr("אין תגיות במיקום הסמן או בבחירה.", "There are no tags at the cursor or in the selection."));
+        void vscode.window.showInformationMessage(tagAdminText("noTags"));
         return false;
       }
       return this.show(ids.length === 1 ? { passageId: ids[0] } : { passageIds: ids });
@@ -288,7 +295,7 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
       try { return await this.navigation.openFile(file, name === "text"); }
       catch (error) {
         if (!(error instanceof TagError) || error.code !== "unavailable") throw error;
-        const whole = tr("תייג מסמך שלם", "Tag whole document");
+        const whole = tagText("whole");
         if (whole === await vscode.window.showInformationMessage(explanation(error), whole))
           return this.assignments.documents([file]);
       }
@@ -326,9 +333,8 @@ export class ProjectTags implements PanelHost, vscode.Disposable {
       await this.navigation.openFile(doc.identity.path);
       this.guard();
       const next = this.assignments.reselect = { passage: old.id, document: old.documentId, token: state.data.token };
-      const cancel = tr("ביטול", "Cancel");
-      void vscode.window.showInformationMessage(tr("בחרו שוב את הקטע והפעילו ״תייג קטע״ כדי לאשר את השיוך.",
-        "Select the passage again and use Tag Passage to confirm reassignment."), cancel).then(answer => {
+      const cancel = tagAdminText("cancel");
+      void vscode.window.showInformationMessage(tagAdminText("reselect"), cancel).then(answer => {
         if (answer === cancel && this.assignments.reselect === next) this.assignments.reselect = undefined;
       });
       return true;

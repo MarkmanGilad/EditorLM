@@ -4,6 +4,8 @@ import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
 import { join, win32 } from "node:path";
 import { runInNewContext } from "node:vm";
 import { tmpdir } from "node:os";
+import * as desktopMessages from "../src/ui/desktopMessages.js";
+import { locales } from "../src/ui/interfaceLocale.js";
 import { updateOwnedCodexRegistration, refreshOwnedCodexRuntime } from "../src/integrations/codexMcpOwnership.js";
 
 test("a real connection change names the correct desktop product and waits for the user's choice", async () => {
@@ -11,16 +13,17 @@ test("a real connection change names the correct desktop product and waits for t
   const start = source.indexOf("async function reloadCodexForChangedMcpRegistration(");
   const end = source.indexOf("async function handlePdfPageUri(", start);
   assert.ok(start >= 0 && end > start);
-  for (const locale of ["he", "en"]) {
+  for (const locale of locales) {
     let accept = false;
     const commands: string[] = [];
     const notify = runInNewContext(source.slice(start, end) + ";reloadCodexForChangedMcpRegistration", {
       process:{env:{EDITORLM_DESKTOP_SESSION_FILE:"test"}}, interfaceLocale_js_1:{getInterfaceLocale:()=>locale},
+      desktopMessages_js_1:desktopMessages,
       vscode: {window:{showInformationMessage:async (message:string, action:string) => {
         assert.match(message,/EditorLM/);
         assert.match(message,/Codex/);
         assert.doesNotMatch(message,/VS Code/);
-        assert.equal(action, locale === "he" ? "טעינה מחדש" : "Reload now");
+        assert.equal(action, desktopMessages.desktopText(locale,"reload"));
         return accept ? action : undefined;
       }}, commands:{executeCommand:async (id:string) => { commands.push(id); }}},
     });

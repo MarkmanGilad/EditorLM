@@ -12,6 +12,8 @@ import * as net from "node:net";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { issueQuestion } from "../shared/issueReport.js";
+import { getInterfaceLocale, onInterfaceLocaleChanged } from "../ui/interfaceLocale.js";
+import { desktopText } from "../ui/desktopMessages.js";
 
 import { EditorLmAccountService } from "../gateway/accountService.js";
 import { allowanceWarningLevel, type AllowanceWarningLevel } from "../core/allowanceWarnings.js";
@@ -91,7 +93,7 @@ export async function startEditorLmBridge(
           if (diagnostic) {
             await fs.mkdir(context.logUri.fsPath, { recursive: true }).then(() => fs.appendFile(path.join(context.logUri.fsPath, "bridge-errors.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), ...diagnostic })}\n`)).catch(() => {});
           }
-          socket.end(`${JSON.stringify({ ok: false, error: bridgeError(error, context.globalState.get<string>("editorlm.interfaceLocale", "en")) })}\n`);
+          socket.end(`${JSON.stringify({ ok: false, error: bridgeError(error, getInterfaceLocale()) })}\n`);
         },
       );
     });
@@ -180,11 +182,15 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
       }
       const selection = await readProjectCapabilitiesOptional(workspace);
       if (selection && !selection.hosts.includes(request.host)) throw codedError("capability_provider_not_enabled", "This agent is not enabled for this project.");
-      const he = context.globalState.get("editorlm.interfaceLocale") === "he" || text === issueQuestion.he;
-      const action = he ? "שליחת הדוח" : "Send report";
-      const answer = await vscode.window.showInformationMessage(he ? issueQuestion.he : issueQuestion.en,
-        { modal: true }, action);
-      return answer === action ? "accept" : "decline";
+      const locale = getInterfaceLocale();
+      const action = desktopText(locale, "sendReport");
+      let replaced = false;
+      const language = onInterfaceLocaleChanged(() => { replaced = true; });
+      try {
+        const answer = await vscode.window.showInformationMessage(locale === "he" ? issueQuestion.he : issueQuestion.en,
+          { modal: true }, action);
+        return !replaced && answer === action ? "accept" : "decline";
+      } finally { language.dispose(); }
     }
     if (request.method === "project_capabilities") {
       // Discovery, including the installer's own probe, is not an assistant readiness receipt.
@@ -223,7 +229,7 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
       }
       return result;
     } catch (error) {
-      const failure = publicError(error, "bridge_error", context.globalState.get<string>("editorlm.interfaceLocale", "en"));
+      const failure = publicError(error, "bridge_error", getInterfaceLocale());
       const phase = typeof request.method === "string" && /^[a-z_]{1,80}$/.test(request.method) ? request.method : "bridge_dispatch";
       const diagnostic = fallbackErrorDiagnostic(error, "bridge_error", phase);
       if (!diagnostic) throw error;

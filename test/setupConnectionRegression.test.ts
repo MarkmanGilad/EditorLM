@@ -47,7 +47,7 @@ test("background setup observations retain local check failures until setup comp
   const messages: { error?: string }[] = [];
   let ready = false;
   let tick = () => {};
-  const context = { timer: undefined, observation: 0, disposed: false, checkingConnection: false, verificationAttempted: "operation",
+  const context = { timer: undefined, observation: 0, disposed: false, checkingConnection: false, firstRun: false, lastProgress: undefined, verificationAttempted: "operation",
     completionRevealedFor: undefined, showGettingStartedOnDone: false, documents: undefined, revealEditorLmSidebar: async () => {}, showInstalledAgents: async () => {}, context: {}, automaticSetupCheck: (_id: string, run: () => Promise<void>) => run(),
     verificationError: "Not yet verified: Codex.", operationStartedHere: true, locale: "he",
     setInterval: (fn: () => void) => { tick = fn; return 1; }, clearInterval: () => {},
@@ -74,8 +74,8 @@ test("setup shows the failed installation step before historical effects and hid
   const messages: { details?: string }[] = [];
   let state = "failed";
   const failures = [{ at: new Date().toISOString(), phase: "applying", step: "codex.registration", errorType: "Error", systemCode: "EPERM", syscall: "rename" }];
-  const context = { timer: undefined, observation: 0, disposed: false, checkingConnection: false, verificationAttempted: "operation",
-    completionRevealedFor: undefined, showGettingStartedOnDone: false, documents: undefined, verificationError: undefined, revealEditorLmSidebar: async () => {}, showInstalledAgents: async () => {}, context: {}, automaticSetupCheck: (_id: string, run: () => Promise<void>) => run(), operationStartedHere: true, locale: "he",
+  const context = { timer: undefined, observation: 0, disposed: false, checkingConnection: false, firstRun: false, lastProgress: undefined as undefined | { render(): { details?: string } }, verificationAttempted: "operation",
+    completionRevealedFor: undefined, showGettingStartedOnDone: false, documents: undefined, verificationError: undefined, revealEditorLmSidebar: async () => {}, showInstalledAgents: async () => {}, context: {}, automaticSetupCheck: (_id: string, run: () => Promise<void>) => run(), operationStartedHere: true, locale: "en",
     setInterval: () => 1, clearInterval: () => {}, status: () => assert.fail("Observation failed"),
     panel: { webview: { postMessage: (data: { details?: string }) => { messages.push(data); } } },
     setupProgress_js_1: { readSetupProgress: async () => ({ state, hosts: [], failures, externalEffects: ["Historical step"] }) },
@@ -86,6 +86,15 @@ test("setup shows the failed installation step before historical effects and hid
   observe({}, "operation");
   await new Promise(resolve => setImmediate(resolve));
   assert.match(messages.at(-1)?.details ?? "", /^Failed step: Codex.*EPERM.*\nHistorical step/);
+  assert.ok(context.lastProgress);
+  for (const [locale, heading] of Object.entries({ en:"Failed step", fr:"Échec de l’étape", es:"Paso fallido", ar:"تعذرت الخطوة", he:"השלב שנכשל" })) {
+    context.locale = locale;
+    const details = context.lastProgress.render().details ?? "";
+    assert.ok(details.startsWith(heading + ": Codex"), locale);
+    assert.match(details, /EPERM.*rename.*\nHistorical step$/);
+    if (locale === "ar" || locale === "he") assert.match(details, /\u2066EPERM\u2069.*\u2066rename\u2069/);
+  }
+  assert.equal(messages.length,1,"re-rendering diagnostics must not restart the failed operation");
   state = "completed";
   observe({}, "operation");
   await new Promise(resolve => setImmediate(resolve));
@@ -97,8 +106,8 @@ test("verified cloud setup opens Explorer and the agent shortcuts once, without 
   const start = source.indexOf("function observe(service, id)"), end = source.indexOf("async function refresh(", start);
   const calls: string[] = [];
   let ready = false, tick = () => {};
-  const env = { timer: undefined, observation: 0, disposed: false, checkingConnection: false, verificationAttempted: "op",
-    agentProgress: new WeakMap<object, string>(),
+  const env = { timer: undefined, observation: 0, disposed: false, checkingConnection: false, firstRun: false, lastProgress: undefined, verificationAttempted: "op",
+    agentProgress: new WeakMap<object, { locale: string; text: string }>(),
     completionRevealedFor: undefined, showGettingStartedOnDone: true, documents: "/srv/editorlm/user/Documents", verificationError: undefined,
     revealEditorLmSidebar: async () => {}, showInstalledAgents: async () => {}, context: {}, operationStartedHere: true, locale: "he",
     setInterval: (fn: () => void) => { tick = fn; return 1; }, clearInterval() {}, status: (message: string) => assert.fail(message),

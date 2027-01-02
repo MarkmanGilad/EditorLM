@@ -23,7 +23,7 @@ test("both clip menus require a local text editor and an actual Markdown extensi
   const manifest = JSON.parse(readFileSync("package.json", "utf8"));
   for (const location of ["editor/context", "commandPalette"]) {
     const action = manifest.contributes.menus[location].find((item: { command: string }) => item.command === "editorlm.saveTranscriptClip");
-    const pattern = /^resourceScheme == file && !activeCustomEditorId && resourcePath =~ \/(.+)\/i$/.exec(action.when);
+    const pattern = /^resourceScheme == file && !activeCustomEditorId && resourcePath =~ \/(.+)\/i && editorlm\.interfaceLocale != he && /.exec(action.when);
     assert.ok(pattern);
     const match = new RegExp(pattern[1], "i");
     for (const separator of ["\\", "/"]) {

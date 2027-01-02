@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import type { InterfaceLocale } from "../core/languages.js";
 import type { SourceVersion } from "../sources/sourceRegistry.js";
 import { tagSearchKey, type ContentKind, type PanelTag } from "./panelContract.js";
 
@@ -108,7 +109,9 @@ export function emptyState(): TagState {
   return { revision: 0, token: "", canUndo: false, canRedo: false, documents: new Map(), tags: new Map(), passages: new Map() };
 }
 
-export function orderedTags(data: TagState): Tag[] {
+// Only the UI passes an explicit display locale. Keep the order used by
+// existing queries stable, including their paging and selection tokens.
+export function orderedTags(data: TagState, locale: InterfaceLocale = "he"): Tag[] {
   const recent = new Map<string, number>();
   for (const rows of [data.documents, data.passages]) {
     for (const item of rows.values()) {
@@ -116,14 +119,14 @@ export function orderedTags(data: TagState): Tag[] {
     }
   }
   return [...data.tags.values()].sort((a, b) => (recent.get(b.id) ?? 0) - (recent.get(a.id) ?? 0)
-    || a.name.localeCompare(b.name, "he"));
+    || a.name.localeCompare(b.name, locale));
 }
 
-export function filterTags<T extends PanelTag>(tags: readonly T[], query: string, anywhere = false): T[] {
+export function filterTags<T extends PanelTag>(tags: readonly T[], query: string, anywhere = false, locale: InterfaceLocale = "he"): T[] {
   const term = tagSearchKey(query);
   if (!term) return [...tags];
   return tags.filter(tag => anywhere ? tagSearchKey(tag.name).includes(term) : tagSearchKey(tag.name).startsWith(term))
-    .sort((a, b) => Number(tagSearchKey(b.name) === term) - Number(tagSearchKey(a.name) === term) || a.name.localeCompare(b.name, "he"));
+    .sort((a, b) => Number(tagSearchKey(b.name) === term) - Number(tagSearchKey(a.name) === term) || a.name.localeCompare(b.name, locale));
 }
 
 export function documentFor(state: TagState, identity: DocumentIdentity): TaggedDocument | undefined {

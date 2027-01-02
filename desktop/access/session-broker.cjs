@@ -6,6 +6,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {agentAction, startupAction} = require('./agent-selection.cjs');
 const {issueCode} = require('./diagnostics.cjs');
+const {isLocale} = require('./languages.js');
+
+// The current project window can label only the local UI it is opening.
+// Never include this hint in a lease, report, installer request or setting.
+function viewLocale(route, value) {
+  if (['/diagnostics', '/download-update', '/show-update'].includes(route) && isLocale(value)) return value;
+}
 
 async function startBroker(directory, handle) {
   const secret = randomBytes(32).toString('hex');
@@ -17,7 +24,7 @@ async function startBroker(directory, handle) {
       res.writeHead(403).end(); return;
     }
     try {
-      const result = await handle(req.url);
+      const result = await handle(req.url, viewLocale(req.url, req.headers['x-editorlm-locale']));
       res.writeHead(result ? 200 : 401, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(result || {}));
     } catch { res.writeHead(503).end(); }
@@ -32,4 +39,4 @@ async function startBroker(directory, handle) {
   process.env.EDITORLM_DESKTOP_SESSION_FILE = locator;
   process.on('exit', () => { try { fs.unlinkSync(locator); } catch {} });
 }
-module.exports = { startBroker };
+module.exports = { startBroker, viewLocale };

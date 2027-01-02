@@ -32,7 +32,7 @@ function saveBeforeLock(ipcMain, windows, signal) {
 
 // A renderer reload keeps the original --builtin-extensions-dir. Only the
 // workbench may relaunch the application, after every editor accepted Save All.
-async function restartForComponents({ipcMain, editors, current, verify, signal, folder}) {
+async function restartForComponents({ipcMain, editors, current, verify, signal, folder, restartWarning}) {
   if (signal.aborted || !current()) return 'offerChanged';
   const windows = editors();
   if (!windows.length || !await saveBeforeLock(ipcMain, windows, signal)) return 'saveIncomplete';
@@ -45,7 +45,7 @@ async function restartForComponents({ipcMain, editors, current, verify, signal, 
   // A window opened later via Open Folder has an empty CLI. Let the oldest
   // workbench recognize the original project argument, when present.
   const first = open.reduce((a, b) => b.id < a.id ? b : a);
-  first.webContents.send('vscode:editorlmRestartForComponents', folder, open.length > 1);
+  first.webContents.send('vscode:editorlmRestartForComponents', folder, open.length > 1, restartWarning);
   return 'requested';
 }
 

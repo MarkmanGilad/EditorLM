@@ -66,7 +66,21 @@ export function accountBillingScript(he: boolean): string {
 
 export function attachAccountBilling(page: vscode.WebviewPanel, account: EditorLmAccountService, locale: () => string): vscode.Disposable {
   let disposed = false, busy = false, displayedScope: string | undefined;
-  const unknown = () => { displayedScope = undefined; if (!disposed) void page.webview.postMessage({ type: "cloud-billing", enabled: true }); };
+  // Replacing the language document must not trigger a second status or balance lookup.
+  // Keep only presentation text, never credentials, owner identifiers or a new stop authority.
+  let ready = false;
+  let display: { en: string[]; he: string[] } | false | undefined;
+  const render = () => {
+    if (disposed) return;
+    if (!display) void page.webview.postMessage({ type: "cloud-billing", enabled: display !== false });
+    else void page.webview.postMessage({ type: "cloud-billing", enabled: true,
+      lines: locale() === "he" ? display.he : display.en, canStop: Boolean(displayedScope) });
+  };
+  const present = (lines: (he: boolean) => string[]) => {
+    display = { en: lines(false), he: lines(true) };
+    render();
+  };
+  const unknown = () => { displayedScope = undefined; display = undefined; render(); };
   const read = async () => {
     if (disposed || busy) return;
     busy = true;
@@ -74,7 +88,7 @@ export function attachAccountBilling(page: vscode.WebviewPanel, account: EditorL
     try {
       const result = await account.getCloudBillingStatus();
       if (disposed) return;
-      if (!result) { displayedScope = undefined; void page.webview.postMessage({ type: "cloud-billing", enabled: false }); return; }
+      if (!result) { displayedScope = undefined; display = false; render(); return; }
       let balance: EditorLmAllowanceSnapshot | undefined;
       try {
         const snapshot = await account.getAllowanceSnapshot();
@@ -83,12 +97,11 @@ export function attachAccountBilling(page: vscode.WebviewPanel, account: EditorL
       } catch { /* An unavailable balance is not zero. */ }
       const same = await account.isCurrentCreditWarningScope(result.scope);
       if (!disposed && same) {
-        const he = locale() === "he", lines = cloudBillingLines(result.value, he);
-        lines.push(balance ? (he ? "קרדיטים זמינים: " : "Available credits: ") + formatSnapshotAmount(balance, "available")
-          : he ? "היתרה אינה זמינה כרגע." : "Balance currently unavailable.");
         const canStop = result.value.power === "running" && result.value.operation === "none";
         displayedScope = canStop ? result.scope : undefined;
-        void page.webview.postMessage({ type: "cloud-billing", enabled: true, lines, canStop });
+        present(he => [...cloudBillingLines(result.value, he),
+          balance ? (he ? "קרדיטים זמינים: " : "Available credits: ") + formatSnapshotAmount(balance, "available")
+            : he ? "היתרה אינה זמינה כרגע." : "Balance currently unavailable."]);
       } else unknown();
     } catch { unknown(); }
     finally { busy = false; }
@@ -103,20 +116,22 @@ export function attachAccountBilling(page: vscode.WebviewPanel, account: EditorL
       if (disposed) return;
       if (!result || result.scope !== scope || !await account.isCurrentCreditWarningScope(scope)) { unknown(); return; }
       if (disposed) return;
-      const he = locale() === "he";
-      const messages = {
+      present(he => [({
         accepted: he ? "בקשת הכיבוי התקבלה. שמירה ובדיקת כל העבודה נדרשות לפני כיבוי. רענן את המצב לקבלת אישור." : "Shutdown requested. Saving and work checks must complete before shutdown. Refresh status for confirmation.",
         busy: he ? "פעולה אחרת בסביבה מתבצעת כעת. לא נוספה בקשת כיבוי להמתנה. רענן את המצב לפני ניסיון נוסף." : "Another environment operation is in progress. No additional shutdown was queued. Refresh status before retrying.",
         unavailable: he ? "לא ניתן להתחיל ניסיון כיבוי. רענן את מצב הסביבה." : "A shutdown attempt could not start. Refresh environment status.",
-      };
-      void page.webview.postMessage({ type: "cloud-billing", enabled: true, lines: [messages[result.value]], canStop: false });
+      })[result.value]]);
     } catch {
-      if (!disposed) void page.webview.postMessage({ type: "cloud-billing", enabled: true, canStop: false,
-        lines: [locale() === "he" ? "לא ניתן לאמת את תוצאת בקשת הכיבוי. רענן את המצב לפני ניסיון נוסף." : "The shutdown request could not be confirmed. Refresh status before retrying."] });
+      if (!disposed) present(he => [he ? "לא ניתן לאמת את תוצאת בקשת הכיבוי. רענן את המצב לפני ניסיון נוסף." : "The shutdown request could not be confirmed. Refresh status before retrying."]);
     } finally { busy = false; }
   };
   const messages = page.webview.onDidReceiveMessage(message => {
-    if (["cloud-billing-ready", "refresh-cloud-billing"].includes(message?.command)) void read();
+    if (message?.command === "cloud-billing-ready") {
+      if (!ready) { ready = true; void read(); }
+      else if (busy) void page.webview.postMessage({ type: "cloud-billing-pending" });
+      else render();
+    }
+    if (message?.command === "refresh-cloud-billing") void read();
     if (message?.command === "stop-cloud-billing") void stop();
   });
   // Reads may themselves emit a balance change. Do not recursively refresh;

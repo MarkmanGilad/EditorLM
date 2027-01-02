@@ -21,23 +21,23 @@ function storageFailure(error) {
   if (['EACCES','EPERM','EROFS'].includes(error?.code)) return 'agent_write_denied';
 }
 
-function preparationMessage(error) {
+function preparationMessageKey(error) {
   const reason = error?.preparation?.reason || storageFailure(error) || error?.message;
   switch (reason) {
-    case 'agent_manifest_invalid': return 'קובץ התיאור של הסוכן פגום. יש ללחוץ על ״נסה שוב״. אם הבעיה חוזרת, יש לשלוח דוח אבחון.';
-    case 'agent_registry_invalid': return 'רשימת הסוכנים המותקנים אינה תקינה. יש ללחוץ על ״נסה שוב״ לאחר סיום העדכון.';
-    case 'bundled_copilot_missing': return 'הקבצים של Copilot המובנה חסרים או פגומים. אם ניסיון נוסף נכשל, יש לתקן את התקנת EditorLM.';
-    case 'agent_file_busy': return 'קובץ התקנה נמצא בשימוש. יש להמתין רגע וללחוץ על ״נסה שוב״.';
-    case 'agent_disk_full': return 'אין מספיק מקום בכונן. יש לפנות מקום וללחוץ על ״נסה שוב״.';
-    case 'agent_write_denied': return 'אין הרשאה לשמור את קובצי ההתקנה. יש לבדוק את הרשאות הכתיבה ולנסות שוב.';
-    case 'agent_size': case 'agent_checksum': return 'אימות קובץ ההתקנה נכשל. לחיצה על ״נסה שוב״ תוריד אותו מחדש.';
-    case 'agent_store': return 'חנות ההרחבות לא סיפקה את הקובץ. אפשר לנסות שוב בעוד כמה דקות.';
+    case 'agent_manifest_invalid': return 'manifestInvalid';
+    case 'agent_registry_invalid': return 'registryInvalid';
+    case 'bundled_copilot_missing': return 'copilotMissing';
+    case 'agent_file_busy': return 'fileBusy';
+    case 'agent_disk_full': return 'diskFull';
+    case 'agent_write_denied': return 'writeDenied';
+    case 'agent_size': case 'agent_checksum': return 'corruptFile';
+    case 'agent_store': return 'noExtension';
     case 'agent_download_network': case 'agent_download_timeout': case 'agent_incomplete':
-      return 'ההורדה נקטעה. יש לבדוק את החיבור לאינטרנט וללחוץ על ״נסה שוב״.';
-    case 'agent_engine_timeout': return 'בדיקת ההפעלה של Codex ארכה יותר מהצפוי. לחיצה על ״נסה שוב״ תבדוק את הקבצים שכבר הותקנו.';
-    case 'agent_install_timeout': return 'התקנת הסוכן לא הסתיימה בזמן. אפשר לנסות שוב.';
-    case 'agent_install_exit': case 'agent_registration': return 'ההתקנה לא הושלמה. אם ניסיון נוסף נכשל, אפשר לשלוח דוח אבחון.';
-    default: return 'הכנת הסוכנים לא הושלמה. אם התקלה חוזרת, אפשר לשלוח דוח אבחון.';
+      return 'network';
+    case 'agent_engine_timeout': return 'engineTimeout';
+    case 'agent_install_timeout': return 'installTimeout';
+    case 'agent_install_exit': case 'agent_registration': return 'installIncomplete';
+    default: return 'setupIncomplete';
   }
 }
 
@@ -535,4 +535,4 @@ function backgroundAgents(options, deferred, onFailure) {
     for (const id of deferred) if (!['ready','failed'].includes(state.get(id).phase)) state.set(id, {id,phase:'queued'});
   }};
 }
-module.exports = {prepareAgents,settleLaunchChecks,bundledCopilotVersion,downloadAgent,preparationMessage,extractionReporter,planAgents,backgroundAgents};
+module.exports = {prepareAgents,settleLaunchChecks,bundledCopilotVersion,downloadAgent,preparationMessageKey,extractionReporter,planAgents,backgroundAgents};

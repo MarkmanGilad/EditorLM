@@ -36,10 +36,12 @@ ENGLISH = 'weekly guidance'
 VOWELS = 'שָׁלוֹם עוֹלָם מִשְׁפָּט מְנֻקָּד שֶׁנִּקְרָא בְּעִבְרִית'
 
 
-def digital_pdf(path, *, blanks=False, overlap=False, columns=False, numbered=False, rotated=False, negative_font=False, paint=None):
-    """Fixed-pitch visual Hebrew encoded with a real PDF ToUnicode CMap."""
+def digital_pdf(path, *, blanks=False, overlap=False, columns=False, numbered=False, rotated=False, negative_font=False,
+                paint=None, alphabet=None):
+    """Fixed-pitch visual glyphs encoded with a real PDF ToUnicode CMap."""
     writer = PdfWriter()
-    codes = {chr(0x5d0 + i): 65 + i for i in range(27)}
+    symbols = alphabet or [chr(0x5d0 + i) for i in range(27)]
+    codes = {ch: 65 + i for i, ch in enumerate(symbols)}
     mapping = {n: chr(n) for n in range(32, 127)}
     mapping.update({n: ch for ch, n in codes.items()})
     cmap = DecodedStreamObject()
@@ -226,6 +228,38 @@ class PdfReadingOrder(unittest.TestCase):
             digital_pdf(path, overlap=True)
             with PdfTextExtractor(read_pdf(path)[0]) as reader:
                 self.assertEqual(reader.page(1)[1]['warnings'], [{'line': 1, 'reason': 'overlapping_characters'}])
+
+    def test_arabic_positioned_glyphs_preserve_vowels_signs_and_numeric_islands(self):
+        self.assertEqual(_logical('−١٬٢٣٤٫٥٠ رعسلا'), 'السعر −١٬٢٣٤٫٥٠')
+        self.assertEqual(_logical('١٩٪ ةبسنلا'), 'النسبة ١٩٪')
+        self.assertEqual(_logical('USD 1,234.50 (٣) ريرقت'), 'تقرير (٣) USD 1,234.50')
+        self.assertEqual(_logical('école de Paris ةسردم'), 'مدرسة école de Paris')
+        self.assertEqual(_logical('١٩٪'), '١٩٪')
+        self.assertEqual(_logical('مَلَعَ'), 'عَلَمَ')
+        # A visual line made of three logical letters, each sharing its origin with a mark.
+        glyphs = [_Glyph(ch, i*2, i*2+2, 0, 12, (i//2)*4) for i, ch in enumerate('مَلَعَ')]
+        self.assertEqual(_line_text(glyphs), ('عَلَمَ', None))
+
+    def test_arabic_selectable_columns_are_not_interleaved_or_sent_for_ocr(self):
+        right, left = 'تفاصيل التقرير', 'ملخص التقرير'
+        def paint(commands, draw, separate):
+            for i in range(3):
+                draw(left[::-1] + str(i), 70, 700-25*i)
+                draw(right[::-1] + str(i), 400, 700-25*i)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            alphabet = ''.join(dict.fromkeys((left + right).replace(' ', '')))
+            original, rel, registry, _ = local_project(root, paint=paint, alphabet=alphabet)
+            before = original.read_bytes()
+            with patch.object(ocr.azure_ocr, 'prepare', side_effect=AssertionError('No OCR for selectable Arabic')):
+                ocr.process_ocr(root, rel, original, registry, selected_languages='auto')
+            text, mapping = saved(root, registry['sources'][rel])
+            self.assertEqual(original.read_bytes(), before)
+            self.assertEqual([e['sourceLocation'] for e in mapping['entries']], ['page[1]', 'page[2]'])
+            for entry in mapping['entries']:
+                self.assertEqual(entry['pdfTextExtraction']['method'], 'pdfium-positions')
+                lines = text.splitlines()[entry['parsedTextLineStart']-1:entry['parsedTextLineEnd']]
+                self.assertEqual(lines, [str(i) + value for value in (right, left) for i in range(3)])
 
     def test_saved_native_text_survives_changed_languages_and_targeted_review(self):
         with tempfile.TemporaryDirectory() as tmp:

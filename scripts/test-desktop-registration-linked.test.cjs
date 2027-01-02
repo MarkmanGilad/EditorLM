@@ -3,10 +3,12 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {randomUUID} = require('node:crypto');
 const {resolveOffer,traceService,receiveCode} = require('./test-desktop-registration-client-flow.cjs');
-const {source,validate,evidence,assertProduct} = require('./test-desktop-registration-linked.cjs');
+const {source,validate,evidence,assertProduct,access,localizedAccess,pinnedFiles} = require('./test-desktop-registration-linked.cjs');
 const {pairVersions} = require('../desktop/test/registration-versions.cjs');
 const baseRevision='a'.repeat(40), productRevision='b'.repeat(40);
+const hashes = paths => Object.fromEntries(paths.map(file=>[file.split('/').at(-1),'a'.repeat(64)]));
 const inputs={baseRevision,productRevision,base:'2.7.65',target:'2.7.66',forward:false,
+  basePins:hashes(access),targetPins:hashes(access),
   installerBytes:1234,installerSha256:'c'.repeat(64),vsixSha256:'d'.repeat(64)};
 const {offer,expectedPath}=resolveOffer(inputs);
 
@@ -74,6 +76,19 @@ test('separate recipient, callback, client, replay and real elapsed time cannot 
     verifiedLeases:7,elapsedSeconds:902,firstGrantMs:64000,beforeExpiryMs:126000,expiryWaitMs:776000,
   }};
   assert.deepEqual(validate(sample,inputs).client,sample.observed.client);
+  const targetPins=hashes([...access,...localizedAccess]);
+  const now={...inputs,targetPins};
+  assert.equal(pinnedFiles(targetPins).length,11);
+  assert.deepEqual(validate({...sample,checkedSourceFiles:17},now).client,sample.observed.client);
+  assert.deepEqual(validate({...sample,checkedSourceFiles:22},{...now,basePins:targetPins}).client,sample.observed.client);
+  assert.throws(()=>validate(sample,now));
+  assert.throws(()=>pinnedFiles({...targetPins,'../other.js':'a'.repeat(64)}));
+  assert.throws(()=>pinnedFiles({...targetPins,'gate.cjs':'bad'}));
+  for(const file of localizedAccess) {
+    const subset={...targetPins};
+    delete subset[file.split('/').at(-1)];
+    assert.throws(()=>pinnedFiles(subset));
+  }
   assert.throws(()=>validate({...sample,checkedSourceFiles:11},inputs));
   assert.throws(()=>validate({...sample,productRevision:baseRevision},inputs));
   for (const alter of [
@@ -173,6 +188,11 @@ test('synthetic preflight binds both distinct public baselines and the same-sour
     assert.deepEqual(result.targetReceipt,pair.after.buildReceipt);
     assert.equal(Object.keys(result.inputs.basePins).length,6);
     assert.equal(result.inputs.basePins['gate.cjs']===result.inputs.targetPins['gate.cjs'],forward);
+    const localized=(op,path,...args)=>op==='show' && path===productRevision+':desktop/access/gate.cjs'
+      ? "require('./entry-locale.cjs')" : git(op,path,...args);
+    const mixed=preflight(localized,revision,forward,previous).inputs;
+    assert.equal(pinnedFiles(mixed.basePins).length,forward?11:6);
+    assert.equal(pinnedFiles(mixed.targetPins).length,11);
     const initial=pair;
     for(const wrong of [{revision:productRevision},{before:{...pair.before,version:base==='2.7.65'?'2.7.66':'2.7.65'}},
       {before:{...pair.before,source:forward?baseRevision:productRevision}},

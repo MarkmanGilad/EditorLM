@@ -6,6 +6,7 @@ from source_state import source_content_binding
 import argparse
 import image_ocr
 import azure_ocr
+from azure_ocr_layout import is_content_token
 import image_rendering
 from ocr_review_evidence import valid_recipe, page_canvases, prepare_recipe
 from image_rendering import render_pdf_page, ImageRenderError
@@ -205,10 +206,6 @@ def ocr_image(project_root, image_path, raw_base, command, tessdata, languages=D
         raise RuntimeError(str(error)) from error
 
 
-def is_content_token(value):
-    return bool(re.search(r"[A-Za-z\u0590-\u05ff\d]", value))
-
-
 def page_quality(words):
     content = [word for word in words if is_content_token(word["text"])]
     low = [word for word in content if word["confidence"] < LOW_CONFIDENCE]
@@ -225,8 +222,7 @@ def text_anomalies(text, quality, low):
     content_count = quality["contentTokenCount"]
     if not normalized:
         reasons.append("empty-output")
-    printable = sum(character.isalnum() or character.isspace() or character in ".,;:!?()[]{}'\"-/" for character in normalized)
-    if normalized and printable / len(normalized) < 0.75:
+    if normalized and readable_ratio(normalized) < 0.75:
         reasons.append("character-noise")
     if content_count and len(low) * 5 > content_count:
         reasons.append("low-confidence-rate")
@@ -240,11 +236,9 @@ def selectable_text(page):
         return extractor.page(page.page_number + 1)[0]
 
 
-def selectable_is_usable(text):
+def readable_ratio(normalized):
+    """Recognize accents and vocalization only while attached to a letter."""
     import unicodedata
-    normalized = clean(text)
-    if len(normalized) < 40:
-        return False
     readable = 0
     attached = False
     marks = set()
@@ -255,9 +249,14 @@ def selectable_is_usable(text):
                 marks.add(character)
             continue
         marks.clear()
-        attached = character.isalpha()
-        readable += character.isalnum() or character.isspace() or character in ".,;:!?()[]{}'\"-/"
-    return readable / len(normalized) >= 0.75
+        attached = character.isalpha() and character != '\u0640'
+        readable += attached or character.isdecimal() or character.isspace() or character in ".,;:!?()[]{}'\"-/¿¡«»،؛؟٪٫٬"
+    return readable / len(normalized) if normalized else 0
+
+
+def selectable_is_usable(text):
+    normalized = clean(text)
+    return len(normalized) >= 40 and readable_ratio(normalized) >= 0.75
 
 
 def save_pdf_page(pdf_path, page_index, output_path):

@@ -102,16 +102,20 @@ async function fixture(t: TestContext, platform = "win32") {
 
 test("playback action belongs to the Markdown preview title and stays out of the command palette", () => {
   const { commands, menus } = JSON.parse(readFileSync("package.json", "utf8")).contributes;
-  for (const he of [false, true]) {
-    const command = he ? "editorlm.openTranscriptTextHe" : "editorlm.openTranscriptText";
+  const titles = { "": /Playback and Editing/, Fr: /écouter et modifier/, Es: /reproducir y editar/, Ar: /للاستماع والتعديل/, He: /ניגון ועריכה/ };
+  for (const suffix of ["", "Fr", "Es", "Ar", "He"] as const) {
+    const command = "editorlm.openTranscriptText" + suffix;
+    const he = suffix === "He";
     const matching = (item: { command: string }) => item.command === command;
     const entry = commands.find(matching);
-    assert.match(entry.title, he ? /ניגון ועריכה/ : /Playback and Editing/);
+    assert.match(entry.title, titles[suffix]);
     assert.doesNotMatch(entry.title, he ? /[a-z]/i : /[א-ת]/);
     const actions = menus["editor/title"].filter(matching);
     assert.equal(actions.length, 1);
-    assert.match(actions[0].when, /^isWorkspaceTrusted && resourceScheme == file && activeCustomEditorId == vscode\.markdown\.preview\.editor && resourcePath =~ /);
-    assert.ok(actions[0].when.endsWith(he ? " && editorlm.interfaceLocale == he" : " && editorlm.interfaceLocale != he"));
+    const when = actions[0].when.replace(/^(?:editorlm\.desktopPilot && )?/, "");
+    assert.match(when, /^isWorkspaceTrusted && resourceScheme == file && activeCustomEditorId == vscode\.markdown\.preview\.editor && resourcePath =~ /);
+    if (suffix) assert.ok(when.endsWith(" && editorlm.interfaceLocale == " + suffix.toLowerCase()));
+    else assert.ok(when.includes(" && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || "));
     assert.match(actions[0].group, /^navigation@/);
     assert.equal(menus.commandPalette.find(matching).when, "false");
     assert.equal(menus["editor/context"].find(matching), undefined);

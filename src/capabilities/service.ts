@@ -2,7 +2,7 @@ import { agentHosts, agentHostIds, isAgentHostList, isAgentHost, hostAvailableOn
 import { createHash } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { join, dirname } from "node:path";
-import { CapabilityManager, type CapabilityInstallHandler, type CapabilitySetupSelection, type CapabilityOperation } from "./manager.js";
+import { CapabilityManager, type CapabilityInstallHandler, type CapabilitySetupSelection, type CapabilityOperation, type SetupConfirmation } from "./manager.js";
 import { readInstalledState } from "./state.js";
 import { readPartialSetup } from "./partialSetup.js";
 import { readProjectCapabilities, readProjectCapabilitiesOptional, writeProjectCapabilities, type AgentHost } from "./projectState.js";
@@ -15,7 +15,8 @@ import { validateCoreSkillDeclaration } from "../project/coreSkillDeclaration.js
 import { readProjectLayoutVersion } from "../core/projectLayout.js";
 import { readProjectSettings, updateProjectLanguageSettings } from "../core/projectSettings.js";
 import { initializeProject } from "../project/projectInitializer.js";
-import { projectLanguage, validateOcrLanguages } from "../core/languages.js";
+import { ocrLanguageCodes, projectLanguage } from "../core/languages.js";
+import { setupRecognitionLanguages, usesCloudOcr } from "./setupDefaults.js";
 import { atomicReplace } from "../shared/atomicReplace.js";
 import { installOwnedAsset, rollbackOwnedAssets, commitOwnedAssets, safeAssetTarget } from "./ownedAssets.js";
 import { pathToFileURL } from "node:url";
@@ -46,9 +47,11 @@ export interface CapabilityServiceOptions {
 export class CapabilityService {
   private readonly manager: CapabilityManager;
   private readonly setupChecks = new Map<AgentHost, { operationId: string; ready: boolean }>();
-  private setupConfirmation?: (plan: ResolvedCapabilities, setup?: CapabilitySetupSelection) => Promise<boolean>;
-  setSetupConfirmation(confirm?: (plan: ResolvedCapabilities, setup?: CapabilitySetupSelection) => Promise<boolean>): void {
-    this.setupConfirmation = confirm;
+  private checkedConfirmation(confirm: SetupConfirmation): SetupConfirmation {
+    return async (plan, setup) => {
+      if (setup?.replace) { await this.validateSettingsSnapshot(setup); this.validateSettingsPlan(plan, setup); }
+      return confirm(plan, setup);
+    };
   }
   constructor(private readonly options: CapabilityServiceOptions) {
     const handler: CapabilityInstallHandler = {
@@ -89,10 +92,7 @@ export class CapabilityService {
       },
     };
     this.manager = new CapabilityManager({ ...options,
-      confirm: async (plan, setup) => {
-        if (setup?.replace) { await this.validateSettingsSnapshot(setup); this.validateSettingsPlan(plan, setup); }
-        return setup && this.setupConfirmation ? this.setupConfirmation(plan, setup) : options.confirm(plan, setup);
-      },
+      confirm: this.checkedConfirmation((plan, setup) => options.confirm(plan, setup)),
       beforeApply: async (plan, operation) => this.prepareProject(plan, operation),
       validateBeforeApply: async (plan, operation) => {
         if (operation.setup?.replace) { await this.validateSettingsSnapshot(operation.setup); this.validateSettingsPlan(plan, operation.setup); }
@@ -166,16 +166,23 @@ export class CapabilityService {
     }
   }
 
+  /** Local starter recovery only. Never exposed through dispatch(). */
+  failedStarterSettings(operationId: string, key: string, ids: string[], hosts: AgentHost[]) {
+    return this.manager.failedSetupSettings(operationId, key, ids, hosts);
+  }
+
   /** Trusted onboarding entry point. Agent requests cannot supply setup or consent. */
   async installSetup(ids: string[], selection: CapabilitySetupSelection, key: string, replace = false,
-    confirmSetup?: (plan: ResolvedCapabilities) => Promise<boolean>, recoverInterrupted = false): Promise<CapabilityOperation> {
+    confirmSetup?: SetupConfirmation, recoverInterrupted = false): Promise<CapabilityOperation> {
     requireContract(isAgentHostList(selection.hosts, { allowEmpty: true, duplicates: "allow", maxLength: agentHostIds.length }), "capability_provider_required");
     requireContract(selection.hosts.every(host => ids.includes(agentHosts[host].providerId)), "capability_provider_required");
+    const existing = await readProjectCapabilitiesOptional(this.options.project);
+    const prior = !existing || !selection.settings.ocrLanguages ? await readProjectSettings(this.options.project) : undefined;
     const setup: CapabilitySetupSelection = { hosts: [...new Set(selection.hosts)], settings: {
       conversation: projectLanguage(selection.settings.conversation), artifact: projectLanguage(selection.settings.artifact),
-      ocrLanguages: validateOcrLanguages(selection.settings.ocrLanguages ?? ["eng", "heb"]),
+      ocrLanguages: setupRecognitionLanguages(selection.settings.ocrLanguages ?? prior?.ocrLanguages, []),
     } };
-    if (!await readProjectCapabilitiesOptional(this.options.project) && await readProjectSettings(this.options.project)) {
+    if (!existing && prior) {
       const partial = await readPartialSetup(this.options.project);
       requireContract(partial, "capability_state_repair_required");
       setup.partialSettingsSha256 = partial.settingsSha256;
@@ -186,7 +193,13 @@ export class CapabilityService {
       setup.replace = { project: await readProjectCapabilities(this.options.project), settingsSha256: createHash("sha256").update(settings).digest("hex") };
       requireContract(setup.replace.project.hosts.every(host => hostAvailableOnPlatform(host) || setup.hosts.includes(host)), "capability_shared_host_unavailable");
     }
-    return this.manager.install(ids.map(id => ({ id })), key, setup, undefined, undefined, confirmSetup, recoverInterrupted);
+    return this.manager.install(ids.map(id => ({ id })), key, setup, undefined, undefined,
+      confirmSetup && this.checkedConfirmation(confirmSetup), recoverInterrupted);
+  }
+
+  /** One trusted review, scoped to this operation. Never shared with dispatch(). */
+  resumeSetup(operationId: string, confirm: SetupConfirmation): Promise<CapabilityOperation> {
+    return this.manager.resume(operationId, this.checkedConfirmation(confirm));
   }
 
   private async validateSettingsSnapshot(setup: CapabilitySetupSelection): Promise<void> {
@@ -381,11 +394,14 @@ export class CapabilityService {
       };
     }
     if (action === "resume") return this.manager.resume(String(request.operation_id));
-    if (action === "catalog") return this.options.gateway.catalog();
+    if (action === "catalog") {
+      const catalog = await this.options.gateway.catalog();
+      return usesCloudOcr() ? catalog.filter(release => release.category !== "ocr-language") : catalog;
+    }
     if (action === "add_ocr_language") {
-      if (process.platform === "linux") {
-        const code = ({en:"eng",he:"heb",fr:"fra",ar:"ara",ru:"rus",es:"spa",de:"deu",it:"ita",pt:"por",uk:"ukr",pl:"pol",nl:"nld",tr:"tur",el:"ell",hi:"hin",ja:"jpn",ko:"kor","zh-Hans":"chi_sim","zh-Hant":"chi_tra"} as Record<string,string>)[String(request.language)];
-        requireContract(code, "ocr_language_unsupported");
+      if (usesCloudOcr()) {
+        requireContract(typeof request.language === "string" && Object.hasOwn(ocrLanguageCodes, request.language), "ocr_language_unsupported");
+        const code = ocrLanguageCodes[request.language];
         return { status: "available_in_cloud", language: code, downloadRequired: false };
       }
       requireContract(typeof request.language === "string" && /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(request.language));
@@ -467,7 +483,7 @@ export class CapabilityService {
     return (await readInstalledState(this.options.root)).profiles[key]?.releases ?? [];
   }
   private async validate(release: CapabilityRelease): Promise<void> {
-    requireContract(process.platform !== "linux" || !release.components.some(component => component.type === "ocr-language"),
+    requireContract(!usesCloudOcr() || !release.components.some(component => component.type === "ocr-language"),
       "ocr_cloud_language_packages_not_required");
     // Reject incompatible server releases before confirmation, downloads, shell
     // initialization or provider registration. A mismatch needs no rollback.

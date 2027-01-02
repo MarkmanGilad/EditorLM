@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { gettingStartedHtml } from "../src/ui/gettingStarted.js";
+import { gettingStartedHtml, helpPanelTitle, helpReportFallback } from "../src/ui/gettingStarted.js";
 import { userGuideTopicsHtml } from "../src/ui/userGuide.js";
 import { getEditorLmPanelHtml } from "../src/ui/panel.js";
 import * as interfaceLocale from "../src/ui/interfaceLocale.js";
 
 test("Word help describes the supported editing route on each desktop OS", () => {
-  const windows = userGuideTopicsHtml(false, undefined, "win32").panels;
-  const mac = userGuideTopicsHtml(false, undefined, "darwin").panels;
+  const windows = userGuideTopicsHtml("en", undefined, "win32").panels;
+  const mac = userGuideTopicsHtml("en", undefined, "darwin").panels;
   assert.match(windows, /edits that open document directly/);
   assert.match(mac, /Save and close the DOCX/);
   assert.doesNotMatch(mac, /Open read-only in Office|edits that open document directly/);
@@ -58,7 +58,14 @@ test("Help dispatches one command and the localized guide closes without other a
   }
 });
 
-test("guide command reuses an open tab and can reopen after disposal", async () => {
+test("desktop guide changes language for this tab only, reuses it and resets the choice after disposal", async t => {
+  const session = process.env.EDITORLM_DESKTOP_SESSION_FILE;
+  t.after(() => {
+    if (session === undefined) delete process.env.EDITORLM_DESKTOP_SESSION_FILE;
+    else process.env.EDITORLM_DESKTOP_SESSION_FILE = session;
+    interfaceLocale.setInterfaceLocale("en");
+  });
+  process.env.EDITORLM_DESKTOP_SESSION_FILE = "test";
   const source = await readFile("out/src/extension.js", "utf8");
   const start = source.indexOf('vscode.commands.registerCommand("editorlm.gettingStarted",');
   const end = source.indexOf('vscode.commands.registerCommand("editorlm.signOut",', start);
@@ -66,12 +73,17 @@ test("guide command reuses an open tab and can reopen after disposal", async () 
   let open!: (reason?: string) => Promise<void>;
   let reveals = 0;
   const panels: any[] = [];
+  const urls: string[] = [], warnings: string[] = [];
   interfaceLocale.setInterfaceLocale("en");
   const globals = { activeGettingStartedPanel: undefined, interfaceLocale_js_1: interfaceLocale, context: { subscriptions: [], extensionUri: "/extension" },
-    gettingStarted_js_1: { gettingStartedHtml }, agentNavigation_js_1: { selectedProjectAgents: async () => ["codex"] },
-    vscode: { ViewColumn: { Active: 1 }, Uri: { joinPath: (...parts: string[]) => parts.join("/") }, commands: { registerCommand: (_: string, cb: () => Promise<void>) => { open = cb; } },
+    process: {env:{EDITORLM_DESKTOP_SESSION_FILE:"test"}}, issueReport_js_1: {supportOrigin: () => "https://example.invalid"},
+    handleEditorGuideCommand: async () => false,
+    gettingStarted_js_1: { gettingStartedHtml, helpPanelTitle, helpReportFallback }, agentNavigation_js_1: { selectedProjectAgents: async () => ["codex"] },
+    vscode: { ViewColumn: { Active: 1 }, Uri: { joinPath: (...parts: string[]) => parts.join("/"), parse: (url: string) => url },
+      env: {openExternal: async (url: string) => {urls.push(url); return false;}},
+      commands: { registerCommand: (_: string, cb: () => Promise<void>) => { open = cb; } },
       workspace: { createFileSystemWatcher: () => ({ onDidChange: () => ({ dispose() {} }), onDidCreate: () => ({ dispose() {} }), onDidDelete: () => ({ dispose() {} }), dispose() {} }) },
-      window: { createWebviewPanel: (_view: string, _title: string, position: unknown) => {
+      window: { showWarningMessage: (warning: string) => warnings.push(warning), createWebviewPanel: (_view: string, _title: string, position: unknown) => {
         const panel = { webview: { html: "", cspSource: "vscode-resource:", asWebviewUri: (uri: string) => "vscode-resource:" + uri, onDidReceiveMessage: (cb: any) => { panel.message = cb; } }, message: (_: any) => {},
           reveal: () => { reveals++; }, onDidDispose: (cb: any) => { panel.dispose = cb; }, dispose: () => {} };
         panels.push(Object.assign(panel, {position})); return panel;
@@ -83,9 +95,21 @@ test("guide command reuses an open tab and can reopen after disposal", async () 
   await open();
   assert.equal(panels.length, 1);
   assert.equal(reveals, 1);
-  await panels[0].message({command:"help-language"});
-  assert.match(panels[0].webview.html, /lang="he" dir="rtl"/);
-  assert.equal(interfaceLocale.getInterfaceLocale(), "en", "Changing the guide language leaves project and interface intact");
+  for (const locale of ["fr", "he", "es", "ar"] as const) {
+    await panels[0].message({command:"help-language", locale});
+    assert.ok(panels[0].webview.html.includes(`<html lang="${locale}" dir="${interfaceLocale.direction(locale)}">`));
+    assert.equal(panels[0].title, helpPanelTitle(locale));
+    assert.equal(interfaceLocale.getInterfaceLocale(), "en", "Changing the guide language leaves the interface intact");
+  }
+  const current = panels[0].webview.html;
+  for (const locale of [undefined, null, "", "xx", "fr-CA", ["en"], "ar"]) {
+    await panels[0].message({command:"help-language", locale});
+    assert.equal(panels[0].webview.html, current, "No reload for an invalid or repeated language");
+  }
+  assert.deepEqual(urls, []);
+  await panels[0].message({command:"report-issue"});
+  assert.deepEqual(urls, ["https://example.invalid/support/report?lang=en"]);
+  assert.deepEqual(warnings, [helpReportFallback("ar", urls[0])]);
   interfaceLocale.setInterfaceLocale("he");
   await new Promise(resolve => setImmediate(resolve));
   assert.match(panels[0].webview.html, /lang="he" dir="rtl"/);
@@ -96,6 +120,8 @@ test("guide command reuses an open tab and can reopen after disposal", async () 
   await new Promise(resolve => setImmediate(resolve));
   assert.match(panels[0].webview.html, /lang="en" dir="ltr"/);
   assert.equal(panels[0].title, "EditorLM · Help");
+  await panels[0].message({command:"help-language",locale:"es"});
+  assert.equal(panels[0].title, "EditorLM · Ayuda");
   panels[0].message({ command: "close" });
   const closedHtml = panels[0].webview.html;
   interfaceLocale.setInterfaceLocale("he");

@@ -1,5 +1,6 @@
 import * as fs from "node:fs/promises";
 import * as vscode from "vscode";
+import { tagAdminText } from "./tagAdminMessages.js";
 import { capture, checkGroup, planDocuments, planGroup, prepareDocuments, saveCapture, saveDocuments, type Selection } from "./actions.js";
 import { backupNotice, confirm } from "./admin.js";
 import { listTargets, type TagFiles } from "./files.js";
@@ -8,7 +9,8 @@ import { sourceOfTranscriptPath } from "../transcription/visibleTranscript.js";
 import type { TagEditorState } from "./editorState.js";
 import { documentFor, pathKey, TagEdit, TagError, type TagChoice, type TargetType } from "./model.js";
 import type { PanelFocus } from "./panelContract.js";
-import { compact, groupSummary, pickTags } from "./picker.js";
+import { groupSummary, pickTags, tagLabel, tagPathLabel } from "./picker.js";
+import { tagCount, tagText } from "./tagMessages.js";
 import { caveat, locationOf, tr } from "./presentation.js";
 import type { VerifiedTags } from "./review.js";
 import { writeTags } from "./store.js";
@@ -40,18 +42,18 @@ export class TagAssignments {
   private async verifying<T>(paths: string | string[], check: () => Promise<T>) {
     const sources = Array.isArray(paths) ? paths : [paths];
     if (!sources.some(source => isMediaSourcePath(sourceOfTranscriptPath(source) ?? source))) return check();
-    const status = vscode.window.setStatusBarMessage("$(sync~spin) " + tr("מאמת מקור…", "Verifying source…"));
+    const status = vscode.window.setStatusBarMessage("$(sync~spin) " + tagText("verifying"));
     try { return await check(); } finally { status.dispose(); }
   }
 
-  private saved(before: string, token: string, focus: PanelFocus, message = tr("התיוג נשמר.", "Tag saved."), files?: TagFiles) {
+  private saved(before: string, token: string, focus: PanelFocus, message = tagText("saved"), files?: TagFiles) {
     this.host.guard();
     if (before === token) {
-      void vscode.window.showInformationMessage(tr("הבחירה כבר נשמרה. לא נוצרו כפילויות.", "Already saved. No duplicate links were added."));
+      void vscode.window.showInformationMessage(tagText("alreadySaved"));
       return false;
     }
     this.host.refresh(files);
-    const show = tr("הצג", "Show"), undo = tr("ביטול תיוג", "Undo");
+    const show = tagText("show"), undo = tagText("undo");
     void Promise.resolve(vscode.window.showInformationMessage(message + (before ? "" : " " + backupNotice()), show, undo))
       .then(async action => {
         this.host.guard();
@@ -71,7 +73,7 @@ export class TagAssignments {
     const { data, anchor, existing } = pending;
     const location = locationOf(anchor);
     const detail = [location, caveat(anchor, pending.identity.path)].filter(Boolean).join(" · ");
-    const title = compact(pending.identity.path, 70) + " · " + compact(detail);
+    const title = tagPathLabel(pending.identity.path, 70) + " · " + tagLabel(detail);
     const replace = this.reselect;
     this.reselect = undefined;
     this.host.guard();
@@ -81,9 +83,9 @@ export class TagAssignments {
       const old = data.passages.get(replace.passage);
       if (!old || replace.document !== documentFor(data, pending.identity)?.id || replace.token !== data.token || quick)
         throw new TagError("changed");
-      if (!await confirm(tr("להעביר את התגיות וההערה לקטע שסומן?", "Move the tags and note to this selection?"),
-        [detail, tr("הקטע הקודם", "Previous passage"), compact(old.anchor.text, 500),
-        tr("הקטע שסומן", "New selection"), compact(anchor.text, 500)].join("\n"), tr("אישור השיוך", "Reassign"))) return false;
+      if (!await confirm(tagAdminText("confirmReassign"),
+        [detail, tagAdminText("previous"), tagLabel(old.anchor.text, 500),
+        tagAdminText("newSelection"), tagLabel(anchor.text, 500)].join("\n"), tagAdminText("reassign"))) return false;
     } else if (quick) {
       if (!this.recent || !data.tags.has(this.recent)) throw new TagError("changed");
       tags = [{ id: this.recent }];
@@ -102,23 +104,22 @@ export class TagAssignments {
       { tags, memo, highlightOnly, reselect: replace?.passage, guard: ensure }, this.host.rows));
     this.recent = result.tags.length === 1 ? result.tags[0] : undefined;
     return this.saved(data.token, result.token, { passageId: result.id },
-      highlightOnly ? tr("ההדגשה נשמרה.", "Highlight saved.") :
-      memo !== undefined ? tr("הקטע וההערה עודכנו.", "Passage and note updated.") : undefined, result.files);
+      highlightOnly ? tagText("highlightSaved") :
+      memo !== undefined ? tagText("noteSaved") : undefined, result.files);
   }
 
   async group(view: VerifiedTags, table: TargetType, ids: string[], remove: boolean) {
     checkGroup(view, ids, table);
     const eligible = remove ? new Set(ids.flatMap(id => view.data[table].get(id)!.links.map(link => link.tagId))) : undefined;
     if (eligible?.size === 0) {
-      void vscode.window.showInformationMessage(tr("אין שיוכים להסרה.", "There are no tag assignments to remove."));
+      void vscode.window.showInformationMessage(tagText("nothingToRemove"));
       return false;
     }
     const plan = (choices: TagChoice[]) => planGroup(new TagEdit(view.data), table, ids, choices, remove);
-    const target = ids.length === 1
-      ? table === "passages" ? tr("קטע אחד", "1 passage") : tr("מסמך אחד", "1 document")
-      : ids.length + (table === "passages" ? tr(" קטעים", " passages") : tr(" מסמכים", " documents"));
+    const target = table === "passages" ? tagCount(ids.length, "passageOne", "passageMany")
+      : tagCount(ids.length, "documentOne", "documentMany");
     const choice = await pickTags(view.data, {
-      cancellation: this.host.promptToken, title: (remove ? tr("הסרת תגיות", "Remove tags") : tr("הוספת תגיות", "Assign tags")) + " · " + target,
+      cancellation: this.host.promptToken, title: (remove ? tagText("remove") : tagText("add")) + " · " + target,
       multi: true, remove, eligible, summarize: selected => groupSummary(plan(selected), remove),
     });
     if (!choice) return false;
@@ -141,8 +142,8 @@ export class TagAssignments {
     const single = batch.identities.length === 1;
     this.host.guard();
     const choice = await pickTags(batch.data, {
-      cancellation: this.host.promptToken, title: single ? tr("תיוג מסמך שלם · ", "Tag whole document · ") + compact(batch.identities[0]!.path)
-        : batch.identities.length + tr(" מסמכים", " documents"),
+      cancellation: this.host.promptToken, title: single ? tagText("whole") + " · " + tagPathLabel(batch.identities[0]!.path)
+        : tagCount(batch.identities.length, "documentOne", "documentMany"),
       multi: !single,
       summarize: tags => groupSummary(planDocuments(batch, tags)),
     });
@@ -169,9 +170,9 @@ export class TagAssignments {
     let recursive = true;
     if (folders.length) {
       const option = await vscode.window.showQuickPick([
-        { label: tr("קבצים בתיקייה בלבד", "Direct files only"), recursive: false },
-        { label: tr("כולל תיקיות משנה", "Include subfolders"), recursive: true },
-      ], { title: tr("בחירת מסמכים מהתיקייה", "Choose documents from the folder") }, this.host.promptToken);
+        { label: tagText("direct"), recursive: false },
+        { label: tagText("subfolders"), recursive: true },
+      ], { title: tagText("chooseFolderDocs") }, this.host.promptToken);
       if (!option) return false;
       recursive = option.recursive;
     }
@@ -179,13 +180,13 @@ export class TagAssignments {
     const targets = await listTargets(this.root, folders.length ? folders : [""], recursive, files);
     this.host.guard();
     if (!targets.length) {
-      void vscode.window.showInformationMessage(tr("אין מסמכים מתאימים בתיקייה.", "No eligible documents in this folder."));
+      void vscode.window.showInformationMessage(tagText("noEligible"));
       return false;
     }
-    const picked = await vscode.window.showQuickPick(targets.map(file => ({ label: compact(file, 240), file,
+    const picked = await vscode.window.showQuickPick(targets.map(file => ({ label: tagPathLabel(file, 240), file,
       picked: files.some(f => pathKey(f) === pathKey(file)) })), {
-      canPickMany: true, title: tr("בחירת מסמכים שלמים לתיוג", "Choose whole documents to tag"),
-      placeHolder: tr("בחרו קבצים ואשרו כדי לבחור תגיות", "Select files and confirm to choose tags"),
+      canPickMany: true, title: tagText("chooseDocuments"),
+      placeHolder: tagText("confirmFiles"),
     }, this.host.promptToken);
     return picked?.length ? this.documents(picked.map(p => p.file)) : false;
   }

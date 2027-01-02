@@ -228,7 +228,8 @@ try {
   const probe = path.join(temp, 'agent-probe');
   if (agentMode) {
     cpSync('desktop/test/agent-probe', probe, {recursive:true});
-    for (const module of ['ui/desktopAgents.js', 'gateway/desktopSession.js', 'core/agentHosts.js']) {
+    for (const module of ['ui/desktopAgents.js', 'gateway/desktopSession.js', 'core/agentHosts.js',
+      'ui/interfaceLocale.js', 'core/languages.js', 'core/languageRuntime.js']) {
       mkdirSync(path.dirname(path.join(probe, module)), {recursive:true});
       cpSync(path.join('out/src', module), path.join(probe, module));
     }
@@ -248,17 +249,18 @@ try {
   launch(firstWindowsSetup);
   const account = await wait(async () => (await pages()).find(p => p.url.endsWith('/account.html')), 'initial account screen');
   assert(!(await pages()).some(p => p.url.includes('workbench.html')));
-  await wait(() => evaluate(account, 'document.readyState === "complete" && typeof document.getElementById("login")?.onclick === "function"'), 'account sign-in action ready');
+  await wait(() => evaluate(account, 'document.readyState === "complete" && !document.body.hidden && typeof document.getElementById("login")?.onclick === "function"'), 'account sign-in action ready');
   // Exercise the actual renderer before login on this disposable profile.
   // A five-row failure previously pushed Retry and Report below the fold.
   const actionsVisible = await evaluate(account, `(() => {
     const phase = document.body.dataset.phase || 'initial';
     const message = document.getElementById('message').textContent;
     try {
-      render('הכנת הסוכנים לא הושלמה. בדוק את החיבור ונסה שוב. הרכיבים שהותקנו בהצלחה נשמרו.', 'prepareFailed', [
-        {name:'קריאת מסמכים וזיהוי טקסט', state:'done'}, {name:'Codex', state:'done'},
+      const label = key => window.EditorLmAccountText.format(document.documentElement.lang, key);
+      render(label('network'), 'prepareFailed', [
+        {name:label('documentsTask'), state:'done'}, {name:'Codex', state:'done'},
         {name:'Claude Code', state:'failed'}, {name:'Copilot', state:'done'},
-        {name:'פתיחת העורך וחלון השיחה', state:'wait', detail:'בסיום ההכנה'}
+        {name:label('editorTask'), state:'wait', detail:label('afterSetup')}
       ]);
       return ['retry','diagnostics'].every(id => {
         const r = document.getElementById(id).getBoundingClientRect();
@@ -299,7 +301,12 @@ try {
   await wait(() => redeemed, 'OS callback and proof redemption');
   await wait(() => requested, 'entitlement check after credential storage');
   assert(!(await pages()).some(p => p.url.includes('workbench.html')));
-  await wait(() => evaluate(account, 'document.getElementById("message").textContent.includes("אין מנוי פעיל")'), 'denial displayed before renewal');
+  const denialVisible = `(() => {
+    const denial = window.EditorLmAccountText?.format(document.documentElement.lang, 'noPlan');
+    return !document.body.hidden && document.body.dataset.phase === 'subscription' && !!denial &&
+      document.getElementById('message').textContent === denial;
+  })()`;
+  await wait(() => evaluate(account, denialVisible), 'denial displayed before renewal');
   signInBrowsers=newBrowsers();
   allowed = true;
   await retryAccount(account);
@@ -471,7 +478,7 @@ try {
       const tabs = await pages();
       if (tabs.some(p => p.url.includes('workbench.html'))) return;
       const page = tabs.find(p => p.url.endsWith('/account.html'));
-      if (page && await evaluate(page, 'document.getElementById("message").textContent.includes("אין מנוי פעיל")')) return page;
+      if (page && await evaluate(page, denialVisible)) return page;
     }, 'account-only restart after live expiry');
     assert(readFileSync(file, 'utf8').includes(insertion), 'dirty edit persisted to the original file');
     allowed = true;

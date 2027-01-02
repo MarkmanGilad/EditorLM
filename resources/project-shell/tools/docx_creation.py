@@ -6,6 +6,7 @@ document and reported, never solved by changing the template or failing work.
 """
 from copy import deepcopy
 import re
+import unicodedata
 import zipfile
 from posixpath import dirname, join, normpath
 from lxml import etree as XML
@@ -13,6 +14,7 @@ from docx.oxml.ns import qn
 
 HEBREW = re.compile(r"[֐-׿יִ-ﭏ]")
 LATIN = re.compile(r"[A-Za-zÀ-ɏ0-9]+(?:[ .:/_+%()\-]*[A-Za-zÀ-ɏ0-9]+)*")
+RTL_LANGUAGES = {"ar-SA", "he-IL"}
 CONTENT = re.compile(r"word/(document|footnotes|endnotes|comments)\.xml")
 STYLED_PART = re.compile(r"word/(document|footnotes|endnotes|comments|header\d+|footer\d+)\.xml")
 HEADER_FOOTER = re.compile(r"word/(?:header|footer)\d+\.xml")
@@ -74,18 +76,74 @@ def ordered_child(parent, name, order, value=None):
     return node
 
 
-def directional_runs(root):
+def _letter_language(char, latin):
+    if not char.isalpha() or char == "ـ":
+        return None
+    if HEBREW.fullmatch(char):
+        return "he-IL"
+    if unicodedata.bidirectional(char) == "AL" and unicodedata.name(char, "").startswith("ARABIC "):
+        return "ar-SA"
+    return latin
+
+
+def _segments(text, base, latin):
+    if latin is None:
+        # Keep the original conversion contract for callers without an
+        # explicit writing language.
+        position = 0
+        for match in LATIN.finditer(text):
+            if match.start() > position:
+                yield text[position:match.start()], base
+            yield match.group(), "en-US"
+            position = match.end()
+        if position < len(text):
+            yield text[position:], base
+        return
+
+    # Split only at a script change. Combining marks stay with their letter,
+    # and digits with their decimal separators and signs retain logical order.
+    start, current = 0, None
+    for index, char in enumerate(text):
+        script = latin if char.isdecimal() else _letter_language(char, latin)
+        if not script:
+            continue
+        if current and script != current:
+            boundary = index
+            while boundary > start and text[boundary - 1] in "([{«‹“‘+−-€£$₪":
+                boundary -= 1
+            yield text[start:boundary], current
+            start = boundary
+        current = script
+    if text:
+        yield text[start:], current or base
+
+
+def directional_runs(root, language=None):
+    latin = {"French": "fr-FR", "Spanish": "es-ES"}.get(language, "en-US") if language else None
     for table in root.iter(qn("w:tbl")):
-        if HEBREW.search("".join(n.text or "" for n in table.iter(qn("w:t")))):
+        # Column order comes from visible labels, not a quotation in a data cell.
+        # Keep the established Hebrew table order when Hebrew is selected.
+        labels = table
+        if language and language != "Hebrew":
+            first = table.find(qn("w:tr"))
+            if first is not None and any(_letter_language(c, latin) for n in first.iter(qn("w:t")) for c in n.text or ""):
+                labels = first
+        text = "".join(n.text or "" for n in labels.iter(qn("w:t")))
+        mirror = (any(_letter_language(c, latin) in RTL_LANGUAGES for c in text)
+                  if language else bool(HEBREW.search(text)))
+        if mirror or language:
             ordered_child(properties(table, "w:tblPr"), "bidiVisual", [
                 "tblStyle", "tblpPr", "tblOverlap", "bidiVisual", "tblStyleRowBandSize", "tblStyleColBandSize",
                 "tblW", "jc", "tblCellSpacing", "tblInd", "tblBorders", "shd", "tblLayout", "tblCellMar", "tblLook",
-                "tblCaption", "tblDescription", "tblPrChange"], "1")
+                "tblCaption", "tblDescription", "tblPrChange"], "1" if mirror else "0")
     for paragraph in root.iter(qn("w:p")):
         # Use only visible Word text; XML indentation must never become content.
         text = "".join(n.text or "" for n in paragraph.iter(qn("w:t")))
-        rtl = bool(HEBREW.search(text))
-        child(properties(paragraph, "w:pPr"), "w:bidi", "1" if rtl else "0")
+        if not language or (language == "Hebrew" and HEBREW.search(text)):
+            base = "he-IL" if HEBREW.search(text) else "en-US"
+        else:
+            base = next((script for c in text if (script := _letter_language(c, latin))), latin)
+        ordered_child(properties(paragraph, "w:pPr"), "bidi", PPR_ORDER, "1" if base in RTL_LANGUAGES else "0")
         for run in list(paragraph.iter(qn("w:r"))):
             if not any(n.tag == qn("w:t") for n in run):
                 continue
@@ -100,19 +158,14 @@ def directional_runs(root):
                     if original_properties is not None: new.append(deepcopy(original_properties))
                     new.append(deepcopy(item)); replacements.append(new)
                     continue
-                value = item.text or ""
-                segments, position = [], 0
-                for match in LATIN.finditer(value):
-                    if match.start() > position: segments.append((value[position:match.start()], rtl))
-                    segments.append((match.group(), False)); position = match.end()
-                if position < len(value): segments.append((value[position:], rtl))
-                for segment, direction in segments:
+                for segment, proofing in _segments(item.text or "", base, latin):
                     new = XML.Element(qn("w:r"), attrib=dict(run.attrib))
                     if original_properties is not None: new.append(deepcopy(original_properties))
                     props = properties(new, "w:rPr")
-                    child(props, "w:rtl", "1" if direction else "0")
-                    lang = child(props, "w:lang", "he-IL" if direction else "en-US")
-                    if direction: lang.set(qn("w:bidi"), "he-IL")
+                    rtl = proofing in RTL_LANGUAGES
+                    ordered_child(props, "rtl", RPR_ORDER, "1" if rtl else "0")
+                    lang = ordered_child(props, "lang", RPR_ORDER, proofing)
+                    if rtl: lang.set(qn("w:bidi"), proofing)
                     content = deepcopy(item); content.text = segment
                     content.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
                     new.append(content); replacements.append(new)
@@ -391,7 +444,7 @@ def _resolve_numbering(contents, roots, numbering_data, report):
     contents["word/numbering.xml"] = XML.tostring(target, encoding="UTF-8", xml_declaration=True)
 
 
-def normalize_generated_docx(path, template):
+def normalize_generated_docx(path, template, language=None):
     """Normalize only a staged converter result, never the protected template.
 
     Returns a report of every automatic resolution so the user can request another.
@@ -424,7 +477,10 @@ def normalize_generated_docx(path, template):
         if CONTENT.fullmatch(name):
             before = "".join(n.text or "" for n in root.iter(qn("w:t")))
             backup = deepcopy(root)
-            directional_runs(root)
+            if language is None:
+                directional_runs(root)
+            else:
+                directional_runs(root, language)
             if "".join(n.text or "" for n in root.iter(qn("w:t"))) != before:
                 roots[name] = root = backup
                 report["resolutions"].append({"code": "directionality_skipped", "part": name})

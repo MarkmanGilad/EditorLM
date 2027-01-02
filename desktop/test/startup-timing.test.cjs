@@ -42,6 +42,7 @@ test('the installer observes the actual account title only after launching the e
   const read=leaf=>readFileSync(join(__dirname,'..',leaf),'utf8');
   const title=read('access/account.html').match(/<title>([^<]+)<\/title>/)[1];
   const script=read('windows-entry-point.iss');
+  assert.notEqual(title,script.match(/SetupCaption = '([^']+)'/)[1], 'must not match the wizard itself');
   assert(script.includes("FindWindowByWindowName('"+title+"')"));
   assert.match(read('installer.iss'), /Flags: nowait; Check: LaunchAfterInstall; BeforeInstall: PrepareEditorLaunch; AfterInstall: ShowEditorLaunch/);
   assert.match(script,/if not InteractiveSetup or SetupIsMinimized\(WizardForm\.Handle\) then Exit/);

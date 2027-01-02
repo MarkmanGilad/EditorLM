@@ -295,7 +295,10 @@ procedure CurPageChanged""")
         for i, (language, new, agent) in enumerate([("en", True, ""), ("he", False, ""),
                                                    ("he", True, "claude"), ("en", False, ""),
                                                    ("en", True, "copilot"), ("he", True, "both"),
-                                                   ("en", True, "all")]):
+                                                   ("en", True, "all"),
+                                                   ("fr", True, "claude"), ("fr", False, ""),
+                                                   ("es", True, "copilot"), ("es", False, ""),
+                                                   ("ar", True, "both"), ("ar", False, "")]):
             if new and app.exists():
                 if app.resolve().parent != root or app.name != "app":
                     raise ValueError("Unexpected test path")

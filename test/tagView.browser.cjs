@@ -90,7 +90,64 @@ const run = async browser => {
     await page.locator("#panel[aria-busy=false]").waitFor();
   };
   try {
-    await reload(data,light);
+    // The same selection survives an interface change. Project text, paths and
+    // action identifiers must not acquire direction controls or be translated.
+    const mixed = sample();
+    const name = "المشروع 42 · Café / נתונים", definition = "Dossier 5 · مسودة (2027)";
+    mixed.tags[0] = {...mixed.tags[0], name, definition};
+    mixed.documents[0].path = "بيانات/פרק-42.fr.docx";
+    mixed.passages[0].location = "00:12:08–00:12:27 · المتحدث 1";
+    mixed.passages[0].text = "مثال 12 · Texto (אבג) ٣٤";
+    mixed.quickTagName = name;
+    const translations = [
+      ["en", "ltr", "Tag name", "Tag passage…", "Copy with reference"],
+      ["fr", "ltr", "Nom de l’étiquette", "Étiqueter le passage…", "Copier avec la référence"],
+      ["es", "ltr", "Nombre de la etiqueta", "Etiquetar fragmento…", "Copiar con referencia"],
+      ["ar", "rtl", "اسم الوسم", "وسم المقطع…", "نسخ مع الإحالة"],
+      ["he", "rtl", "שם תגית", "תייג קטע…", "העתק עם הפניה"],
+    ];
+    await reload(mixed,light);
+    for (const [locale, dir, placeholder, assign, copy] of translations) {
+      await refresh({...mixed,locale,scopeId:"mixed-" + locale});
+      assert.deepEqual(await page.evaluate(() => [document.documentElement.lang, document.documentElement.dir]),[locale,dir]);
+      assert.equal(await key("name").getAttribute("placeholder"),placeholder);
+      await key("name").fill("المش");
+      assert.equal(await key("name").evaluate(el=>getComputedStyle(el).direction),"rtl");
+      assert.equal(await pick(name).locator("bdi[dir=auto]").textContent(),name);
+      assert.equal(await pick(name).getAttribute("title"),"\u2068" + definition + "\u2069");
+      await key("name").press("Enter");
+      assert.equal(await key("chosen").getAttribute("title"),"\u2068" + name + "\u2069 · \u2068" + definition + "\u2069");
+      assert.equal(await key("row:p1").locator(".quote").textContent(),mixed.passages[0].text);
+      const file = key("group:source:a").locator(".filename > bdi").first();
+      assert.equal(await file.textContent(),"פרק-42.fr.docx");
+      assert.equal(await file.getAttribute("dir"),"ltr");
+      assert.equal(await file.evaluate(node => {
+        const start = node.firstElementChild.getBoundingClientRect();
+        const extension = document.createRange();
+        extension.selectNodeContents(node.lastChild);
+        return extension.getBoundingClientRect().left >= start.right - 1;
+      }),true, "The extension follows the name in both reading directions");
+      assert.equal(await key("group:source:a").getAttribute("title"),"\u2066\u2068بيانات\u2069/\u2068פרק\u2069-42.fr.docx\u2069");
+      assert.equal(await key("row:p1").locator(".location bdi[dir=ltr]").first().textContent(),"00:12:08–00:12:27");
+      assert.equal(await key("copy:p1").getAttribute("title"),copy);
+      assert.ok((await key("quick").getAttribute("title")).includes("\u2068" + name + "\u2069"));
+      await key("multi").click();
+      await key("check:p1").check();
+      assert.equal(await key("assign").getAttribute("title"),assign);
+      await screen("tags-mixed-" + locale);
+    }
+    assert.equal(fixture.actions.length,0);
+    await refresh({...mixed,scopeId:"mixed-he",locale:"fr"});
+    assert.equal(await key("chosen").innerText(),name);
+    assert.equal(await key("check:p1").isChecked(),true);
+    assert.equal(await key("assign").getAttribute("title"),translations[1][3]);
+    await key("assign").click();
+    await waitFor(()=>fixture.actions.at(-1)?.action.type==="tagPassages");
+    assert.deepEqual([...fixture.actions.at(-1).action.ids],["p1"]);
+    assert.equal(fixture.actions.length,1);
+    await page.locator(".selection").waitFor({state:"detached"});
+    console.log("PASS five tag-panel languages, mixed-direction tag names and tooltips, and one explicit selection.");
+    await reload(sample("he"),light);
     await screen("01-hebrew-dictionary");
     await key("name").fill("ת");
     assert.deepEqual((await page.locator(".option").allTextContents()).sort(),["תכנון","תצפית","תְּמִיכָה מקצועית"].sort());

@@ -1,5 +1,4 @@
 import { accountWebOrigin, protectedAccountConfiguration, serviceDeployment } from "./serviceDeployment.js";
-import { accessTokenSubject } from "./accountIdentity.js";
 import { isTranscriptionProvider, type TranscriptionProviderId } from "../transcription/transcriptModel.js";
 import { cloudStarterHosts } from "../core/agentHosts.js";
 import * as vscode from "vscode";
@@ -22,6 +21,7 @@ import { parseCreditUsageWarnings, type CreditUsageWarnings } from "./creditUsag
 import { parseCloudBillingStatus, parseCloudStop, type CloudStopAction, type CloudBillingStatus } from "./cloudBillingStatus.js";
 
 import { desktopSession, desktopSessionFile } from "./desktopSession.js";
+import { accessTokenSubject } from "./accountIdentity.js";
 
 const sessionSecretKey = "editorlm.accountSession";
 const refreshContentionTimeoutMs = 15_000;
@@ -63,6 +63,11 @@ export class EditorLmAccountService {
   // Invalidate open decisions on session replacement without exposing an
   // account identifier or credential to the view.
   get displaySessionRevision(): number { return this.displayRevision; }
+  /** Local preference lookup only. Never request a session in response to a display change. */
+  get displayPreferenceSubject(): string | undefined {
+    if (!this.snapshotOwner || this.lastSnapshot?.accountStatus !== "active") return undefined;
+    try { return accessTokenSubject(this.snapshotOwner); } catch { return undefined; }
+  }
   private statusRequestSequence = 0;
   private desktopStatusRead?: { owner:string; request:Promise<EditorLmAllowanceSnapshot> };
   private appliedStatusSequence = 0;

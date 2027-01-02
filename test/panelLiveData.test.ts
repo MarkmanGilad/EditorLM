@@ -44,8 +44,12 @@ test("a damaged file has one actionable notice, then a repair clears it without 
   assert.match(panel.getPanelData(state).texts.sourceNext, /Semantic search is being prepared/);
   state.sourceFeedback.unavailable = true;
   assert.equal(panel.getPanelData(state).texts.sourceFailureAction, "");
-  state.sourceFeedback = summarizeSourceFeedback([{...source, color:"green", textAvailable:true, embedded:true,
-    extraction:"finished", embedding:"finished", errors:undefined}]);
+  // Search readiness alone does not complete the source checks.
+  const indexed = {...source, textAvailable:true, embedded:true,
+    extraction:"finished" as const, embedding:"finished" as const, errors:undefined};
+  state.sourceFeedback = summarizeSourceFeedback([{...indexed, color:"gray", checksComplete:false}]);
+  assert.equal(panel.getPanelData(state).texts.sourceNext, "Additional checks are pending.");
+  state.sourceFeedback = summarizeSourceFeedback([{...indexed, color:"green", checksComplete:true}]);
   state.sourceFailureAction = false;
   state.basicProcessing = {registered:1, pendingRegistration:0, failed:0};
   assert.equal(panel.getPanelLayoutKey(state, 0), key);
@@ -381,7 +385,7 @@ test("readable text waiting for semantic search is never reported as all sources
     processing: 0, visualReview: 0, failed: 0, ocrPages: 0, visualItems: 0, unknownReviews: 0, otherChecks: 0, ...values });
   state.sourceFeedback = feedback({});
   let texts = panel.getPanelData(state).texts;
-  assert.equal(texts.sourceHeadline, "0 מתוך 1 מקורות זמינים לחיפוש");
+  assert.equal(texts.sourceHeadline, "מקורות זמינים לחיפוש · 0 מתוך 1");
   assert.equal(texts.sourceNext, "הטקסט זמין. החיפוש הסמנטי בהכנה.");
   state.sourceFeedback = feedback({ total: 11, textAvailable: 11, embedded: 8 });
   assert.equal(panel.getPanelData(state).texts.sourceNext, "3 מקורות: הטקסט זמין, החיפוש הסמנטי בהכנה");

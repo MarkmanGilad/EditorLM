@@ -106,8 +106,40 @@
         "title": "EditorLM: Send Diagnostic Report"
       },
       {
+        "command": "editorlm.desktopDiagnosticsFr",
+        "title": "EditorLM: Envoyer un rapport de diagnostic"
+      },
+      {
+        "command": "editorlm.desktopDiagnosticsEs",
+        "title": "EditorLM: Enviar informe de diagnóstico"
+      },
+      {
+        "command": "editorlm.desktopDiagnosticsAr",
+        "title": "‫EditorLM: إرسال تقرير تشخيصي‬"
+      },
+      {
+        "command": "editorlm.desktopDiagnosticsHe",
+        "title": "‫EditorLM: שלח דוח אבחון‬"
+      },
+      {
         "command": "editorlm.desktopUpdate",
         "title": "EditorLM: Check for Desktop Update"
+      },
+      {
+        "command": "editorlm.desktopUpdateFr",
+        "title": "EditorLM: Rechercher une mise à jour"
+      },
+      {
+        "command": "editorlm.desktopUpdateEs",
+        "title": "EditorLM: Buscar actualizaciones"
+      },
+      {
+        "command": "editorlm.desktopUpdateAr",
+        "title": "‫EditorLM: البحث عن تحديث‬"
+      },
+      {
+        "command": "editorlm.desktopUpdateHe",
+        "title": "‫EditorLM: בדיקת עדכון‬"
       },
       {
         "command": "editorlm.editInOffice",
@@ -120,8 +152,44 @@
         "icon": "$(comment-discussion)"
       },
       {
+        "command": "editorlm.showAgentsFr",
+        "title": "EditorLM: Assistants",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "editorlm.showAgentsEs",
+        "title": "EditorLM: Asistentes",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "editorlm.showAgentsAr",
+        "title": "‫EditorLM: المساعدون‬",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "editorlm.showAgentsHe",
+        "title": "‫EditorLM: סוכנים‬",
+        "icon": "$(comment-discussion)"
+      },
+      {
         "command": "editorlm.manageCapabilities",
         "title": "EditorLM: Manage Capabilities"
+      },
+      {
+        "command": "editorlm.manageCapabilitiesFr",
+        "title": "EditorLM: Gérer les composants"
+      },
+      {
+        "command": "editorlm.manageCapabilitiesEs",
+        "title": "EditorLM: Gestionar componentes"
+      },
+      {
+        "command": "editorlm.manageCapabilitiesAr",
+        "title": "‫EditorLM: إدارة المكوّنات‬"
+      },
+      {
+        "command": "editorlm.manageCapabilitiesHe",
+        "title": "‫EditorLM: ניהול יכולות‬"
       },
       {
         "command": "editorlm.initializeProject",
@@ -132,8 +200,40 @@
         "title": "EditorLM: Open Setup"
       },
       {
+        "command": "editorlm.openWelcomeFr",
+        "title": "EditorLM: Ouvrir la configuration"
+      },
+      {
+        "command": "editorlm.openWelcomeEs",
+        "title": "EditorLM: Abrir la configuración inicial"
+      },
+      {
+        "command": "editorlm.openWelcomeAr",
+        "title": "‫EditorLM: فتح الإعداد الأولي‬"
+      },
+      {
+        "command": "editorlm.openWelcomeHe",
+        "title": "‫EditorLM: פתיחת ההגדרה הראשונית‬"
+      },
+      {
         "command": "editorlm.gettingStarted",
         "title": "EditorLM: Getting Started"
+      },
+      {
+        "command": "editorlm.gettingStartedFr",
+        "title": "EditorLM: Premiers pas"
+      },
+      {
+        "command": "editorlm.gettingStartedEs",
+        "title": "EditorLM: Primeros pasos"
+      },
+      {
+        "command": "editorlm.gettingStartedAr",
+        "title": "‫EditorLM: الخطوات الأولى‬"
+      },
+      {
+        "command": "editorlm.gettingStartedHe",
+        "title": "‫EditorLM: צעדים ראשונים‬"
       },
       {
         "command": "editorlm.creditPrices",
@@ -141,8 +241,23 @@
         "category": "EditorLM"
       },
       {
+        "command": "editorlm.creditPricesFr",
+        "title": "Tarifs de transcription en crédits (en anglais)",
+        "category": "EditorLM"
+      },
+      {
+        "command": "editorlm.creditPricesEs",
+        "title": "Precios de transcripción en créditos (en inglés)",
+        "category": "EditorLM"
+      },
+      {
+        "command": "editorlm.creditPricesAr",
+        "title": "‫أسعار التفريغ الصوتي بالأرصدة (بالإنجليزية)‬",
+        "category": "EditorLM"
+      },
+      {
         "command": "editorlm.creditPricesHe",
-        "title": "\u202bמחירון תמלול בקרדיטים (באנגלית)\u202c",
+        "title": "‫מחירון תמלול בקרדיטים (באנגלית)‬",
         "category": "EditorLM"
       },
       {
@@ -150,8 +265,40 @@
         "title": "EditorLM: Sign Out"
       },
       {
+        "command": "editorlm.signOutFr",
+        "title": "EditorLM: Se déconnecter"
+      },
+      {
+        "command": "editorlm.signOutEs",
+        "title": "EditorLM: Cerrar sesión"
+      },
+      {
+        "command": "editorlm.signOutAr",
+        "title": "‫EditorLM: تسجيل الخروج‬"
+      },
+      {
+        "command": "editorlm.signOutHe",
+        "title": "‫EditorLM: יציאה מהחשבון‬"
+      },
+      {
         "command": "editorlm.myAccount",
         "title": "EditorLM: My Account"
+      },
+      {
+        "command": "editorlm.myAccountFr",
+        "title": "EditorLM: Mon compte"
+      },
+      {
+        "command": "editorlm.myAccountEs",
+        "title": "EditorLM: Mi cuenta"
+      },
+      {
+        "command": "editorlm.myAccountAr",
+        "title": "‫EditorLM: حسابي‬"
+      },
+      {
+        "command": "editorlm.myAccountHe",
+        "title": "‫EditorLM: החשבון שלי‬"
       },
       {
         "command": "editorlm.testEmbeddingGateway",
@@ -196,6 +343,24 @@
       {
         "command": "editorlm.reprocessSource",
         "title": "Reprocess Document…",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.reprocessSourceFr",
+        "title": "Retraiter le document…",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.reprocessSourceEs",
+        "title": "Volver a procesar el documento…",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.reprocessSourceAr",
+        "title": "‫إعادة معالجة المستند…‬",
         "category": "EditorLM",
         "enablement": "isWorkspaceTrusted"
       },
@@ -342,6 +507,24 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "editorlm.openPdfExternallyFr",
+        "title": "Ouvrir dans une visionneuse PDF externe",
+        "icon": "$(link-external)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openPdfExternallyEs",
+        "title": "Abrir en un visor de PDF externo",
+        "icon": "$(link-external)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openPdfExternallyAr",
+        "title": "‫فتح في عارض PDF خارجي‬",
+        "icon": "$(link-external)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "editorlm.openPdfExternallyHe",
         "title": "‫פתח במציג PDF חיצוני‬",
         "icon": "$(link-external)",
@@ -350,6 +533,24 @@
       {
         "command": "editorlm.openInWord",
         "title": "Open in Word",
+        "icon": "$(link-external)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openInWordFr",
+        "title": "Ouvrir dans Word",
+        "icon": "$(link-external)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openInWordEs",
+        "title": "Abrir en Word",
+        "icon": "$(link-external)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openInWordAr",
+        "title": "‫فتح في Word‬",
         "icon": "$(link-external)",
         "enablement": "isWorkspaceTrusted"
       },
@@ -366,6 +567,24 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "editorlm.openInExcelFr",
+        "title": "Ouvrir dans Excel",
+        "icon": "$(link-external)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openInExcelEs",
+        "title": "Abrir en Excel",
+        "icon": "$(link-external)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openInExcelAr",
+        "title": "‫فتح في Excel‬",
+        "icon": "$(link-external)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "editorlm.openInExcelHe",
         "title": "‫פתח ב־Excel‬",
         "icon": "$(link-external)",
@@ -374,6 +593,24 @@
       {
         "command": "editorlm.openInPowerPoint",
         "title": "Open in PowerPoint",
+        "icon": "$(link-external)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openInPowerPointFr",
+        "title": "Ouvrir dans PowerPoint",
+        "icon": "$(link-external)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openInPowerPointEs",
+        "title": "Abrir en PowerPoint",
+        "icon": "$(link-external)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openInPowerPointAr",
+        "title": "‫فتح في PowerPoint‬",
         "icon": "$(link-external)",
         "enablement": "isWorkspaceTrusted"
       },
@@ -389,6 +626,21 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "editorlm.openReadOnlyInOfficeFr",
+        "title": "Ouvrir en lecture seule dans Office",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openReadOnlyInOfficeEs",
+        "title": "Abrir en modo de solo lectura en Office",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openReadOnlyInOfficeAr",
+        "title": "‫فتح للقراءة فقط في Office‬",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "editorlm.openReadOnlyInOfficeHe",
         "title": "‫פתח לקריאה בלבד ב־Office‬",
         "enablement": "isWorkspaceTrusted"
@@ -396,6 +648,21 @@
       {
         "command": "editorlm.newWordDocument",
         "title": "Word document…",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.newWordDocumentFr",
+        "title": "Nouveau document Word…",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.newWordDocumentEs",
+        "title": "Nuevo documento de Word…",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.newWordDocumentAr",
+        "title": "‫مستند Word جديد…‬",
         "enablement": "isWorkspaceTrusted"
       },
       {
@@ -409,6 +676,21 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "editorlm.newExcelWorkbookFr",
+        "title": "Nouveau classeur Excel…",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.newExcelWorkbookEs",
+        "title": "Nuevo libro de Excel…",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.newExcelWorkbookAr",
+        "title": "‫مصنف Excel جديد…‬",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "editorlm.newExcelWorkbookHe",
         "title": "‫גיליון Excel…‬",
         "enablement": "isWorkspaceTrusted"
@@ -416,6 +698,21 @@
       {
         "command": "editorlm.newPowerPointPresentation",
         "title": "PowerPoint presentation…",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.newPowerPointPresentationFr",
+        "title": "Nouvelle présentation PowerPoint…",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.newPowerPointPresentationEs",
+        "title": "Nueva presentación de PowerPoint…",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.newPowerPointPresentationAr",
+        "title": "‫عرض تقديمي جديد في PowerPoint…‬",
         "enablement": "isWorkspaceTrusted"
       },
       {
@@ -431,8 +728,29 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "editorlm.openTranscriptTextFr",
+        "title": "Ouvrir la transcription pour écouter et modifier",
+        "category": "EditorLM",
+        "icon": "$(edit)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openTranscriptTextEs",
+        "title": "Abrir la transcripción para reproducir y editar",
+        "category": "EditorLM",
+        "icon": "$(edit)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "editorlm.openTranscriptTextAr",
+        "title": "‫فتح التفريغ للاستماع والتعديل‬",
+        "category": "EditorLM",
+        "icon": "$(edit)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "editorlm.openTranscriptTextHe",
-        "title": "\u202bפתיחת תמליל לניגון ועריכה\u202c",
+        "title": "‫פתיחת תמליל לניגון ועריכה‬",
         "category": "EditorLM",
         "icon": "$(edit)",
         "enablement": "isWorkspaceTrusted"
@@ -440,6 +758,22 @@
       {
         "command": "editorlm.saveTranscriptClip",
         "title": "EditorLM: Save segment as file"
+      },
+      {
+        "command": "editorlm.saveTranscriptClipFr",
+        "title": "EditorLM: Enregistrer l’extrait dans un fichier"
+      },
+      {
+        "command": "editorlm.saveTranscriptClipEs",
+        "title": "EditorLM: Guardar el fragmento en un archivo"
+      },
+      {
+        "command": "editorlm.saveTranscriptClipAr",
+        "title": "‫EditorLM: حفظ المقطع في ملف‬"
+      },
+      {
+        "command": "editorlm.saveTranscriptClipHe",
+        "title": "‫EditorLM: שמירת קטע בקובץ‬"
       },
       {
         "command": "editorlm.playRecordingRange",
@@ -456,8 +790,47 @@
         "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
       },
       {
+        "command": "editorlm.tags.showFr",
+        "title": "Afficher les étiquettes",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.showEs",
+        "title": "Mostrar etiquetas",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.showAr",
+        "title": "‫إظهار الوسوم‬",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
         "command": "editorlm.tags.open",
         "title": "Open for Tagging",
+        "category": "EditorLM",
+        "icon": "$(tag)",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.openFr",
+        "title": "Ouvrir pour étiqueter",
+        "category": "EditorLM",
+        "icon": "$(tag)",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.openEs",
+        "title": "Abrir para etiquetar",
+        "category": "EditorLM",
+        "icon": "$(tag)",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.openAr",
+        "title": "‫فتح لإضافة وسوم‬",
         "category": "EditorLM",
         "icon": "$(tag)",
         "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
@@ -469,8 +842,47 @@
         "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
       },
       {
+        "command": "editorlm.tags.textFr",
+        "title": "Ouvrir le texte pour l’étiqueter",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.textEs",
+        "title": "Abrir el texto para etiquetarlo",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.textAr",
+        "title": "‫فتح النص لإضافة وسوم‬",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
         "command": "editorlm.tags.passage",
         "title": "Tag Passage",
+        "category": "EditorLM",
+        "icon": "$(tag)",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.passageFr",
+        "title": "Étiqueter le passage",
+        "category": "EditorLM",
+        "icon": "$(tag)",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.passageEs",
+        "title": "Etiquetar fragmento",
+        "category": "EditorLM",
+        "icon": "$(tag)",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.passageAr",
+        "title": "‫وسم المقطع‬",
         "category": "EditorLM",
         "icon": "$(tag)",
         "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
@@ -482,8 +894,44 @@
         "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
       },
       {
+        "command": "editorlm.tags.documentsFr",
+        "title": "Étiqueter les documents…",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.documentsEs",
+        "title": "Etiquetar documentos…",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.documentsAr",
+        "title": "‫وسم المستندات…‬",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
         "command": "editorlm.tags.quick",
         "title": "Apply Last Tag",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.quickFr",
+        "title": "Appliquer la dernière étiquette",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.quickEs",
+        "title": "Aplicar la última etiqueta",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.quickAr",
+        "title": "‫تطبيق الوسم الأخير‬",
         "category": "EditorLM",
         "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
       },
@@ -494,8 +942,44 @@
         "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
       },
       {
+        "command": "editorlm.tags.detailsFr",
+        "title": "Afficher les étiquettes au curseur",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.detailsEs",
+        "title": "Mostrar etiquetas en el cursor",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.detailsAr",
+        "title": "‫عرض الوسوم عند المؤشر‬",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
         "command": "editorlm.tags.back",
         "title": "Return to Passage in Text",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.backFr",
+        "title": "Revenir au passage dans le texte",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.backEs",
+        "title": "Volver al fragmento en el texto",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.backAr",
+        "title": "‫العودة إلى المقطع في النص‬",
         "category": "EditorLM",
         "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
       },
@@ -506,8 +990,44 @@
         "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
       },
       {
+        "command": "editorlm.tags.previewFr",
+        "title": "Revenir à l’aperçu Markdown",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.previewEs",
+        "title": "Volver a la vista previa de Markdown",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.previewAr",
+        "title": "‫العودة إلى معاينة Markdown‬",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
         "command": "editorlm.tags.undo",
         "title": "Undo Tag Edit",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.undoFr",
+        "title": "Annuler l’étiquetage",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.undoEs",
+        "title": "Deshacer etiquetado",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.undoAr",
+        "title": "‫التراجع عن الوسم‬",
         "category": "EditorLM",
         "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
       },
@@ -518,8 +1038,44 @@
         "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
       },
       {
+        "command": "editorlm.tags.redoFr",
+        "title": "Rétablir l’étiquetage",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.redoEs",
+        "title": "Rehacer etiquetado",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.redoAr",
+        "title": "‫إعادة الوسم‬",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
         "command": "editorlm.tags.toggle",
         "title": "Show or Hide Highlights",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.toggleFr",
+        "title": "Afficher ou masquer les surlignages",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.toggleEs",
+        "title": "Mostrar u ocultar resaltados",
+        "category": "EditorLM",
+        "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
+      },
+      {
+        "command": "editorlm.tags.toggleAr",
+        "title": "‫إظهار التمييز أو إخفاؤه‬",
         "category": "EditorLM",
         "enablement": "isWorkspaceTrusted && editorlm.tagsReady"
       },
@@ -602,7 +1158,22 @@
       "explorer/context": [
         {
           "command": "editorlm.reprocessSource",
-          "when": "isWorkspaceTrusted && resourceScheme == file && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]sources[\\\\/](?!(?:starter|examples|templates)[\\\\/]).*\\.(pdf|docx|pptx|rtf|xlsx?|csv|html?|eml|ipynb|png|jpe?g|gif|webp|bmp|tiff?)$/i && editorlm.interfaceLocale != he",
+          "when": "isWorkspaceTrusted && resourceScheme == file && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]sources[\\\\/](?!(?:starter|examples|templates)[\\\\/]).*\\.(pdf|docx|pptx|rtf|xlsx?|csv|html?|eml|ipynb|png|jpe?g|gif|webp|bmp|tiff?)$/i && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))",
+          "group": "editorlm@9"
+        },
+        {
+          "command": "editorlm.reprocessSourceFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]sources[\\\\/](?!(?:starter|examples|templates)[\\\\/]).*\\.(pdf|docx|pptx|rtf|xlsx?|csv|html?|eml|ipynb|png|jpe?g|gif|webp|bmp|tiff?)$/i && editorlm.interfaceLocale == fr",
+          "group": "editorlm@9"
+        },
+        {
+          "command": "editorlm.reprocessSourceEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]sources[\\\\/](?!(?:starter|examples|templates)[\\\\/]).*\\.(pdf|docx|pptx|rtf|xlsx?|csv|html?|eml|ipynb|png|jpe?g|gif|webp|bmp|tiff?)$/i && editorlm.interfaceLocale == es",
+          "group": "editorlm@9"
+        },
+        {
+          "command": "editorlm.reprocessSourceAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]sources[\\\\/](?!(?:starter|examples|templates)[\\\\/]).*\\.(pdf|docx|pptx|rtf|xlsx?|csv|html?|eml|ipynb|png|jpe?g|gif|webp|bmp|tiff?)$/i && editorlm.interfaceLocale == ar",
           "group": "editorlm@9"
         },
         {
@@ -612,7 +1183,22 @@
         },
         {
           "command": "editorlm.openPdfExternally",
-          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && !explorerResourceIsFolder && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale != he",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && !explorerResourceIsFolder && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale != he && editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openPdfExternallyFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && !explorerResourceIsFolder && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale == fr",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openPdfExternallyEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && !explorerResourceIsFolder && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale == es",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openPdfExternallyAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && !explorerResourceIsFolder && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale == ar",
           "group": "navigation@8"
         },
         {
@@ -627,7 +1213,22 @@
         },
         {
           "command": "editorlm.openInWord",
-          "when": "editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(docx|doc|dotx|rtf)$/i && editorlm.interfaceLocale != he",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(docx|doc|dotx|rtf)$/i && editorlm.interfaceLocale != he && editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openInWordFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(docx|doc|dotx|rtf)$/i && editorlm.interfaceLocale == fr",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openInWordEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(docx|doc|dotx|rtf)$/i && editorlm.interfaceLocale == es",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openInWordAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(docx|doc|dotx|rtf)$/i && editorlm.interfaceLocale == ar",
           "group": "navigation@8"
         },
         {
@@ -637,7 +1238,22 @@
         },
         {
           "command": "editorlm.openInExcel",
-          "when": "editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(xlsx|xls|xltx)$/i && editorlm.interfaceLocale != he",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(xlsx|xls|xltx)$/i && editorlm.interfaceLocale != he && editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openInExcelFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(xlsx|xls|xltx)$/i && editorlm.interfaceLocale == fr",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openInExcelEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(xlsx|xls|xltx)$/i && editorlm.interfaceLocale == es",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openInExcelAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(xlsx|xls|xltx)$/i && editorlm.interfaceLocale == ar",
           "group": "navigation@8"
         },
         {
@@ -647,7 +1263,22 @@
         },
         {
           "command": "editorlm.openInPowerPoint",
-          "when": "editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(pptx|ppt|potx)$/i && editorlm.interfaceLocale != he",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(pptx|ppt|potx)$/i && editorlm.interfaceLocale != he && editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openInPowerPointFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(pptx|ppt|potx)$/i && editorlm.interfaceLocale == fr",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openInPowerPointEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(pptx|ppt|potx)$/i && editorlm.interfaceLocale == es",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openInPowerPointAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(pptx|ppt|potx)$/i && editorlm.interfaceLocale == ar",
           "group": "navigation@8"
         },
         {
@@ -657,7 +1288,22 @@
         },
         {
           "command": "editorlm.openReadOnlyInOffice",
-          "when": "editorlm.desktopPilot && isWindows && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]sources[\\\\/].*\\.(docx|doc|dotx|rtf|xlsx|xls|xltx|pptx|ppt|potx)$/i && editorlm.interfaceLocale != he",
+          "when": "editorlm.desktopPilot && isWindows && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]sources[\\\\/].*\\.(docx|doc|dotx|rtf|xlsx|xls|xltx|pptx|ppt|potx)$/i && editorlm.interfaceLocale != he && editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openReadOnlyInOfficeFr",
+          "when": "editorlm.desktopPilot && isWindows && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]sources[\\\\/].*\\.(docx|doc|dotx|rtf|xlsx|xls|xltx|pptx|ppt|potx)$/i && editorlm.interfaceLocale == fr",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openReadOnlyInOfficeEs",
+          "when": "editorlm.desktopPilot && isWindows && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]sources[\\\\/].*\\.(docx|doc|dotx|rtf|xlsx|xls|xltx|pptx|ppt|potx)$/i && editorlm.interfaceLocale == es",
+          "group": "navigation@8"
+        },
+        {
+          "command": "editorlm.openReadOnlyInOfficeAr",
+          "when": "editorlm.desktopPilot && isWindows && isWorkspaceTrusted && !explorerResourceIsFolder && resourcePath =~ /[\\\\/]sources[\\\\/].*\\.(docx|doc|dotx|rtf|xlsx|xls|xltx|pptx|ppt|potx)$/i && editorlm.interfaceLocale == ar",
           "group": "navigation@8"
         },
         {
@@ -667,7 +1313,22 @@
         },
         {
           "submenu": "editorlm.newOffice",
-          "when": "isWorkspaceTrusted && explorerResourceIsFolder && resourcePath =~ /[\\\\/]work([\\\\/].*)?$/i && editorlm.interfaceLocale != he",
+          "when": "isWorkspaceTrusted && explorerResourceIsFolder && resourcePath =~ /[\\\\/]work([\\\\/].*)?$/i && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))",
+          "group": "navigation@9"
+        },
+        {
+          "submenu": "editorlm.newOfficeFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && explorerResourceIsFolder && resourcePath =~ /[\\\\/]work([\\\\/].*)?$/i && editorlm.interfaceLocale == fr",
+          "group": "navigation@9"
+        },
+        {
+          "submenu": "editorlm.newOfficeEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && explorerResourceIsFolder && resourcePath =~ /[\\\\/]work([\\\\/].*)?$/i && editorlm.interfaceLocale == es",
+          "group": "navigation@9"
+        },
+        {
+          "submenu": "editorlm.newOfficeAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && explorerResourceIsFolder && resourcePath =~ /[\\\\/]work([\\\\/].*)?$/i && editorlm.interfaceLocale == ar",
           "group": "navigation@9"
         },
         {
@@ -677,12 +1338,42 @@
         },
         {
           "command": "editorlm.tags.open",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && !explorerResourceIsFolder && resourceScheme == file && (resourceExtname =~ /^\\.(md|markdown)$/i || resourcePath =~ /[\\\\/]sources[\\\\/]/i)",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar)) && !explorerResourceIsFolder && resourceScheme == file && (resourceExtname =~ /^\\.(md|markdown)$/i || resourcePath =~ /[\\\\/]sources[\\\\/]/i)",
+          "group": "editorlm@6"
+        },
+        {
+          "command": "editorlm.tags.openFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == fr && !explorerResourceIsFolder && resourceScheme == file && (resourceExtname =~ /^\\.(md|markdown)$/i || resourcePath =~ /[\\\\/]sources[\\\\/]/i)",
+          "group": "editorlm@6"
+        },
+        {
+          "command": "editorlm.tags.openEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == es && !explorerResourceIsFolder && resourceScheme == file && (resourceExtname =~ /^\\.(md|markdown)$/i || resourcePath =~ /[\\\\/]sources[\\\\/]/i)",
+          "group": "editorlm@6"
+        },
+        {
+          "command": "editorlm.tags.openAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == ar && !explorerResourceIsFolder && resourceScheme == file && (resourceExtname =~ /^\\.(md|markdown)$/i || resourcePath =~ /[\\\\/]sources[\\\\/]/i)",
           "group": "editorlm@6"
         },
         {
           "command": "editorlm.tags.documents",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && resourceScheme == file && (explorerResourceIsFolder || resourceExtname =~ /^\\.(md|markdown)$/i || resourcePath =~ /[\\\\/]sources[\\\\/]/i)",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar)) && resourceScheme == file && (explorerResourceIsFolder || resourceExtname =~ /^\\.(md|markdown)$/i || resourcePath =~ /[\\\\/]sources[\\\\/]/i)",
+          "group": "editorlm@7"
+        },
+        {
+          "command": "editorlm.tags.documentsFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == fr && resourceScheme == file && (explorerResourceIsFolder || resourceExtname =~ /^\\.(md|markdown)$/i || resourcePath =~ /[\\\\/]sources[\\\\/]/i)",
+          "group": "editorlm@7"
+        },
+        {
+          "command": "editorlm.tags.documentsEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == es && resourceScheme == file && (explorerResourceIsFolder || resourceExtname =~ /^\\.(md|markdown)$/i || resourcePath =~ /[\\\\/]sources[\\\\/]/i)",
+          "group": "editorlm@7"
+        },
+        {
+          "command": "editorlm.tags.documentsAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == ar && resourceScheme == file && (explorerResourceIsFolder || resourceExtname =~ /^\\.(md|markdown)$/i || resourcePath =~ /[\\\\/]sources[\\\\/]/i)",
           "group": "editorlm@7"
         },
         {
@@ -699,7 +1390,19 @@
       "commandPalette": [
         {
           "command": "editorlm.creditPrices",
-          "when": "editorlm.interfaceLocale != he"
+          "when": "editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))"
+        },
+        {
+          "command": "editorlm.creditPricesFr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.creditPricesEs",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.creditPricesAr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.creditPricesHe",
@@ -714,8 +1417,32 @@
           "when": "false"
         },
         {
+          "command": "editorlm.openTranscriptTextFr",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.openTranscriptTextEs",
+          "when": "false"
+        },
+        {
+          "command": "editorlm.openTranscriptTextAr",
+          "when": "false"
+        },
+        {
           "command": "editorlm.reprocessSource",
-          "when": "isWorkspaceTrusted && editorlm.interfaceLocale != he"
+          "when": "isWorkspaceTrusted && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))"
+        },
+        {
+          "command": "editorlm.reprocessSourceFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.reprocessSourceEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.reprocessSourceAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.reprocessSourceHe",
@@ -723,11 +1450,43 @@
         },
         {
           "command": "editorlm.desktopDiagnostics",
-          "when": "editorlm.desktopPilot"
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.desktopDiagnosticsFr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.desktopDiagnosticsEs",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.desktopDiagnosticsAr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == ar"
+        },
+        {
+          "command": "editorlm.desktopDiagnosticsHe",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == he"
         },
         {
           "command": "editorlm.desktopUpdate",
-          "when": "editorlm.desktopPilot"
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar && editorlm.interfaceLocale != he"
+        },
+        {
+          "command": "editorlm.desktopUpdateFr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.desktopUpdateEs",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.desktopUpdateAr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == ar"
+        },
+        {
+          "command": "editorlm.desktopUpdateHe",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == he"
         },
         {
           "command": "editorlm.editInOffice",
@@ -835,7 +1594,19 @@
         },
         {
           "command": "editorlm.openPdfExternally",
-          "when": "editorlm.desktopPilot && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale != he"
+          "when": "editorlm.desktopPilot && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale != he && editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar"
+        },
+        {
+          "command": "editorlm.openPdfExternallyFr",
+          "when": "editorlm.desktopPilot && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.openPdfExternallyEs",
+          "when": "editorlm.desktopPilot && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.openPdfExternallyAr",
+          "when": "editorlm.desktopPilot && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.openPdfExternallyHe",
@@ -843,7 +1614,19 @@
         },
         {
           "command": "editorlm.openInWord",
-          "when": "editorlm.desktopPilot && editorlm.interfaceLocale != he"
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale != he && editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar"
+        },
+        {
+          "command": "editorlm.openInWordFr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.openInWordEs",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.openInWordAr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.openInWordHe",
@@ -851,7 +1634,19 @@
         },
         {
           "command": "editorlm.openInExcel",
-          "when": "editorlm.desktopPilot && editorlm.interfaceLocale != he"
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale != he && editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar"
+        },
+        {
+          "command": "editorlm.openInExcelFr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.openInExcelEs",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.openInExcelAr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.openInExcelHe",
@@ -859,7 +1654,19 @@
         },
         {
           "command": "editorlm.openInPowerPoint",
-          "when": "editorlm.desktopPilot && editorlm.interfaceLocale != he"
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale != he && editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar"
+        },
+        {
+          "command": "editorlm.openInPowerPointFr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.openInPowerPointEs",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.openInPowerPointAr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.openInPowerPointHe",
@@ -867,7 +1674,19 @@
         },
         {
           "command": "editorlm.openReadOnlyInOffice",
-          "when": "editorlm.desktopPilot && isWindows && editorlm.interfaceLocale != he"
+          "when": "editorlm.desktopPilot && isWindows && editorlm.interfaceLocale != he && editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar"
+        },
+        {
+          "command": "editorlm.openReadOnlyInOfficeFr",
+          "when": "editorlm.desktopPilot && isWindows && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.openReadOnlyInOfficeEs",
+          "when": "editorlm.desktopPilot && isWindows && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.openReadOnlyInOfficeAr",
+          "when": "editorlm.desktopPilot && isWindows && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.openReadOnlyInOfficeHe",
@@ -875,7 +1694,19 @@
         },
         {
           "command": "editorlm.newWordDocument",
-          "when": "isWorkspaceTrusted && editorlm.interfaceLocale != he"
+          "when": "isWorkspaceTrusted && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))"
+        },
+        {
+          "command": "editorlm.newWordDocumentFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.newWordDocumentEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.newWordDocumentAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.newWordDocumentHe",
@@ -883,7 +1714,19 @@
         },
         {
           "command": "editorlm.newExcelWorkbook",
-          "when": "isWorkspaceTrusted && editorlm.interfaceLocale != he"
+          "when": "isWorkspaceTrusted && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))"
+        },
+        {
+          "command": "editorlm.newExcelWorkbookFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.newExcelWorkbookEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.newExcelWorkbookAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.newExcelWorkbookHe",
@@ -891,7 +1734,19 @@
         },
         {
           "command": "editorlm.newPowerPointPresentation",
-          "when": "isWorkspaceTrusted && editorlm.interfaceLocale != he"
+          "when": "isWorkspaceTrusted && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))"
+        },
+        {
+          "command": "editorlm.newPowerPointPresentationFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.newPowerPointPresentationEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.newPowerPointPresentationAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.newPowerPointPresentationHe",
@@ -899,7 +1754,23 @@
         },
         {
           "command": "editorlm.saveTranscriptClip",
-          "when": "resourceScheme == file && !activeCustomEditorId && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i"
+          "when": "resourceScheme == file && !activeCustomEditorId && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))"
+        },
+        {
+          "command": "editorlm.saveTranscriptClipFr",
+          "when": "editorlm.desktopPilot && resourceScheme == file && !activeCustomEditorId && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.saveTranscriptClipEs",
+          "when": "editorlm.desktopPilot && resourceScheme == file && !activeCustomEditorId && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.saveTranscriptClipAr",
+          "when": "editorlm.desktopPilot && resourceScheme == file && !activeCustomEditorId && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i && editorlm.interfaceLocale == ar"
+        },
+        {
+          "command": "editorlm.saveTranscriptClipHe",
+          "when": "resourceScheme == file && !activeCustomEditorId && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i && editorlm.interfaceLocale == he"
         },
         {
           "command": "editorlm.playRecordingRange",
@@ -911,51 +1782,195 @@
         },
         {
           "command": "editorlm.tags.show",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))"
+        },
+        {
+          "command": "editorlm.tags.showFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.tags.showEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.tags.showAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.tags.open",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))"
+        },
+        {
+          "command": "editorlm.tags.openFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.tags.openEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.tags.openAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.tags.text",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))"
+        },
+        {
+          "command": "editorlm.tags.textFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.tags.textEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.tags.textAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.tags.passage",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))"
+        },
+        {
+          "command": "editorlm.tags.passageFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.tags.passageEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.tags.passageAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.tags.documents",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))"
+        },
+        {
+          "command": "editorlm.tags.documentsFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.tags.documentsEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.tags.documentsAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.tags.quick",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))"
+        },
+        {
+          "command": "editorlm.tags.quickFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.tags.quickEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.tags.quickAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.tags.details",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.tagsAtCursor && editorlm.interfaceLocale != he"
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.tagsAtCursor && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))"
+        },
+        {
+          "command": "editorlm.tags.detailsFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.tagsAtCursor && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.tags.detailsEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.tagsAtCursor && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.tags.detailsAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.tagsAtCursor && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.tags.back",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))"
+        },
+        {
+          "command": "editorlm.tags.backFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.tags.backEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.tags.backAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.tags.preview",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))"
+        },
+        {
+          "command": "editorlm.tags.previewFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.tags.previewEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.tags.previewAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.tags.undo",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))"
+        },
+        {
+          "command": "editorlm.tags.undoFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.tags.undoEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.tags.undoAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.tags.redo",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))"
+        },
+        {
+          "command": "editorlm.tags.redoFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.tags.redoEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.tags.redoAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.tags.toggle",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he"
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))"
+        },
+        {
+          "command": "editorlm.tags.toggleFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.tags.toggleEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.tags.toggleAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == ar"
         },
         {
           "command": "editorlm.tags.showHe",
@@ -1004,6 +2019,126 @@
         {
           "command": "editorlm.tags.toggleHe",
           "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.showAgents",
+          "when": "(!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar && editorlm.interfaceLocale != he))"
+        },
+        {
+          "command": "editorlm.showAgentsFr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.showAgentsEs",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.showAgentsAr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == ar"
+        },
+        {
+          "command": "editorlm.showAgentsHe",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.manageCapabilities",
+          "when": "(!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar && editorlm.interfaceLocale != he))"
+        },
+        {
+          "command": "editorlm.manageCapabilitiesFr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.manageCapabilitiesEs",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.manageCapabilitiesAr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == ar"
+        },
+        {
+          "command": "editorlm.manageCapabilitiesHe",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.openWelcome",
+          "when": "(!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar && editorlm.interfaceLocale != he))"
+        },
+        {
+          "command": "editorlm.openWelcomeFr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.openWelcomeEs",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.openWelcomeAr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == ar"
+        },
+        {
+          "command": "editorlm.openWelcomeHe",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.gettingStarted",
+          "when": "(!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar && editorlm.interfaceLocale != he))"
+        },
+        {
+          "command": "editorlm.gettingStartedFr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.gettingStartedEs",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.gettingStartedAr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == ar"
+        },
+        {
+          "command": "editorlm.gettingStartedHe",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.myAccount",
+          "when": "(!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar && editorlm.interfaceLocale != he))"
+        },
+        {
+          "command": "editorlm.myAccountFr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.myAccountEs",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.myAccountAr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == ar"
+        },
+        {
+          "command": "editorlm.myAccountHe",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == he"
+        },
+        {
+          "command": "editorlm.signOut",
+          "when": "(!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar && editorlm.interfaceLocale != he))"
+        },
+        {
+          "command": "editorlm.signOutFr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == fr"
+        },
+        {
+          "command": "editorlm.signOutEs",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == es"
+        },
+        {
+          "command": "editorlm.signOutAr",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == ar"
+        },
+        {
+          "command": "editorlm.signOutHe",
+          "when": "editorlm.desktopPilot && editorlm.interfaceLocale == he"
         }
       ],
       "view/title": [
@@ -1156,7 +2291,22 @@
       "editor/title": [
         {
           "command": "editorlm.openTranscriptText",
-          "when": "isWorkspaceTrusted && resourceScheme == file && activeCustomEditorId == vscode.markdown.preview.editor && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i && editorlm.interfaceLocale != he",
+          "when": "isWorkspaceTrusted && resourceScheme == file && activeCustomEditorId == vscode.markdown.preview.editor && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))",
+          "group": "navigation@4"
+        },
+        {
+          "command": "editorlm.openTranscriptTextFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && activeCustomEditorId == vscode.markdown.preview.editor && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i && editorlm.interfaceLocale == fr",
+          "group": "navigation@4"
+        },
+        {
+          "command": "editorlm.openTranscriptTextEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && activeCustomEditorId == vscode.markdown.preview.editor && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i && editorlm.interfaceLocale == es",
+          "group": "navigation@4"
+        },
+        {
+          "command": "editorlm.openTranscriptTextAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && activeCustomEditorId == vscode.markdown.preview.editor && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i && editorlm.interfaceLocale == ar",
           "group": "navigation@4"
         },
         {
@@ -1166,7 +2316,22 @@
         },
         {
           "command": "editorlm.openPdfExternally",
-          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale != he",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale != he && editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar",
+          "group": "navigation"
+        },
+        {
+          "command": "editorlm.openPdfExternallyFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale == fr",
+          "group": "navigation"
+        },
+        {
+          "command": "editorlm.openPdfExternallyEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale == es",
+          "group": "navigation"
+        },
+        {
+          "command": "editorlm.openPdfExternallyAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale == ar",
           "group": "navigation"
         },
         {
@@ -1176,7 +2341,22 @@
         },
         {
           "command": "editorlm.openInWord",
-          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(docx|doc|dotx|rtf)$/i && editorlm.interfaceLocale != he",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(docx|doc|dotx|rtf)$/i && editorlm.interfaceLocale != he && editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar",
+          "group": "navigation"
+        },
+        {
+          "command": "editorlm.openInWordFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(docx|doc|dotx|rtf)$/i && editorlm.interfaceLocale == fr",
+          "group": "navigation"
+        },
+        {
+          "command": "editorlm.openInWordEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(docx|doc|dotx|rtf)$/i && editorlm.interfaceLocale == es",
+          "group": "navigation"
+        },
+        {
+          "command": "editorlm.openInWordAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(docx|doc|dotx|rtf)$/i && editorlm.interfaceLocale == ar",
           "group": "navigation"
         },
         {
@@ -1186,7 +2366,22 @@
         },
         {
           "command": "editorlm.openInExcel",
-          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(xlsx|xls|xltx)$/i && editorlm.interfaceLocale != he",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(xlsx|xls|xltx)$/i && editorlm.interfaceLocale != he && editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar",
+          "group": "navigation"
+        },
+        {
+          "command": "editorlm.openInExcelFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(xlsx|xls|xltx)$/i && editorlm.interfaceLocale == fr",
+          "group": "navigation"
+        },
+        {
+          "command": "editorlm.openInExcelEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(xlsx|xls|xltx)$/i && editorlm.interfaceLocale == es",
+          "group": "navigation"
+        },
+        {
+          "command": "editorlm.openInExcelAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(xlsx|xls|xltx)$/i && editorlm.interfaceLocale == ar",
           "group": "navigation"
         },
         {
@@ -1196,7 +2391,22 @@
         },
         {
           "command": "editorlm.openInPowerPoint",
-          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(pptx|ppt|potx)$/i && editorlm.interfaceLocale != he",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(pptx|ppt|potx)$/i && editorlm.interfaceLocale != he && editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar",
+          "group": "navigation"
+        },
+        {
+          "command": "editorlm.openInPowerPointFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(pptx|ppt|potx)$/i && editorlm.interfaceLocale == fr",
+          "group": "navigation"
+        },
+        {
+          "command": "editorlm.openInPowerPointEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(pptx|ppt|potx)$/i && editorlm.interfaceLocale == es",
+          "group": "navigation"
+        },
+        {
+          "command": "editorlm.openInPowerPointAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourcePath =~ /[\\\\/]work[\\\\/].*\\.(pptx|ppt|potx)$/i && editorlm.interfaceLocale == ar",
           "group": "navigation"
         },
         {
@@ -1206,22 +2416,82 @@
         },
         {
           "command": "editorlm.tags.open",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i && activeCustomEditorId == vscode.markdown.preview.editor",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar)) && resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i && activeCustomEditorId == vscode.markdown.preview.editor",
+          "group": "navigation@3"
+        },
+        {
+          "command": "editorlm.tags.openFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == fr && resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i && activeCustomEditorId == vscode.markdown.preview.editor",
+          "group": "navigation@3"
+        },
+        {
+          "command": "editorlm.tags.openEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == es && resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i && activeCustomEditorId == vscode.markdown.preview.editor",
+          "group": "navigation@3"
+        },
+        {
+          "command": "editorlm.tags.openAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == ar && resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i && activeCustomEditorId == vscode.markdown.preview.editor",
           "group": "navigation@3"
         },
         {
           "command": "editorlm.tags.text",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && resourceScheme == file && resourcePath =~ /[\\\\/]sources[\\\\/]/i && !(resourceExtname =~ /^\\.(md|markdown)$/i)",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar)) && resourceScheme == file && resourcePath =~ /[\\\\/]sources[\\\\/]/i && !(resourceExtname =~ /^\\.(md|markdown)$/i)",
+          "group": "editorlm@2"
+        },
+        {
+          "command": "editorlm.tags.textFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == fr && resourceScheme == file && resourcePath =~ /[\\\\/]sources[\\\\/]/i && !(resourceExtname =~ /^\\.(md|markdown)$/i)",
+          "group": "editorlm@2"
+        },
+        {
+          "command": "editorlm.tags.textEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == es && resourceScheme == file && resourcePath =~ /[\\\\/]sources[\\\\/]/i && !(resourceExtname =~ /^\\.(md|markdown)$/i)",
+          "group": "editorlm@2"
+        },
+        {
+          "command": "editorlm.tags.textAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == ar && resourceScheme == file && resourcePath =~ /[\\\\/]sources[\\\\/]/i && !(resourceExtname =~ /^\\.(md|markdown)$/i)",
           "group": "editorlm@2"
         },
         {
           "command": "editorlm.tags.passage",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (((resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i)) && editorHasSelection) || (resourceScheme == file && resourceExtname =~ /^\\.(pdf|docx)$/i))",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar)) && (((resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i)) && editorHasSelection) || (resourceScheme == file && resourceExtname =~ /^\\.(pdf|docx)$/i))",
+          "group": "navigation@3"
+        },
+        {
+          "command": "editorlm.tags.passageFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == fr && (((resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i)) && editorHasSelection) || (resourceScheme == file && resourceExtname =~ /^\\.(pdf|docx)$/i))",
+          "group": "navigation@3"
+        },
+        {
+          "command": "editorlm.tags.passageEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == es && (((resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i)) && editorHasSelection) || (resourceScheme == file && resourceExtname =~ /^\\.(pdf|docx)$/i))",
+          "group": "navigation@3"
+        },
+        {
+          "command": "editorlm.tags.passageAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == ar && (((resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i)) && editorHasSelection) || (resourceScheme == file && resourceExtname =~ /^\\.(pdf|docx)$/i))",
           "group": "navigation@3"
         },
         {
           "command": "editorlm.tags.preview",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i && activeCustomEditorId != vscode.markdown.preview.editor",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar)) && resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i && activeCustomEditorId != vscode.markdown.preview.editor",
+          "group": "editorlm@2"
+        },
+        {
+          "command": "editorlm.tags.previewFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == fr && resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i && activeCustomEditorId != vscode.markdown.preview.editor",
+          "group": "editorlm@2"
+        },
+        {
+          "command": "editorlm.tags.previewEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == es && resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i && activeCustomEditorId != vscode.markdown.preview.editor",
+          "group": "editorlm@2"
+        },
+        {
+          "command": "editorlm.tags.previewAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == ar && resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i && activeCustomEditorId != vscode.markdown.preview.editor",
           "group": "editorlm@2"
         },
         {
@@ -1248,17 +2518,67 @@
       "editor/context": [
         {
           "command": "editorlm.saveTranscriptClip",
-          "when": "resourceScheme == file && !activeCustomEditorId && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i",
+          "when": "resourceScheme == file && !activeCustomEditorId && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))",
+          "group": "navigation@9"
+        },
+        {
+          "command": "editorlm.saveTranscriptClipFr",
+          "when": "editorlm.desktopPilot && resourceScheme == file && !activeCustomEditorId && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i && editorlm.interfaceLocale == fr",
+          "group": "navigation@9"
+        },
+        {
+          "command": "editorlm.saveTranscriptClipEs",
+          "when": "editorlm.desktopPilot && resourceScheme == file && !activeCustomEditorId && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i && editorlm.interfaceLocale == es",
+          "group": "navigation@9"
+        },
+        {
+          "command": "editorlm.saveTranscriptClipAr",
+          "when": "editorlm.desktopPilot && resourceScheme == file && !activeCustomEditorId && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i && editorlm.interfaceLocale == ar",
+          "group": "navigation@9"
+        },
+        {
+          "command": "editorlm.saveTranscriptClipHe",
+          "when": "resourceScheme == file && !activeCustomEditorId && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i && editorlm.interfaceLocale == he",
           "group": "navigation@9"
         },
         {
           "command": "editorlm.tags.passage",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i)) && editorHasSelection",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar)) && (resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i)) && editorHasSelection",
+          "group": "navigation@3"
+        },
+        {
+          "command": "editorlm.tags.passageFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == fr && (resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i)) && editorHasSelection",
+          "group": "navigation@3"
+        },
+        {
+          "command": "editorlm.tags.passageEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == es && (resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i)) && editorHasSelection",
+          "group": "navigation@3"
+        },
+        {
+          "command": "editorlm.tags.passageAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.interfaceLocale == ar && (resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i)) && editorHasSelection",
           "group": "navigation@3"
         },
         {
           "command": "editorlm.tags.details",
-          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.tagsAtCursor && editorlm.interfaceLocale != he && (resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i))",
+          "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.tagsAtCursor && editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar)) && (resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i))",
+          "group": "editorlm@4"
+        },
+        {
+          "command": "editorlm.tags.detailsFr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.tagsAtCursor && editorlm.interfaceLocale == fr && (resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i))",
+          "group": "editorlm@4"
+        },
+        {
+          "command": "editorlm.tags.detailsEs",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.tagsAtCursor && editorlm.interfaceLocale == es && (resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i))",
+          "group": "editorlm@4"
+        },
+        {
+          "command": "editorlm.tags.detailsAr",
+          "when": "editorlm.desktopPilot && isWorkspaceTrusted && editorlm.tagsReady && editorlm.tagsAtCursor && editorlm.interfaceLocale == ar && (resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i))",
           "group": "editorlm@4"
         },
         {
@@ -1270,6 +2590,48 @@
           "command": "editorlm.tags.detailsHe",
           "when": "isWorkspaceTrusted && editorlm.tagsReady && editorlm.tagsAtCursor && editorlm.interfaceLocale == he && (resourceScheme == editorlm-tag-text || (resourceScheme == file && resourceExtname =~ /^\\.(md|markdown)$/i))",
           "group": "editorlm@4"
+        }
+      ],
+      "editorlm.newOfficeFr": [
+        {
+          "command": "editorlm.newWordDocumentFr",
+          "group": "1@1"
+        },
+        {
+          "command": "editorlm.newExcelWorkbookFr",
+          "group": "1@2"
+        },
+        {
+          "command": "editorlm.newPowerPointPresentationFr",
+          "group": "1@3"
+        }
+      ],
+      "editorlm.newOfficeEs": [
+        {
+          "command": "editorlm.newWordDocumentEs",
+          "group": "1@1"
+        },
+        {
+          "command": "editorlm.newExcelWorkbookEs",
+          "group": "1@2"
+        },
+        {
+          "command": "editorlm.newPowerPointPresentationEs",
+          "group": "1@3"
+        }
+      ],
+      "editorlm.newOfficeAr": [
+        {
+          "command": "editorlm.newWordDocumentAr",
+          "group": "1@1"
+        },
+        {
+          "command": "editorlm.newExcelWorkbookAr",
+          "group": "1@2"
+        },
+        {
+          "command": "editorlm.newPowerPointPresentationAr",
+          "group": "1@3"
         }
       ]
     },
@@ -1299,7 +2661,7 @@
         },
         {
           "id": "editorlm.tags",
-          "name": "תגיות · Tags",
+          "name": "%editorlm.tags.viewName%",
           "type": "webview",
           "visibility": "collapsed",
           "when": "isWorkspaceTrusted && editorlm.tagsReady"
@@ -1389,10 +2751,10 @@
           "default": "viewer",
           "scope": "window",
           "enumDescriptions": [
-            "Double-click opens Word, Excel and PowerPoint files under work/ in the built-in viewer.",
-            "Double-click opens them in the installed Microsoft Office application (desktop edition)."
+            "%editorlm.office.doubleClickOpens.viewer%",
+            "%editorlm.office.doubleClickOpens.office%"
           ],
-          "description": "What double-clicking a Word, Excel or PowerPoint file under work/ opens. / מה נפתח בלחיצה כפולה על קובץ Word, ‏Excel או PowerPoint תחת work/."
+          "description": "%editorlm.office.doubleClickOpens.description%"
         }
       }
     },
@@ -1547,6 +2909,18 @@
       {
         "id": "editorlm.newOffice",
         "label": "New Office document"
+      },
+      {
+        "id": "editorlm.newOfficeFr",
+        "label": "Nouveau document Office"
+      },
+      {
+        "id": "editorlm.newOfficeEs",
+        "label": "Nuevo documento de Office"
+      },
+      {
+        "id": "editorlm.newOfficeAr",
+        "label": "‫مستند Office جديد‬"
       },
       {
         "id": "editorlm.newOfficeHe",

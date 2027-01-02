@@ -4,6 +4,8 @@ import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import { secureSecretMatch } from "../src/integrations/bridgeSecurity.js";
 import { isAgentHost } from "../src/core/agentHosts.js";
+import * as desktopMessages from "../src/ui/desktopMessages.js";
+import { locales } from "../src/ui/interfaceLocale.js";
 import assert from "node:assert/strict";
 import { IssueApproval } from "../src/mcp/issueApproval.js";
 import { issueQuestion, issueCategories, issueErrorCodes, approvedSupportOrigin, buildIssueReport, IssueReports, issueReportEnvironment, redactIssueText, type IssueConsent, type IssueFetch } from "../src/shared/issueReport.js";
@@ -231,12 +233,20 @@ test("compiled native bridge prompts only for the two fixed questions in the sel
   assert.ok(start >= 0 && end > start);
   const workspace = { isTrusted: true, workspaceFolders: [{ uri: { fsPath: "fixture" } }] };
   let locale = "en", allow = false, prompts = 0;
+  let changed: (() => void) | undefined;
+  let switchDuringPrompt = false;
   const handle = runInNewContext(`${compiled.slice(start, end)}; handleBridgeLine`, {
+    desktopMessages_js_1: desktopMessages,
+    interfaceLocale_js_1: {getInterfaceLocale: () => locale, onInterfaceLocaleChanged: (fn: () => void) => {
+      changed = fn;
+      return {dispose() { changed = undefined; }};
+    }},
     vscode: { workspace, window: { showInformationMessage: async (message: string, options: {modal: boolean}, action: string) => {
       assert.equal(message, locale === "he" ? issueQuestion.he : issueQuestion.en);
       assert.equal(options.modal, true);
       assert.deepEqual(Object.keys(options), ["modal"]);
-      assert.equal(action, locale === "he" ? "שליחת הדוח" : "Send report");
+      assert.equal(action, desktopMessages.desktopText(locale, "sendReport"));
+      if (switchDuringPrompt) changed?.();
       prompts++;
       return allow ? action : undefined;
     } } },
@@ -248,7 +258,7 @@ test("compiled native bridge prompts only for the two fixed questions in the sel
   });
   const request = (host: string, summary: string) => handle(JSON.stringify({
     method: "confirm_issue_report", secret: "fixture-key", projectRoot: "fixture", host, params: { summary },
-  }), "fixture-key", {}, { globalState: { get: () => locale } });
+  }), "fixture-key", {}, { globalState: { get: () => assert.fail("a previous project's language cannot control this prompt") } });
   await assert.rejects(request("codex", "legacy free text"), /invalid_tool_request/);
   await assert.rejects(request("unknown", issueQuestion.en), /invalid_tool_request/);
   workspace.isTrusted = false;
@@ -256,14 +266,18 @@ test("compiled native bridge prompts only for the two fixed questions in the sel
   assert.equal(prompts, 0);
   workspace.isTrusted = true;
   for (const host of ["codex", "claude-code", "github-copilot"]) {
-    for (locale of ["en", "he"]) {
+    for (locale of locales) {
       allow = false;
       assert.equal(await request(host, issueQuestion.en), "decline");
       allow = true;
-      assert.equal(await request(host, issueQuestion.en), "accept");
+      assert.equal(await request(host, issueQuestion.he), "accept");
+      assert.equal(changed, undefined);
     }
   }
-  assert.equal(prompts, 12);
+  assert.equal(prompts, 30);
+  switchDuringPrompt = true;
+  assert.equal(await request("codex", issueQuestion.en), "decline");
+  assert.equal(changed, undefined);
 });
 
 test("a definitive refusal retires the attempt even after a lost receipt", async () => {

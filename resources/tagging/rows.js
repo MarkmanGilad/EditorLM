@@ -1,6 +1,29 @@
 "use strict";
 
-function t(en, he) { return document.documentElement.lang === "he" ? he : en; }
+// Keep the two native actions recognizable even if a translated label is missing.
+const tagActions = {tagDocument:"Tag document…", tagPassage:"Tag passage…"};
+let numberFormat, numberLocale;
+function numberText(count) {
+  const locale = document.documentElement.lang;
+  if (numberLocale !== locale) {
+    numberLocale = locale;
+    numberFormat = new Intl.NumberFormat(locale, {useGrouping:false});
+  }
+  return numberFormat.format(count);
+}
+function t(key, fields = {}) {
+  const messages = panelLanguages[document.documentElement.lang] || panelLanguages.en;
+  const text = messages.strings[key] || panelLanguages.en.strings[key] || tagActions[key] || "";
+  return text.replace(/\{(\w+)\}/g, (_, name) => {
+    const value = fields[name];
+    return typeof value === "number" ? numberText(value) : value;
+  });
+}
+// Titles and accessibility names have no child nodes. Keep surrounding punctuation
+// separate from project text, as <bdi dir="auto"> does for the visible content.
+function plainText(value) {
+  return value ? "\u2068" + value + "\u2069" : value;
+}
 function element(tag, className, ...children) {
   const node = document.createElement(tag);
   node.className = className;
@@ -81,29 +104,37 @@ function labels(view, item) {
   const tags = item.tagIds.map(id => view.index.tags.get(id)).filter(Boolean);
   return element("div", "labels", tags.map(tag => {
     const label = element("span", "label", tagDot(tag), isolated(tag.name));
-    label.title = tag.definition;
+    label.title = plainText(tag.definition);
     return label;
   }));
 }
+function pathText(value, className) {
+  const text = isolated("", className);
+  text.dir = "ltr";
+  for (const part of value.split(/([./\\-])/)) {
+    if (part) text.append(/[\p{Script=Hebrew}\p{Script=Arabic}]/u.test(part) ? isolated(part) : part);
+  }
+  return text;
+}
 function fileLabel(view, doc) {
   const {name, folder} = view.index.file(doc);
-  const label = element("span", "filename", isolated(name), folder && isolated(folder, "folder"));
-  label.title = doc.path;
+  const label = element("span", "filename", pathText(name), folder && pathText(folder, "folder"));
+  label.title = pathTitle(doc.path);
   return label;
 }
 function kindLabel(kind) {
   switch (kind) {
-    case "text": return t("Text", "טקסט");
-    case "row": return t("Row data", "נתוני שורה");
-    case "description": return t("Agent description", "תיאור של הסוכן");
-    case "alternative": return t("Agent result", "תוצאה של הסוכן");
-    case "uncertain": return t("Wording of uncertain origin", "מקור הנוסח אינו ודאי");
+    case "text": return t("text");
+    case "row": return t("row");
+    case "description": return t("description");
+    case "alternative": return t("alternative");
+    case "uncertain": return t("uncertain");
   }
 }
 
 function selectBox(view, item, label) {
   if (!view.multi) return;
-  const control = toggle(t("Select ", "בחירת ") + label, view.checked.has(item.id), checked => view.check(item.id, checked));
+  const control = toggle(t("select", {value:plainText(label)}), view.checked.has(item.id), checked => view.check(item.id, checked));
   return key(control, "check:" + item.id);
 }
 
@@ -113,22 +144,22 @@ function toolsFor(view, item, isDoc) {
   const run = type => view.perform({type, id});
   if (!isDoc) {
     const expanded = view.expanded.has(id);
-    const full = key(tool(expanded ? t("Collapse", "צמצם") : t("Show full passage", "הצג במלואו"), expanded ? "up" : "expand",
+    const full = key(tool(expanded ? t("collapse") : t("fullPassage"), expanded ? "up" : "expand",
       () => { view.active = id; view.expand(id); }), "expand:" + id);
     full.setAttribute("aria-expanded", String(expanded));
     actions.append(full);
     if (!item.review && item.kind !== "uncertain") {
-      actions.append(key(tool(t("Copy with reference", "העתק עם הפניה"), "copy", () => run("copy")), "copy:" + id));
+      actions.append(key(tool(t("copy"), "copy", () => run("copy")), "copy:" + id));
     }
-    actions.append(key(tool(item.note ? t("Edit note", "ערוך הערה") : t("Add note", "הוסף הערה"), "note",
+    actions.append(key(tool(item.note ? t("editNote") : t("addNote"), "note",
       () => run("note"), item.note ? "accent" : ""), "note:" + id));
     if (item.canOpenOriginal === true && !item.review) {
-      actions.append(key(tool(t("Open original", "פתח במקור"), "original", () => run("original")), "original:" + id));
+      actions.append(key(tool(t("openOriginal"), "original", () => run("original")), "original:" + id));
     }
   } else {
-    actions.append(button(t("Show passages", "הצג קטעים"), () => view.fromDocuments([id]), "link"));
+    actions.append(button(t("showPassages"), () => view.fromDocuments([id]), "link"));
   }
-  const more = key(tool(t("More actions", "פעולות נוספות"), "more", () => {
+  const more = key(tool(t("moreActions"), "more", () => {
     view.moreId = active ? undefined : id;
     view.render();
   }), "more:" + id);
@@ -138,14 +169,14 @@ function toolsFor(view, item, isDoc) {
   const menu = element("div", "commands");
   if (!item.review && !view.multi) {
     menu.append(
-      button(isDoc ? t("Tag document…", "תייג מסמך…") : t("Tag passage…", "תייג קטע…"),
+      button(isDoc ? t("tagDocument") : t("tagPassage"),
         () => view.perform({type:isDoc ? "tagDocuments" : "tagPassages", ids:[id]})),
-      ...(item.tagIds.length ? [button(t("Remove tags…", "הסר תגיות…"),
+      ...(item.tagIds.length ? [button(t("removeTags"),
         () => view.perform({type:isDoc ? "untagDocuments" : "untagPassages", ids:[id]}))] : []));
   }
-  if (!isDoc) menu.append(button(t("Delete passage…", "מחק קטע…"), () => run("deletePassage")));
-  menu.append(button(isDoc ? t("Permanently erase document tagging data…", "מחק לצמיתות את נתוני התיוג של המסמך…")
-    : t("Permanently erase passage data…", "מחק לצמיתות את נתוני הקטע…"),
+  if (!isDoc) menu.append(button(t("deletePassage"), () => run("deletePassage")));
+  menu.append(button(isDoc ? t("purgeDocument")
+    : t("purgePassage"),
     () => run(isDoc ? "purgeDocument" : "purgePassage"), "danger"));
   return element("div", "", actions, menu);
 }
@@ -164,15 +195,15 @@ function describeRow(row, reference, position) {
 }
 
 function documentRow(view, doc, position) {
-  const read = button(doc.path, () => view.open(doc.id), "read");
+  const read = button(pathTitle(doc.path), () => view.open(doc.id), "read");
   read.dataset.row = doc.id;
   read.replaceChildren(fileLabel(view,doc));
   const count = view.index.counts.get(doc.id) || 0;
-  read.append(doc.issue ? isolated(doc.issue,"warning") : element("span","muted",t("Saved passages", "קטעים שמורים") + " · " + count));
+  read.append(doc.issue ? isolated(doc.issue,"warning") : element("span","muted",t("savedPassages") + " · " + numberText(count)));
   if (view.active === doc.id) read.setAttribute("aria-current", "true");
   const row = element("article", "document" + (view.active === doc.id ? " current" : ""),
-    line(selectBox(view,doc,doc.path), key(read,"row:" + doc.id)), labels(view,doc), toolsFor(view,doc,true));
-  return describeRow(row, doc.path, position);
+    line(selectBox(view,doc,pathTitle(doc.path)), key(read,"row:" + doc.id)), labels(view,doc), toolsFor(view,doc,true));
+  return describeRow(row, pathTitle(doc.path), position);
 }
 
 function reviewDetails(view, item) {
@@ -186,13 +217,13 @@ function reviewDetails(view, item) {
     details.append(element("strong", "", name), body);
   };
   const [oldText, newText] = target ? tagDifference(item.text, target) : [[item.text,"",""]];
-  compare(t("Saved text", "נוסח שמור"), oldText);
-  if (target) compare(t("Proposed text", "נוסח מוצע"), newText);
+  compare(t("savedText"), oldText);
+  if (target) compare(t("proposedText"), newText);
   const run = type => view.perform({type, id:item.id});
   details.append(element("div", "wrap",
-    target && button(t("Approve match", "אשר שיוך"), () => run("approve"), "primary"),
-    button(t("Reselect", "סמן מחדש"), () => run("reselect"), "secondary"),
-    button(t("Skip", "דלג"), () => view.skip(item.id), "link")));
+    target && button(t("approve"), () => run("approve"), "primary"),
+    button(t("reselect"), () => run("reselect"), "secondary"),
+    button(t("skip"), () => view.skip(item.id), "link")));
   return details;
 }
 
@@ -200,11 +231,11 @@ function passageRow(view, item, position) {
   const {id,kind,location,review,caveat} = item;
   const active = view.active === id, full = view.expanded.has(id);
   const name = view.index.docs.get(item.documentId).path;
-  const reference = [name, location, kindLabel(kind), caveat].filter(Boolean).join(" · ");
+  const reference = [pathTitle(name), ...[location, kindLabel(kind), caveat].filter(Boolean).map(plainText)].join(" · ");
   const preview = full ? item.text : item.text.slice(0, 360).replace(/[\ud800-\udbff]$/, "");
-  const read = key(button([reference,preview.slice(0,150)].join(" · "), () => view.open(id), "read"), "row:" + id);
+  const read = key(button([reference,plainText(preview.slice(0,150).replace(/[\ud800-\udbff]$/, ""))].join(" · "), () => view.open(id), "read"), "row:" + id);
   read.dataset.row = id;
-  read.title = review ? t("Compare the saved passage", "השווה לנוסח השמור") : t("Open passage", "פתח קטע");
+  read.title = review ? t("compare") : t("openPassage");
   read.replaceChildren(element("span", "meta", locationText(location), element("span", "kind", kindLabel(kind))));
   if (caveat) read.append(isolated(caveat,"warning"));
   if (!review || !full) read.append(isolated(preview, full ? "quote" : "quote preview"));
@@ -214,10 +245,10 @@ function passageRow(view, item, position) {
   if (full) {
     if (review) row.append(reviewDetails(view,item));
     if (item.before || item.after) row.append(element("div", "context",
-      item.before && element("div", "", element("strong","",t("Before", "לפני")), isolated(item.before)),
-      item.after && element("div", "", element("strong","",t("After", "אחרי")), isolated(item.after))));
+      item.before && element("div", "", element("strong","",t("before")), isolated(item.before)),
+      item.after && element("div", "", element("strong","",t("after")), isolated(item.after))));
     row.append(labels(view,item));
-    if (item.note) row.append(element("div", "annotation", element("strong","",t("Note", "הערה")), isolated(item.note)));
+    if (item.note) row.append(element("div", "annotation", element("strong","",t("note")), isolated(item.note)));
   }
   row.append(toolsFor(view,item,false));
   if (view.failureId === id) row.append(element("div", "warning", view.failureText));

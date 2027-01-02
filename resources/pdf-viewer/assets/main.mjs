@@ -32,7 +32,12 @@ function loadConfig() {
   throw new Error("Could not load configuration.");
 }
 
-const config = loadConfig();
+// The interface language belongs to the local viewer, never to a PDF request.
+const { locale: initialLocale, ...config } = loadConfig();
+const supportedLocales = new Set(["ar", "en", "es", "fr", "he"]);
+if (supportedLocales.has(initialLocale)) {
+  PDFViewerApplicationOptions.set("localeProperties", { lang: initialLocale });
+}
 // The desktop webview caches ordinary GETs by file size and modified time.
 // A sync client can preserve both when it replaces a PDF.
 if (!config.browserPrint) config.httpHeaders = { Range: "bytes=0-" };
@@ -166,6 +171,42 @@ async function applyPage(page) {
   vscode.postMessage({ pdfPageApplied: page });
 }
 
+// Use the bundled Fluent catalogues. Serialise language changes separately so
+// a slow resource read can never delay opening a page or invalidate edits.
+let localeUpdates = Promise.resolve();
+function setViewerLocale(locale) {
+  if (!supportedLocales.has(locale)) return;
+  localeUpdates = localeUpdates.then(async () => {
+    const app = window.PDFViewerApplication;
+    await app.initializedPromise;
+    const previous = app.l10n;
+    if (previous.getLanguage().split("-")[0] === locale) return;
+    PDFViewerApplicationOptions.set("localeProperties", { lang: locale });
+    const next = await app.externalServices.createL10n();
+    // Load the replacement before disconnecting the current DOM observer.
+    if (!await next.get("pdfjs-previous-button-label")) return;
+    await previous.destroy();
+    app.l10n = next;
+    for (const control of [app.pdfViewer, app.pdfDocumentProperties, app.pdfThumbnailViewer]) {
+      if (control?.l10n === previous) control.l10n = next;
+    }
+    const viewport = app.pdfViewer.container;
+    // Chromium uses negative scrollLeft from the right edge in RTL.
+    const rightOrigin = () => getComputedStyle(viewport).direction === "rtl"
+      ? Math.max(0, viewport.scrollWidth - viewport.clientWidth) : 0;
+    const left = viewport.scrollLeft + rightOrigin(), top = viewport.scrollTop;
+    document.documentElement.lang = locale;
+    document.documentElement.dir = next.getDirection();
+    viewport.scrollLeft = left - rightOrigin();
+    viewport.scrollTop = top;
+    await next.translate(app.appConfig.appContainer || document.documentElement);
+  }).catch(console.error);
+}
+
+// If the module was evaluated after viewer startup, reconcile the initial
+// locale without recreating the webview or reopening its document.
+setViewerLocale(initialLocale);
+
 let pendingViewUpdate = (async () => {
   await window.PDFViewerApplication.initializedPromise;
   if (!config.browserPrint) await prepareDesktopWorker();
@@ -187,6 +228,7 @@ let pendingViewUpdate = (async () => {
 window.addEventListener("message", event => {
   // The desktop host may dispatch a synthetic message with an empty origin.
   if (event.origin && event.origin !== window.origin) return;
+  if (event.data?.action === "setLocale") return setViewerLocale(event.data.locale);
   if (workerStopped || !["goToPage", "reload"].includes(event.data?.action)) return;
   pendingViewUpdate = pendingViewUpdate.then(() => updateView(event)).catch(console.error);
 });

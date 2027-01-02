@@ -1,6 +1,7 @@
 import { agentHosts, agentHostIds, codexAgentHost, desktopStarterHosts, isAgentHost, isAgentHostList, type AgentHost } from "../core/agentHosts.js";
 import { readFile } from "node:fs/promises";
 import * as path from "node:path";
+import { getInterfaceLocale } from "../ui/interfaceLocale.js";
 
 export function desktopSessionFile(): string | undefined {
   if (process.platform !== "win32" && process.platform !== "darwin") return undefined;
@@ -14,8 +15,12 @@ async function desktopRequest(action: string, timeout = 35000) {
   const { port, secret } = JSON.parse(await readFile(locator, "utf8"));
   if (!Number.isInteger(port) || port < 1 || port > 65535 || typeof secret !== "string" || !/^[0-9a-f]{64}$/.test(secret))
     throw Error("editorlm_desktop_session_invalid");
+  const headers: Record<string, string> = { Authorization: "Bearer " + secret };
+  if (action === "download-update" || action === "show-update" || action === "diagnostics") {
+    headers["X-EditorLM-Locale"] = getInterfaceLocale();
+  }
   const result = await fetch(`http://127.0.0.1:${port}/${action}`, {
-    method: "POST", headers: { Authorization: "Bearer " + secret }, redirect: "error", signal: AbortSignal.timeout(timeout)
+    method: "POST", headers, redirect: "error", signal: AbortSignal.timeout(timeout)
   });
   if (result.status === 401) return undefined;
   if (!result.ok) throw Object.assign(Error("editorlm_desktop_session_unavailable"), { status:result.status });

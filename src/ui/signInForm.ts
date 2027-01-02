@@ -1,5 +1,8 @@
+import { homeText } from "./homeMessages.js";
+import { direction, isLocale } from "./interfaceLocale.js";
+
 /** Ephemeral website-launch feedback. Email and registration belong to the site. */
-export interface SignInFormState { opened?: boolean; busy?: boolean; error?: string }
+export interface SignInFormState { opened?: boolean; busy?: boolean; error?: string; errorKey?: "signInWait" | "signInFailed" }
 
 export class SignInFormController {
   private current: SignInFormState = {};
@@ -7,14 +10,17 @@ export class SignInFormController {
   private viewRevision = 0;
   constructor(private readonly open: () => Promise<void>, private readonly changed: () => void,
     private readonly locale: () => string = () => "en") {}
-  get state(): SignInFormState { return { ...this.current }; }
+  get state(): SignInFormState {
+    const { errorKey } = this.current;
+    return { ...this.current, ...(errorKey ? { error: homeText(this.locale(), errorKey) } : {}) };
+  }
   get renderRevision(): number { return this.viewRevision; }
   private notifyChanged(): void { this.viewRevision++; this.changed(); }
   reset(): void { this.revision++; this.current = {}; this.notifyChanged(); }
 
   async submit(): Promise<void> {
     if (this.current.busy) return;
-    const he = this.locale() === "he", revision = ++this.revision;
+    const revision = ++this.revision;
     this.current = { busy: true };
     this.notifyChanged();
     try {
@@ -23,9 +29,7 @@ export class SignInFormController {
     } catch (error) {
       if (revision !== this.revision) return;
       const message = error instanceof Error ? error.message : "";
-      this.current.error = /one minute|המתן.*דקה/.test(message)
-        ? he ? "המשך בדפדפן, או נסה שוב בעוד דקה." : "Continue in the browser, or try again in one minute."
-        : he ? "לא ניתן לפתוח את הכניסה באתר כרגע. נסה שוב." : "Website sign-in could not be opened. Try again.";
+      this.current.errorKey = /one minute|המתן.*דקה/.test(message) ? "signInWait" : "signInFailed";
     } finally {
       if (revision === this.revision) { this.current.busy = false; this.notifyChanged(); }
     }
@@ -33,12 +37,13 @@ export class SignInFormController {
 }
 
 export function getSignInFormHtml(command: "editorlm-sign-in" | "start-sign-in", state: SignInFormState = {}, locale = "en"): string {
-  const he = locale === "he";
-  const feedback = state.error ?? (state.busy ? he ? "פותח את האתר… זה עשוי לקחת כדקה." : "Opening the website… This may take a minute."
-    : state.opened ? he ? "המשך את הכניסה בדפדפן והשאר חלון זה פתוח." : "Continue sign-in in your browser and keep this window open." : "");
-  return `<form class="sign-in-form" data-sign-in-command="${command}" aria-busy="${Boolean(state.busy)}" lang="${he ? "he" : "en"}" dir="${he ? "rtl" : "ltr"}">
-    <p id="sign-in-feedback" role="status" aria-live="polite" class="sign-in-feedback${state.error ? " sign-in-error" : ""}">${escapeHtml(feedback)}</p>
-    <button class="primary" type="submit" ${state.busy ? "disabled" : ""}>${state.busy ? he ? "פותח…" : "Opening…" : he ? "כניסה" : "Sign in"}</button>
+  const language = isLocale(locale) ? locale : "en";
+  const error = state.errorKey ? homeText(language, state.errorKey) : state.error;
+  const feedback = error ?? (state.busy ? homeText(language, "openingSite") : state.opened ? homeText(language, "signInContinue") : "");
+  return `<form class="sign-in-form" data-sign-in-command="${command}" aria-busy="${Boolean(state.busy)}" lang="${language}" dir="${direction(language)}">
+    <p class="sign-in-feedback">${homeText(language, "websiteHint")}</p>
+    <p id="sign-in-feedback" role="status" aria-live="polite" class="sign-in-feedback${error ? " sign-in-error" : ""}">${escapeHtml(feedback)}</p>
+    <button class="primary" type="submit" ${state.busy ? "disabled" : ""}>${homeText(language, state.busy ? "opening" : "signIn")}</button>
   </form>`;
 }
 
@@ -59,9 +64,9 @@ export function getSignInFormScript(locale = "en"): string {
       event.preventDefault();
       if (button.disabled) return;
       feedback.classList.remove('sign-in-error');
-      feedback.textContent = ${JSON.stringify(locale === "he" ? "פותח את האתר… זה עשוי לקחת כדקה." : "Opening the website… This may take a minute.")};
+      feedback.textContent = ${JSON.stringify(homeText(locale, "openingSite"))};
       button.disabled = true; form.setAttribute('aria-busy', 'true');
-      button.textContent = ${JSON.stringify(locale === "he" ? "פותח…" : "Opening…")};
+      button.textContent = ${JSON.stringify(homeText(locale, "opening"))};
       vscode.postMessage({command:form.dataset.signInCommand});
     });
   });`;

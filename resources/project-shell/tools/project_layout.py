@@ -10,6 +10,23 @@ import tempfile
 from pathlib import Path, PurePosixPath
 
 RESERVED = {"starter", "examples", "templates", "excluded"}
+ARTIFACT_LANGUAGES = {"Arabic": "ar", "English": "en", "Spanish": "es", "French": "fr", "Hebrew": "he"}
+RTL_ARTIFACTS = {"Arabic", "Hebrew"}
+
+
+def artifact_language(root, *, missing="English"):
+    """Read the writing choice only. Never infer it from the UI, OCR or a quotation."""
+    settings = root / ".editorlm" / "PROJECT_SETTINGS.md"
+    if not settings.is_file():
+        return missing
+    settings.resolve().relative_to(root.resolve())
+    fields = re.findall(r"^artifact_language:[ \t]*([^\r\n]*)$", settings.read_text(encoding="utf-8"), re.MULTILINE)
+    if len(fields) == 1:
+        value = fields[0].strip()
+        for name, code in ARTIFACT_LANGUAGES.items():
+            if value in (name, code):
+                return name
+    raise ValueError("project_settings_invalid: unsupported artifact language")
 
 
 def artifact_id(relative_path):

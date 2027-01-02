@@ -51,7 +51,7 @@ test("English copies cover all local pages and account states without Hebrew int
   }
   for (const html of pages) {
     const visible = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, "").replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, "")
-      .replace(/<option value="Hebrew">עברית<\/option>/g, ""); // Language names intentionally use native spelling.
+      .replace(/<option\b[^>]*>עברית<\/option>/g, ""); // Language names intentionally use native spelling.
     assert.doesNotMatch(visible, /[\u0590-\u05ff]/);
     assert.match(html, /lang="en" dir="ltr"/);
   }
@@ -61,7 +61,8 @@ test("legacy global language is never used and account-bound draft or personal l
   const integration = await readFile("src/integrations/capabilityIntegration.ts", "utf8");
   const extension = await readFile("src/extension.ts", "utf8");
   assert.doesNotMatch(integration + extension, /globalState\.get[^\n]+editorlm.interfaceLocale/);
-  assert.match(integration, /firstRefresh && \(draft \|\| personal\)/);
+  assert.match(integration, /accountDisplayChoice\(context.globalState, subject\)/);
+  assert.match(integration, /draft\?\.locale \?\? personal\?\.locale/);
   assert.match(extension, /onInterfaceLocaleChanged/);
-  assert.match(extension, /workspaceState.update\(interfaceLocaleKey, getInterfaceLocale\(\)\)/);
+  assert.doesNotMatch(extension, /workspaceState.update\(interfaceLocaleKey, getInterfaceLocale\(\)\)/);
 });

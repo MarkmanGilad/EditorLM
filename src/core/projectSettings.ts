@@ -71,6 +71,11 @@ ${workFilenameRule(settings.artifact)}
 }
 
 export function parseProjectSettingsMarkdown(content: string): EditorLmProjectSettings | undefined {
+  // The renderer and the writer must agree on one choice. Never silently accept
+  // the first of two conflicting fields or repair the user's project on open.
+  for (const key of ["conversation_language", "artifact_language", "ocr_languages"]) {
+    if ([...content.matchAll(new RegExp(`^${key}:`, "gm"))].length > 1) throw Error("project_settings_invalid");
+  }
   const schema = content.match(/^editorlm_project_settings:\s*(\d+)\s*$/m)?.[1];
   if (schema && schema !== "1" && schema !== "2") throw new Error("project_settings_schema_unsupported");
   const conversation = content.match(/^conversation_language:[ \t]*([^\r\n]+)$/m)?.[1].trim();

@@ -50,18 +50,26 @@ function prices(read: (signal: AbortSignal) => Promise<TranscriptionRates>) {
 test("the palette shows one localized price command and both Help pages open the same price list", () => {
   const manifest = JSON.parse(readFileSync("package.json", "utf8")).contributes;
   const commands = manifest.commands.filter((c: { command: string }) => c.command.startsWith("editorlm.creditPrices"));
-  assert.equal(commands.length, 2);
-  for (const locale of ["en", "he"]) {
-    const id = locale === "he" ? "editorlm.creditPricesHe" : "editorlm.creditPrices";
+  assert.equal(commands.length, 5);
+  const titles = { en: /transcription credit price list/i, fr: /transcription en crédits \(en anglais\)/, es: /transcripción en créditos \(en inglés\)/,
+    ar: /التفريغ الصوتي بالأرصدة \(بالإنجليزية\)/, he: /מחירון תמלול בקרדיטים \(באנגלית\)/ };
+  const links = { en: "Transcription prices", fr: "Tarifs de transcription (en anglais)", es: "Precios de transcripción (en inglés)",
+    ar: "أسعار التفريغ الصوتي (بالإنجليزية)", he: "מחירון תמלול (באנגלית)" };
+  for (const locale of ["en", "fr", "es", "ar", "he"] as const) {
+    const id = "editorlm.creditPrices" + (locale === "en" ? "" : locale[0].toUpperCase() + locale[1]);
     const item = commands.find((c: { command: string }) => c.command === id);
-    assert.match(item.title, locale === "he" ? /מחירון תמלול בקרדיטים \(באנגלית\)/ : /transcription credit price list/i);
+    assert.match(item.title, titles[locale]);
     assert.doesNotMatch(item.title, locale === "he" ? /[a-z]/i : /[א-ת]/);
     const visible = manifest.menus.commandPalette.filter((c: { command: string }) => c.command === id);
     assert.equal(visible.length, 1);
-    assert.equal(visible[0].when, locale === "he" ? "editorlm.interfaceLocale == he" : "editorlm.interfaceLocale != he");
-    for (const page of [desktopHelpHtml(locale, []), gettingStartedHtml(locale)]) {
+    assert.equal(visible[0].when, locale === "en"
+      ? "editorlm.interfaceLocale != he && (!editorlm.desktopPilot || (editorlm.interfaceLocale != fr && editorlm.interfaceLocale != es && editorlm.interfaceLocale != ar))"
+      : (locale === "he" ? "" : "editorlm.desktopPilot && ") + "editorlm.interfaceLocale == " + locale);
+    const pages = [desktopHelpHtml(locale, [])];
+    if (locale === "he" || locale === "en") pages.push(gettingStartedHtml(locale));
+    for (const page of pages) {
       assert.equal(page.match(/data-command="credit-prices"/g)?.length, 1);
-      assert.match(page, locale === "he" ? />מחירון תמלול \(באנגלית\)</ : />Transcription prices</);
+      assert.ok(page.includes(">" + links[locale] + "</button>"));
       assert.doesNotMatch(page, /microcreditsPerMinute|Credits per minute of audio|קרדיטים לדקת שמע/);
       const button = { dataset: { command: "credit-prices" }, onclick() {} };
       const actions: string[] = [];

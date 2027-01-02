@@ -58,8 +58,8 @@ test('a component restart requires every window, a current offer and a verified 
   for (const mode of ['ok','none','declined','cancelled','revoked','changed','new window','closed','damaged','aborted']) {
     const ipcMain = new EventEmitter(), calls = [], controller = new AbortController();
     const make = n => {
-      const webContents = Object.assign(new EventEmitter(), {mainFrame:{},send(channel,request,multiple) {
-        if (channel === 'vscode:editorlmRestartForComponents') { calls.push([n,request,multiple]); return; }
+      const webContents = Object.assign(new EventEmitter(), {mainFrame:{},send(channel,request,multiple,warning) {
+        if (channel === 'vscode:editorlmRestartForComponents') { calls.push([n,request,multiple,warning]); return; }
         assert.equal(channel,'vscode:editorlmSaveBeforeLock');
         setImmediate(() => ipcMain.emit('vscode:editorlmSavedBeforeLock',
           {sender:webContents,senderFrame:webContents.mainFrame},request,mode !== 'declined' || n !== 2));
@@ -67,7 +67,8 @@ test('a component restart requires every window, a current offer and a verified 
       return {id:n,webContents};
     };
     let list = mode === 'none' ? [] : [make(2),make(1)], active = mode !== 'revoked';
-    const outcome = restartForComponents({ipcMain, folder:'/old/dir', signal:controller.signal,
+    const restartWarning = require('../access/update-text.js').format('es','restartFailed');
+    const outcome = restartForComponents({ipcMain, folder:'/old/dir', signal:controller.signal, restartWarning,
       current:()=>active, editors:()=>[...list], verify:async()=>{
         if (mode === 'changed') active = false;
         if (mode === 'new window') list.push(make(3));
@@ -78,7 +79,7 @@ test('a component restart requires every window, a current offer and a verified 
     if (mode === 'cancelled') controller.abort();
     assert.equal(await outcome,mode==='ok'?'requested':
       mode==='damaged'?'componentInvalid':['revoked','changed','aborted'].includes(mode)?'offerChanged':'saveIncomplete',mode);
-    assert.deepEqual(calls,mode === 'ok' ? [[1,'/old/dir',true]] : [],mode);
+    assert.deepEqual(calls,mode === 'ok' ? [[1,'/old/dir',true,restartWarning]] : [],mode);
     assert.equal(ipcMain.listenerCount('vscode:editorlmSavedBeforeLock'),0);
   }
 });
@@ -134,6 +135,12 @@ test('the native restart keeps the workbench quit veto and drops the old compone
   context.nativeHostService.relaunch = async()=>{throw Error('request rejected');};
   await restart({},undefined);
   assert.equal(warnings.length,1);
+  assert.match(warnings[0],/^Could not restart/);
+  for (const lang of require('../access/languages.js').locales) {
+    const warning = require('../access/update-text.js').format(lang,'restartFailed');
+    await restart({},undefined,false,warning);
+    assert.equal(warnings.at(-1),warning);
+  }
 });
 
 test('one dirty Markdown preview and source save together without discarding genuine failures', async () => {

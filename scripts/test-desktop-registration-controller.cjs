@@ -93,6 +93,10 @@ function controller(storage, {origin, publicKey, post, client, version, baseline
       return new Promise(() => {});
     } },
   };
+  for (const file of ['languages.js', 'entry-locale.cjs', 'account-text.js', 'update-text.js']) {
+    const target = path.join(root, file);
+    if (!baseline || fs.existsSync(target)) modules['./' + file] = require(target);
+  }
   function fail() {
     browser.reject(Error('Controller start failed'));
     authorized.reject(Error('Controller authorization failed'));

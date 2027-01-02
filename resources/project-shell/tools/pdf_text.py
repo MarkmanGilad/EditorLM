@@ -10,22 +10,22 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as raw
 from pypdf.generic import NullObject
 
-from pdf_tables import aligned_regions, page_rules, table_regions
+from pdf_tables import aligned_regions, has_rtl_letters, page_rules, table_regions
 
 EXTRACTION_VERSION = 2
 _HEBREW = re.compile(r'[\u05d0-\u05f2\ufb1d-\ufb4f]')
 _MIRROR = str.maketrans('()[]{}<>', ')(][}{><')
 # An LTR island can contain multiple words, identifiers and formatted numbers.
-# Surrounding Hebrew punctuation does not belong to the island.
+# Keep Arabic-Indic digits with their signs, grouping marks and decimal separator.
 _LTR = re.compile(
-    r'(?:[+\-−]?(?:[$€₪])?)?[A-Za-z0-9\u00c0-\u02af]+'
-    r"(?:[ \t.,:/'_@&+\-−–]*[A-Za-z0-9\u00c0-\u02af]+)*[%‰°₪$€]?"
+    r'[+\-−]?[$€₪£]?[A-Za-z\d\u00c0-\u02af\u0300-\u036f]+'
+    r"(?:[ \t.,٫٬:/'_@&+\-−–]*[A-Za-z\d\u00c0-\u02af\u0300-\u036f]+)*[%٪‰°₪$€£]?"
 )
 
 
 def _logical(visual):
     """Invert visual runs, never the code points inside a grapheme or LTR run."""
-    if not _HEBREW.search(visual):
+    if not has_rtl_letters(visual):
         # Chromium may draw a parenthesized Latin unit on a new line of
         # an RTL cell with opposite Unicode delimiters. Only a whole,
         # unambiguously paired run can be corrected without RTL context.
@@ -183,7 +183,7 @@ def _blocks(lines, uncertain):
         if len(cells) == 1:
             yield cells[0]
         else:
-            rtl = any(_HEBREW.search(g.text) for g in row)
+            rtl = any(has_rtl_letters(g.text) for g in row)
             columns = [[cell] for cell in cells]
     for col in (reversed(columns) if rtl else columns):
         yield from col
@@ -191,7 +191,7 @@ def _blocks(lines, uncertain):
 
 _FRAGMENTED = re.compile(r'(?<!\S)(?:[\u05d0-\u05ea] ){3,}[\u05d0-\u05ea](?!\S)')
 _BROKEN_NUMBER = re.compile(
-    r'(?<![\w/])%\d|\d−(?!\d)|(?<!\S)−\s+\d|'
+    r'(?<![\w/])[%٪]\d|\d−(?!\d)|(?<!\S)−\s+\d|'
     r'\d(?:\s+[./]\s*|[./]\s+)\d{1,4}\s*[./]\s*\d|\d[./]\d{1,4}(?:\s+[./]\s*|[./]\s+)\d|'
     r'(?<!\d)(?:\d ){3,}\d(?!\d)'
 )
@@ -202,7 +202,7 @@ def _reading_issue(value):
         return 'number_order_uncertain'
     if value in {'לא', 'אין', 'אינו', 'אינה', 'ללא'}:
         return 'detached_negation'
-    if value in {'−', '%', '‰', '₪', '$', '€'}:
+    if value in {'−', '%', '٪', '‰', '₪', '$', '€'}:
         return 'detached_unit'
     return None
 
@@ -419,14 +419,14 @@ class PdfTextExtractor:
                 text = page.get_textpage()
                 try:
                     content = text.get_text_range() if text.count_chars() else ''
-                    rtl = _HEBREW.search(content)
+                    rtl = has_rtl_letters(content)
                     rules = page_rules(page) if content else []
                     aligned_numbers = re.search(r'\d[^\r\n]*[ \t]{2,}\d|(?:^|[\r\n])\s*[+\-−]?\d[\d,.]*%?\s*(?=[\r\n]|$)', content)
                     if rtl or rules is None or rules or aligned_numbers:
                         value, issues, tables = _spatial(page, text, rules)
                         # LTR pages with an incomplete grid still require a warning.
                         uncertain_grid = any(w['reason'].startswith('table_') for w in issues)
-                        if value and (_HEBREW.search(value) if rtl else (tables or uncertain_grid)):
+                        if value and (has_rtl_letters(value) if rtl else (tables or uncertain_grid)):
                             return _result(value, 'pdfium-positions', issues, tables)
                 finally:
                     text.close()
@@ -435,12 +435,12 @@ class PdfTextExtractor:
         except (pdfium.PdfiumError, IndexError, ValueError, AttributeError):
             pass
         plain = source.extract_text() or ''
-        if _HEBREW.search(plain):
+        if has_rtl_letters(plain):
             return _result(plain, 'plain', [{'reason': 'positions_unavailable'}])
-        # Preserve the existing non-Hebrew selection including layout on ties.
+        # Preserve LTR selection including layout on ties.
         layout = source.extract_text(extraction_mode='layout') or ''
-        if _HEBREW.search(layout):
-            # Only layout saw the Hebrew. Retain it with an explicit
+        if has_rtl_letters(layout):
+            # Only layout saw the RTL text. Retain it with an explicit
             # warning instead of silently dropping an entire script.
             return _result(layout, 'layout', [{'reason': 'positions_unavailable'}])
         # Independent agreement on word boundaries outweighs extra spaces

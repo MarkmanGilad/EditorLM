@@ -49,3 +49,24 @@ test('direction follows visible labels and ignores prose, link targets and liter
   assert.equal(example.parts[0].attrs.dir,'ltr');
   assert.equal(html.content,'<table dir="rtl"><tr><td>OK</td></tr></table>');
 });
+
+test('rich editor and preview agree on mixed-script labels, numeric headers and cell order', async () => {
+  const rich = await import('../../vendor/rtf-markdown-editor/src/utils/documentDirection.ts');
+  const rows = [
+    [['السِّعْر', 'USD'], ['١٢٫٥٠', '1,234.50'], 'rtl'],
+    [['Échéance', '٢٠٢٧'], ['موعد', '01/02/2027'], 'ltr'],
+    [['¿Total؟', '٪'], ['סכום', '17%'], 'ltr'],
+    [['٢٠٢٧', '٢٠٢٨'], ['Total', '−12.5'], 'ltr'],
+    [['٢٠٢٧', '٢٠٢٨'], ['المجموع', '−١٢٫٥'], 'rtl'],
+    [['ID', 'מספר'], ['ID-7', '١٩٪'], 'rtl'],
+    [['Amount', 'EUR'], ['تقرير ٢٠٢٧ — סעיף 3 (USD 1,234.50)', '42'], 'ltr'],
+  ];
+  for (const [head, row, expected] of rows) {
+    const fixture = table(head, row);
+    direct(fixture.tokens);
+    assert.equal(fixture.parts[0].attrs.dir, expected);
+    assert.equal(rich.tableDirection(head.join(' '), row.join(' ')), expected);
+    assert.deepEqual(fixture.tokens.filter(t => t.type === 'inline').map(t => t.children[0].content), [...head, ...row]);
+  }
+  assert.equal(rich.writingDirection('٢٠٢٧ ١٢٪ ؛ ، ؟'), undefined);
+});

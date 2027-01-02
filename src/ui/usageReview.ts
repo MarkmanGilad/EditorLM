@@ -1,12 +1,20 @@
+import { homeText } from "./homeMessages.js";
+import { isLocale } from "./interfaceLocale.js";
+
 // Both surfaces present the same terms and send the same explicit decision.
 // Checkbox state belongs only to this document. Never persist or replay it.
-export function usageReviewHtml(he: boolean): string {
-  const t = (en: string, hebrew: string) => he ? hebrew : en;
-  return `<section id="usage-review" aria-labelledby="usage-heading"><h2 id="usage-heading" tabindex="-1">${t("Before you continue", "לפני שממשיכים")}</h2>
-  <p>${t("Please accept both conditions. You’ll choose your AI assistant later. This does not approve a purchase or an assistant download.", "יש לאשר את שני התנאים. בחירת סוכן ה־AI תיעשה בהמשך. אישור זה אינו מאשר רכישה או הורדת סוכן.")}</p>
-  <label class="consent"><input id="local-tools-consent" type="checkbox" autocomplete="off"> ${t("Allow EditorLM's local tools, including embedding and semantic search, for my projects. Native agent trust controls still apply.", "אני מאשר שימוש בכלים המקומיים של EditorLM, כולל הטמעה וחיפוש סמנטי, בפרויקטים שלי. בקרות האמון של הסוכן עדיין חלות.")}</label>
-  <label class="consent"><input id="editorlm-token-consent" type="checkbox" autocomplete="off"> ${t("Embedding and semantic search use my EditorLM token allowance. My trial allowance and expiry are shown on the EditorLM website; I can request an extension from support. Codex or Claude subscriptions are paid separately to their providers. Copilot usage follows your GitHub plan.", "הטמעה וחיפוש סמנטי משתמשים במכסת הטוקנים שלי ב־EditorLM. הקצאת הניסיון ותוקפה מוצגים באתר EditorLM; אפשר לבקש הארכה מהתמיכה. מנויי Codex או Claude משולמים בנפרד לספקים שלהם. השימוש ב־Copilot הוא לפי תוכנית GitHub שלך.")}</label>
-  <div class="buttons"><button class="primary" data-command="accept-usage-consent" disabled>${t("Accept and Continue", "אשר והמשך")}</button></div></section>`;
+export function usageReviewHtml(value: string | boolean): string {
+  const locale = value === true ? "he" : isLocale(value) ? value : "en";
+  // Both binding conditions remain the same approved English strings.
+  const t = (key: Parameters<typeof homeText>[1]) => homeText(locale, key);
+  return `<section id="usage-review" aria-labelledby="usage-heading"><h2 id="usage-heading" tabindex="-1">${t("usageHeading")}</h2>
+  <p>${t("usageGuide")}</p>
+  ${locale === "en" ? "" : `<p class="terms-language">${t("reviewEnglish")}</p>`}
+  <div lang="en" dir="ltr">
+  <label class="consent"><input id="local-tools-consent" type="checkbox" autocomplete="off"> Allow EditorLM's local tools, including embedding and semantic search, for my projects. Native agent trust controls still apply.</label>
+  <label class="consent"><input id="editorlm-token-consent" type="checkbox" autocomplete="off"> Embedding and semantic search use my EditorLM token allowance. My trial allowance and expiry are shown on the EditorLM website; I can request an extension from support. Codex or Claude subscriptions are paid separately to their providers. Copilot usage follows your GitHub plan.</label>
+  </div>
+  <div class="buttons"><button class="primary" data-command="accept-usage-consent" disabled>${t("acceptUsage")}</button></div></section>`;
 }
 
 export function usageReviewScript(documentId: number, home = false): string {

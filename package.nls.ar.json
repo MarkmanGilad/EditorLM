@@ -1,0 +1,6 @@
+{
+  "editorlm.tags.viewName": "الوسوم",
+  "editorlm.office.doubleClickOpens.description": "التطبيق الذي يفتح ملفات Word أو Excel أو PowerPoint \u200f(\u2066.docx\u2069 أو \u2066.xlsx\u2069 أو \u2066.pptx\u2069) عند النقر المزدوج عليها في مجلد \u2066work/\u2069.",
+  "editorlm.office.doubleClickOpens.viewer": "الفتح في العارض المدمج.",
+  "editorlm.office.doubleClickOpens.office": "الفتح في تطبيق Microsoft Office المناسب المثبّت على هذا الكمبيوتر."
+}

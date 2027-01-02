@@ -1,5 +1,16 @@
 // Also bundled into the Office viewer. Keep this entry self-contained.
 // The host receives only explicit tag actions, never a stream of text selections.
+const labels = {
+  actions: { ar: 'إجراءات الوسوم', en: 'Tag actions', es: 'Acciones de etiquetado', fr: 'Actions de marquage', he: 'פעולות תיוג' },
+  hint: { ar: 'حدّد مقطعًا لإضافة وسم إليه', en: 'Select a passage to tag it', es: 'Seleccione un pasaje para etiquetarlo', fr: 'Sélectionnez un passage pour lui attribuer une étiquette', he: 'סמנו קטע כדי לתייג אותו' },
+  open: { ar: 'فتح النص لإضافة وسوم', en: 'Open text for tagging', es: 'Abrir texto para etiquetar', fr: 'Ouvrir le texte à étiqueter', he: 'פתח טקסט לתיוג' },
+  show: { ar: 'إظهار التظليل', en: 'Show highlights', es: 'Mostrar resaltados', fr: 'Afficher les surlignages', he: 'הצג הדגשות' },
+  hide: { ar: 'إخفاء التظليل', en: 'Hide highlights', es: 'Ocultar resaltados', fr: 'Masquer les surlignages', he: 'הסתר הדגשות' },
+  passage: { ar: 'إضافة وسم إلى المقطع…', en: 'Tag passage…', es: 'Etiquetar pasaje…', fr: 'Étiqueter le passage…', he: 'תייג קטע…' },
+  pending: { ar: 'نص مستخرج بالتعرّف الضوئي على الحروف بانتظار المراجعة', en: 'OCR text awaiting review', es: 'Texto OCR pendiente de revisión', fr: 'Texte issu de la reconnaissance optique en attente de vérification', he: 'טקסט מזיהוי סריקה שממתין לבדיקה' },
+  detail: { ar: 'تفاصيل المقطع', en: 'Passage details', es: 'Detalles del pasaje', fr: 'Détails du passage', he: 'פרטי הקטע' },
+};
+
 export function installReadingTags(adapter, api, selectionSession) {
   const type = 'editorlm-reading-tags/v1';
   const instance = crypto.randomUUID();
@@ -11,7 +22,7 @@ export function installReadingTags(adapter, api, selectionSession) {
   let animation, resize, observer, timer, hoverTimer, previewTimer;
   let hidden = false, hasMarks = false, manual = false, selecting = false;
   let saved, goal, preview, pointed, wordDrag, fallback, enabled = false;
-  const say = (he, en) => language === 'he' ? he : en;
+  const say = key => labels[key][language];
   const send = (action, fields = {}) => {
     if (!signal.aborted) api.postMessage({ type, selectionSession, packet: { action, instance, gen: generation, ...fields } });
   };
@@ -77,15 +88,16 @@ export function installReadingTags(adapter, api, selectionSession) {
 
   function buttons() {
     ui.hidden = !enabled;
-    ui.dir = language === 'he' ? 'rtl' : 'ltr';
-    ui.setAttribute('aria-label', say('פעולות תיוג', 'Tag actions'));
-    hint.textContent = say('סמנו קטע כדי לתייג אותו', 'Select a passage to tag it');
+    ui.lang = language;
+    ui.dir = language === 'he' || language === 'ar' ? 'rtl' : 'ltr';
+    ui.setAttribute('aria-label', say('actions'));
+    hint.textContent = say('hint');
     const page = pages.get(adapter.current());
     const incomplete = page && page.painted && (!page.groups.size || [...page.groups.values()].some(g => !g.valid));
     open.hidden = !fallback && !incomplete;
-    open.title = open.textContent = say('פתח טקסט לתיוג', 'Open text for tagging');
+    open.title = open.textContent = say('open');
     toggle.hidden = !hasMarks;
-    toggle.title = toggle.textContent = hidden ? say('הצג הדגשות', 'Show highlights') : say('הסתר הדגשות', 'Hide highlights');
+    toggle.title = toggle.textContent = say(hidden ? 'show' : 'hide');
     toggle.setAttribute('aria-pressed', String(!hidden));
   }
 
@@ -369,12 +381,23 @@ export function installReadingTags(adapter, api, selectionSession) {
     }));
   }
 
+  function selectionLabel(page) {
+    action.textContent = say('passage');
+    action.title = page?.pending ? say('pending') : action.textContent;
+  }
+
+  function detailLabel(label) {
+    const text = say('detail');
+    detail.title = label ? text + ' · ' + label : text;
+    detail.textContent = label ? text + ' · ' : text;
+    if (label) el('bdi', '', detail).textContent = label;
+  }
+
   function showSelection(parts, page) {
     clearDetail();
     fallback = undefined;
     saved = { parts, page: page?.number ?? adapter.current() };
-    action.textContent = say('תייג קטע…', 'Tag passage…');
-    action.title = page?.pending ? say('טקסט מזיהוי סריקה שממתין לבדיקה', 'OCR text awaiting review') : action.textContent;
+    selectionLabel(page);
     action.hidden = false;
   }
 
@@ -552,8 +575,7 @@ export function installReadingTags(adapter, api, selectionSession) {
     hoverTimer = setTimeout(() => {
       if (!action.hidden || !found.chip.isConnected || hidden || selecting) return;
       pointed = found;
-      const text = say('פרטי הקטע', 'Passage details');
-      detail.title = detail.textContent = found.label ? text + ' · ' + found.label : text;
+      detailLabel(found.label);
       detail.hidden = false;
     }, 180);
   }
@@ -569,7 +591,15 @@ export function installReadingTags(adapter, api, selectionSession) {
     }
     if (m.action === 'clear' || m.action === 'inactive') return reset();
     if (m.action === 'begin') {
-      language = m.language;
+      language = typeof m.language === 'string' && Object.hasOwn(labels.actions, m.language) ? m.language : 'en';
+      // A second begin for this bound instance updates just the controls.
+      // A changed generation already discarded the old selection in reset().
+      if (enabled) {
+        buttons();
+        if (saved) selectionLabel(pages.get(saved.page));
+        if (pointed) detailLabel(pointed.label);
+        return;
+      }
       const data = await adapter.identity();
       if (generation === m.gen) send('bound', data);
     } else if (m.action === 'render') {

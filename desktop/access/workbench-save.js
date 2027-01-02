@@ -4,7 +4,7 @@
     editorlmAssistantViews.wait(host)))),
 // Use the native relaunch path. The current component directory was added
 // by the gate. Let the next process select its own verified directory.
-EDITORLM_NATIVE_IPC.on("vscode:editorlmRestartForComponents", async (_event, folder, multiple) => {
+EDITORLM_NATIVE_IPC.on("vscode:editorlmRestartForComponents", async (_event, folder, multiple, restartWarning) => {
   try {
     const removeArgs = folder ? ["--builtin-extensions-dir", folder] : [];
     // A positional project overrides session restore, even on native relaunch.
@@ -23,7 +23,7 @@ EDITORLM_NATIVE_IPC.on("vscode:editorlmRestartForComponents", async (_event, fol
     }
     await this.nativeHostService.relaunch(removeArgs.length ? {removeArgs} : {});
   } catch {
-    this.notificationService.warn("לא ניתן להפעיל מחדש. יש לסגור את כל חלונות EditorLM ולפתוח את היישום מחדש.");
+    this.notificationService.warn(restartWarning || "Could not restart. Close all EditorLM windows and reopen the app.");
   }
 }),
 // Inserted in the pinned workbench's native IPC listener registration.

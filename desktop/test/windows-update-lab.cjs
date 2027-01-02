@@ -437,7 +437,7 @@ while($watch.ElapsedMilliseconds -lt 600000){
       $observed.editorAt=([DateTimeOffset]$p.StartTime).ToUnixTimeMilliseconds()
     }
     if(!$observed.accountWindow -and $p.MainWindowHandle -ne [IntPtr]::Zero -and
-       $p.MainWindowTitle -ceq 'חשבון EditorLM Desktop'){
+       $p.MainWindowTitle -cin @('EditorLM · Desktop','חשבון EditorLM Desktop')){
       $observed.accountWindow=$true
       $observed.windowMs=$watch.ElapsedMilliseconds
     }

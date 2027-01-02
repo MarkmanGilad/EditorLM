@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import { agentHostIds, agentHosts } from "../core/agentHosts.js";
+import { isLocale, type InterfaceLocale } from "../core/languages.js";
 import { createPendingCapabilitySetup, type PendingCapabilitySetup } from "./setupDraft.js";
 import { isCapabilityId, versionParts, requireContract } from "./contracts.js";
 
 export interface UserSetup {
   schemaVersion: 1;
   accountSubject: string;
-  locale: "he" | "en";
+  locale: InterfaceLocale;
   ids: string[];
   hosts: PendingCapabilitySetup["hosts"];
   conversation: string;
@@ -18,9 +19,32 @@ export interface SetupPreferenceStore {
   update(key: string, value: unknown): PromiseLike<void>;
 }
 export const userSetupKey = (subject: string) => "editorlm.userSetup." + createHash("sha256").update(subject).digest("hex");
+// A display preference does not rewrite or reissue a package approval.
+export function accountDisplayChoice(store: SetupPreferenceStore, subject: string): InterfaceLocale | undefined {
+  if (!subject) return undefined;
+  const choice = store.get(userSetupKey(subject) + ".display");
+  return isLocale(choice) ? choice : undefined;
+}
+export function readAccountLocale(store: SetupPreferenceStore, subject: string): InterfaceLocale | undefined {
+  if (!subject) return undefined;
+  return accountDisplayChoice(store, subject) ?? readUserSetup(store.get(userSetupKey(subject)), subject)?.locale;
+}
+
+export async function saveAccountLocale(store: SetupPreferenceStore, subject: string, locale: InterfaceLocale): Promise<void> {
+  requireContract(typeof subject === "string" && subject.length > 0 && subject.length <= 500, "capability_account_unavailable");
+  requireContract(isLocale(locale), "capability_request_invalid");
+  await store.update(userSetupKey(subject) + ".display", locale);
+}
+
 const selectionDigest = (value: UserSetup) => createHash("sha256").update(JSON.stringify([
   value.accountSubject, value.locale, [...value.ids].sort(), [...value.hosts].sort(), value.conversation, value.artifact,
 ])).digest("hex");
+
+/** Compare a folder handoff to the current account choices. This does not
+ * qualify a saved package approval, which always requires the original digest. */
+export function matchesSavedSelection(saved: UserSetup | undefined, draft: PendingCapabilitySetup, display?: InterfaceLocale): boolean {
+  return Boolean(saved && selectionDigest({ ...saved, locale: display ?? saved.locale }) === selectionDigest(draft));
+}
 
 export function createUserSetup(input: Omit<UserSetup, "schemaVersion" | "approval">): UserSetup {
   const draft = createPendingCapabilitySetup(input);

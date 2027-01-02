@@ -1,3 +1,4 @@
+import { sourceFailureMessage, sourceLocale, sourceNumber, sourceText } from "../ui/sourceMessages.js";
 import { isReservedSourceMaterialPath, type ProjectLayoutVersion } from "../core/projectLayout.js";
 import { coverageDomainComplete, sourceCoverageComplete } from "../shared/sourceCoverage.js";
 import { validPdfInventoryBinding } from "../shared/pdfReview.js";
@@ -178,82 +179,46 @@ export function projectSourceFeedback(registry: SourceRegistry, paths: Iterable<
     sourceFeedback(source, registry.sources[source], stats.get(source), Boolean(registry.unresolvedIdentities[source]), index.get(source))]));
 }
 
-export function sourceFeedbackTooltip(source: SourceFeedback, he: boolean): string {
-  const t = (en: string, hebrew: string) => he ? hebrew : en;
-  if (source.system) return t("EditorLM system reference: supplied by an installed capability. Ready; no embedding or source review is required.",
-    "מקור מערכת של EditorLM מחבילה מותקנת. זמין לשימוש; אינו דורש הטמעה או בדיקת מקור.");
-  const status = (value: DomainStatus | "unknown") => ({ pending: t("Waiting", "ממתין"), processing: t("In progress", "מתבצע"),
-    finished: t("Finished", "הסתיים"), not_required: t("Not required", "לא נדרש"), failed: t("Failed", "נכשל"), unknown: t("Not yet known", "טרם נקבע") })[value];
-  const lines = ["EditorLM", `${t("Text processing", "עיבוד טקסטואלי")}: ${source.textAvailable ? t("Text available", "הטקסט זמין") : source.conversionQueued ? t("Conversion in progress (including queue and cloud wait)", "בתהליך המרה (כולל תור והמתנה לענן)") : status(source.extraction)}`,
-    `${t("Embedding", "הטמעה")}: ${source.embedded ? t("Current", "מעודכנת") : status(source.embedding)}`,
-    `${t("Required checks", "בדיקות נדרשות")}: ${source.checksComplete ? t("Completed", "הושלמו") : source.visualReview ? t("Visual review required", "נדרשת בדיקה חזותית") : t("Not completed or not yet assessed", "טרם הושלמו או טרם נקבעו")}`];
+export function sourceFeedbackTooltip(source: SourceFeedback, language: string | boolean): string {
+  const locale = sourceLocale(language);
+  const t = sourceText.bind(null, locale);
+  if (source.system) return t("reference");
+  const status = (value: DomainStatus | "unknown") => ({ pending: t("waiting"), processing: t("inProgress"),
+    finished: t("finished"), not_required: t("notRequired"), failed: t("failed"), unknown: t("notKnown") })[value];
+  const lines = ["EditorLM", `${t("textProcessing")}: ${source.textAvailable ? t("textAvailable") : source.conversionQueued ? t("converting") : status(source.extraction)}`,
+    `${t("embedding")}: ${source.embedded ? t("current") : status(source.embedding)}`,
+    `${t("checks")}: ${source.checksComplete ? t("completed") : source.visualReview ? t("visualReview") : t("incomplete")}`];
   if (source.visualReview || source.textAvailable && !source.checksComplete) {
-    lines.push(`${t("OCR pages awaiting review", "עמודי OCR לבדיקה")}: ${source.ocrPages ?? t("Unknown", "לא ידוע")}`,
-      `${t("Visual items awaiting review", "פריטים חזותיים לבדיקה")}: ${source.visualItems ?? t("Unknown / inventory incomplete", "לא ידוע / המיפוי אינו שלם")}`);
+    lines.push(`${t("ocrPages")}: ${source.ocrPages === null ? t("unknown") : sourceNumber(locale, source.ocrPages)}`,
+      `${t("visualItems")}: ${source.visualItems === null ? t("inventoryIncomplete") : sourceNumber(locale, source.visualItems)}`);
   }
-  if (source.detail) lines.push(source.detail === "identity" ? t("Source identity needs resolution", "זהות המקור דורשת בירור")
-    : source.detail === "recovery" ? t("Source artifacts need recovery", "תוצרי המקור דורשים שחזור")
-    : source.detail === "unknown" ? t("Original file status could not be read", "לא ניתן לקרוא את מצב קובץ המקור")
-    : `${t("Failure in", "תקלה בתחום")}: ${source.detail === "extraction" ? t("Text processing", "עיבוד טקסטואלי") : source.detail === "embedding" ? t("Embedding", "הטמעה") : t("Required checks", "בדיקות נדרשות")}`);
-  if (source.textAvailable) lines.push(t("Questions can use the available text; respect any remaining review limitations.", "אפשר לשאול על הטקסט הזמין; יש לשמור על מגבלות הבדיקות שנותרו."));
+  if (source.detail) lines.push(source.detail === "identity" ? t("identity")
+    : source.detail === "recovery" ? t("recovery")
+    : source.detail === "unknown" ? t("fileUnavailable")
+    : `${t("failureIn")}: ${source.detail === "extraction" ? t("textProcessing") : source.detail === "embedding" ? t("embedding") : t("checks")}`);
+  if (source.textAvailable) lines.push(t("readable"));
   if (source.errors?.length) {
-    lines.push("", t("Error details:", "פירוט השגיאה:"));
+    lines.push("", t("errorDetails"));
     for (const error of source.errors) {
-      const domain = error.domain === "extraction" ? t("Text processing", "עיבוד טקסטואלי")
-        : error.domain === "embedding" ? t("Embedding", "הטמעה") : t("Required checks", "בדיקות נדרשות");
-      lines.push(`${domain}: ${sourceFailureMessage(error.code, he)}`);
+      const domain = error.domain === "extraction" ? t("textProcessing")
+        : error.domain === "embedding" ? t("embedding") : t("checks");
+      lines.push(`${domain}: ${sourceFailureMessage(locale, error.code)}`);
     }
   }
   return lines.join("\n");
 }
 
-export function sourceFeedbackSummaryText(summary: SourceFeedbackSummary, he: boolean): string {
-  if (summary.unavailable) return he ? "לא ניתן לקרוא את מצב המקורות" : "Source status could not be read";
-  if (!summary.total) return he ? "אין מקורות משתמש" : "No user sources";
-  return he ? `מקורות: ${summary.textAvailable}/${summary.total} זמינים · ${summary.embedded} מוטמעים · ${summary.processing} בעיבוד · ${summary.visualReview} לבדיקה · ${summary.failed} תקלות`
-    : `Sources: ${summary.textAvailable}/${summary.total} available · ${summary.embedded} embedded · ${summary.processing} processing · ${summary.visualReview} review · ${summary.failed} failed`;
+export function sourceFeedbackSummaryText(summary: SourceFeedbackSummary, language: string | boolean): string {
+  const locale = sourceLocale(language);
+  if (summary.unavailable) return sourceText(locale, "unavailable");
+  if (!summary.total) return sourceText(locale, "empty");
+  const n = (count: number) => sourceNumber(locale, count);
+  return sourceText(locale, "summary", {
+    available: n(summary.textAvailable), total: n(summary.total), embedded: n(summary.embedded),
+    processing: n(summary.processing), review: n(summary.visualReview), failed: n(summary.failed),
+  });
 }
 
-/** Fixed product messages only: never expose raw exceptions or provider bodies in Explorer. */
-export function unreadableOfficeHelp(he: boolean): string {
-  return he
-    ? "לא ניתן לקרוא את מסמך Office. בדוק שהסנכרון הושלם ושהקובץ נפתח ללא סיסמה. במידת הצורך, שמור את המקור בנפרד והחלף את הקובץ בתיקיית המקורות בעותק תקין באותו שם. העיבוד יתחדש אוטומטית."
-    : "This Office document could not be read. Check that it finished syncing and opens without a password. If needed, keep the original separately and replace the file in sources with a working copy under the same name. Processing will resume automatically.";
-}
-
-function sourceFailureMessage(code: string, he: boolean): string {
-  if (code === "source_office_unreadable") return unreadableOfficeHelp(he);
-  const messages: Record<string, [string, string]> = {
-    source_file_unstable: ["The file is still changing or locked. Wait for copying or syncing to finish, then retry.", "הקובץ עדיין משתנה או נעול. המתינו לסיום ההעתקה או הסנכרון ונסו שוב."],
-    azure_ocr_allowance_required: ["OCR is blocked by the account's page allowance or eligibility. Check the allowance with support, then retry processing.", "ה־OCR נחסם עקב מכסת עמודים או זכאות בחשבון. יש לבדוק ולהסדיר את המכסה מול התמיכה, ואז לנסות שוב."],
-    azure_ocr_consent_required: ["In My Account, open OCR processing approval and review the terms for sending scanned pages to Azure. After approval, ask the agent to retry.", "ב״חשבון שלי״ יש לפתוח את ״אישור עיבוד OCR״ ולעיין בתנאים לשליחת עמודים סרוקים ל־Azure. לאחר האישור אפשר לבקש מהסוכן לנסות שוב."],
-    allowance_exhausted: ["The embedding token allowance is insufficient. Open My Account to check and increase the balance, then retry.", "יתרת הטוקנים להטמעה אינה מספיקה. פתח את החשבון שלי לבדיקת היתרה והגדלתה, ואז נסה שוב."],
-    insufficient_tokens: ["The token balance is insufficient. Open My Account to add tokens, then retry.", "יתרת הטוקנים אינה מספיקה. פתח את החשבון שלי להוספת טוקנים, ואז נסה שוב."],
-    insufficient_credits: ["The credit balance is insufficient. Open My Account to purchase credits, then retry.", "יתרת הקרדיטים אינה מספיקה. פתח את החשבון שלי לרכישת קרדיטים, ואז נסה שוב."],
-    entitlement_required: ["An active EditorLM plan is required. Open My Account to renew or extend access.", "נדרשת תוכנית EditorLM פעילה. פתח את החשבון שלי לחידוש או להארכת הגישה."],
-    authentication_required: ["Sign in to your EditorLM account, then retry.", "יש להתחבר לחשבון EditorLM ולנסות שוב."],
-    account_inactive: ["The account is inactive. Open My Account to resolve account access.", "החשבון אינו פעיל. פתח את החשבון שלי להסדרת הגישה."],
-    account_unverified: ["Verify your account email, then retry.", "יש לאמת את כתובת הדוא״ל בחשבון ולנסות שוב."],
-    usage_consent_required: ["Usage consent is required. Open My Account and approve usage.", "נדרש אישור שימוש. פתח את החשבון שלי ואשר שימוש."],
-    azure_ocr_unavailable: ["The OCR service is temporarily unavailable. Try again shortly.", "שירות ה־OCR אינו זמין כרגע. יש לנסות שוב בעוד זמן קצר."],
-    azure_ocr_provider_failed: ["Azure could not recognize this batch. Retry; if it repeats, contact support.", "Azure לא הצליח לזהות את האצווה. יש לנסות שוב; אם התקלה חוזרת, פנה לתמיכה."],
-    azure_ocr_submission_unknown: ["The submission outcome is uncertain. Contact support to reconcile it before resubmitting.", "מצב השליחה ל־Azure אינו ודאי. יש לפנות לתמיכה לבדיקתו לפני שליחה נוספת."],
-    azure_ocr_payload_missing: ["The local OCR input is missing. Wait for folder sync or restore the project backup before retrying.", "קובץ ההכנה לזיהוי הטקסט חסר. יש להמתין לסנכרון התיקייה או לשחזר את גיבוי הפרויקט לפני ניסיון נוסף."],
-    azure_ocr_result_missing: ["The saved OCR result is missing. Finish syncing the project or restore it from backup before retrying.", "תוצאת זיהוי הטקסט חסרה. יש להמתין לסיום הסנכרון או לשחזר מגיבוי ולנסות שוב."],
-    azure_ocr_receipt_missing: ["The OCR receipt is missing. Wait for sync or restore it from backup to avoid a duplicate upload.", "חסר אישור זיהוי הטקסט. יש להמתין לסנכרון או לשחזר מגיבוי. ההעלאה נעצרה כדי למנוע כפילות."],
-    azure_ocr_result_invalid: ["The saved OCR result does not match its receipt. Check the project backup or contact support.", "תוצאת זיהוי הטקסט אינה תואמת לאישור השמור. יש לבדוק את הגיבוי או לפנות לתמיכה."],
-    azure_ocr_result_expired: ["The OCR result expired before it was saved. Contact support to resume processing.", "תוצאת ה־OCR פגה לפני שנשמרה. יש לפנות לתמיכה לחידוש העיבוד."],
-    azure_ocr_page_too_large: ["A page exceeds the OCR upload limit. Contact support.", "עמוד חורג ממגבלת ההעלאה ל־OCR. יש לפנות לתמיכה."],
-    embedding_unavailable: ["The embedding service is unavailable. Try again shortly; if it repeats, contact support.", "שירות ההטמעה אינו זמין. יש לנסות שוב בעוד זמן קצר; אם התקלה חוזרת, פנה לתמיכה."],
-    account_service_unavailable: ["The account service is unavailable. Try again shortly.", "שירות החשבון אינו זמין כרגע. יש לנסות שוב בעוד זמן קצר."],
-    source_file_access_failed: ["The source or processing files could not be accessed. Check file availability and permissions.", "לא ניתן לגשת לקובץ המקור או לתוצרי העיבוד. יש לבדוק זמינות והרשאות."],
-    source_rename_eperm: ["The operating system refused to rename a processing file (EPERM).", "מערכת ההפעלה דחתה שינוי שם של קובץ עיבוד (EPERM)."],
-    registry_busy: ["The source registry is busy. Wait briefly and retry.", "רישום המקורות תפוס כעת. יש להמתין מעט ולנסות שוב."],
-    unknown_error: ["A technical error occurred; its cause was not identified. Contact support. This does not establish a balance shortage.", "אירעה תקלה טכנית שסיבתה לא זוהתה. יש לפנות לתמיכה; אין בכך קביעה שחסרה יתרה."],
-  };
-  const aliases: Record<string,string> = { azure_ocr_authentication_required: "authentication_required", unauthenticated: "authentication_required",
-    azure_ocr_retry_exhausted: "azure_ocr_unavailable" };
-  const key = aliases[code] ?? code;
-  const message = messages[key] ?? messages.unknown_error!;
-  return `${message[he ? 1 : 0]} (${messages[key] ? code : "unknown_error"})`;
+export function unreadableOfficeHelp(language: string | boolean): string {
+  return sourceText(sourceLocale(language), "unreadableOffice");
 }

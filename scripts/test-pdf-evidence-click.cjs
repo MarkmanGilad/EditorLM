@@ -39,7 +39,7 @@ function viewerHtml(assetRoot, web) {
       assert(!name.startsWith('..') && !path.isAbsolute(name));
       return assetRoot + '/' + name;
     },
-  }, assetRoot + '/', 1);
+  }, assetRoot + '/', 1, web ? 'en' : 'ar');
 }
 
 const received = [];
@@ -114,6 +114,40 @@ async function checkWorkerFailure(browser, url, stalled) {
   }
 }
 
+async function checkLanguages(page, web) {
+  // Verify a real bundled Fluent string rather than just the document attributes.
+  const labels = { ar: 'السابقة', en: 'Previous', es: 'Anterior', fr: 'Précédent', he: 'קודם' };
+  async function translated(lang) {
+    await page.waitForFunction((lang, label) => {
+      const html = document.documentElement;
+      return html.lang === lang && html.dir === (['ar', 'he'].includes(lang) ? 'rtl' : 'ltr')
+        && document.querySelector('#previous > span').textContent.trim() === label;
+    }, { timeout: 5000 }, lang, labels[lang]);
+  }
+  await translated(web ? 'en' : 'ar');
+  const prior = await page.evaluate(() => {
+    const app = window.PDFViewerApplication;
+    const viewport = app.pdfViewer.container;
+    document.getElementById('findInput').value = 'Ref ٢٠٢٧ – מסמך';
+    viewport.scrollTop = Math.min(viewport.scrollTop + 20, viewport.scrollHeight - viewport.clientHeight);
+    window.originalPdf = app.pdfDocument;
+    return { page: app.pdfViewer.currentPageNumber, top: viewport.scrollTop };
+  });
+  for (const locale of (web ? ['he', 'fr', 'en'] : ['es', 'he', 'fr', 'en', 'ar'])) {
+    await page.evaluate(locale => window.postMessage({ action: 'setLocale', locale }, '*'), locale);
+    await translated(locale);
+    const state = await page.evaluate(() => {
+      const app = window.PDFViewerApplication;
+      return { page: app.pdfViewer.currentPageNumber, top: app.pdfViewer.container.scrollTop,
+        term: document.getElementById('findInput').value, same: app.pdfDocument === window.originalPdf,
+        ready: window.events.filter(m => m.pdfViewerReady).length };
+    });
+    assert.deepEqual(state, { ...prior, term: 'Ref ٢٠٢٧ – מסמך', same: true, ready: 1 });
+  }
+  await page.evaluate(() => { delete window.originalPdf; });
+  console.log('PDF language changes preserved search text, scroll, page, document and a single ready message.');
+}
+
 async function check(browser, url, web, urlForAssets) {
   const page = await browser.newPage();
   const errors = [];
@@ -141,6 +175,8 @@ async function check(browser, url, web, urlForAssets) {
     assert.equal(await page.evaluate(() => window.events.find(m => m.evidenceLink)?.evidenceLink), expected);
     assert.equal(await page.evaluate(() => window.events.find(m => m.pdfPageApplied)?.pdfPageApplied), 1);
     assert.equal(received[requests], web ? undefined : 'bytes=0-');
+    await checkLanguages(page, web);
+    assert.equal(received.length, requests + 1, 'changing language must not request the PDF again');
     if (web) {
       await page.evaluate(() => document.getElementById('printButton').click());
       assert.equal(await page.evaluate(() => window.events.filter(m => m.printPdf).length), 1);

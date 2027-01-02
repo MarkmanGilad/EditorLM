@@ -17,7 +17,7 @@ if __name__ == '__main__' and sys.platform == 'win32':
     if sys.path[:1] != [_tool_dir]:
         sys.path.insert(0, _tool_dir)
 
-from project_layout import existing_project_path
+from project_layout import ARTIFACT_LANGUAGES, RTL_ARTIFACTS, artifact_language, existing_project_path
 from runtime_guard import installed_component_version, verify_managed_runtime
 
 verify_managed_runtime()
@@ -55,16 +55,6 @@ def strip_managed_hebrew_html(markdown):
     return re.sub(r"\s*</div>\s*$", "", content, count=1, flags=re.IGNORECASE)
 
 
-def artifact_language(root):
-    settings = root / ".editorlm" / "PROJECT_SETTINGS.md"
-    if not settings.is_file():
-        return "English"
-    match = re.search(r"^artifact_language:\s*(English|Hebrew|French|en|he|fr)\s*$", settings.read_text(encoding="utf-8"), flags=re.MULTILINE)
-    if not match:
-        raise ValueError("project_settings_invalid: unsupported artifact language")
-    return {"en": "English", "he": "Hebrew", "fr": "French"}.get(match.group(1), match.group(1))
-
-
 def pandoc():
     candidates = [os.environ.get("EDITORLM_PANDOC"), shutil.which("pandoc")]
     candidates += [
@@ -91,14 +81,20 @@ def soffice():
 
 
 def html_template(language):
-    rtl = language == "Hebrew"
-    html_attributes = 'lang="he" dir="rtl"' if rtl else 'lang="en"'
+    rtl = language in RTL_ARTIFACTS
+    html_attributes = f'lang="{ARTIFACT_LANGUAGES[language]}"' + (' dir="rtl"' if rtl else "")
     body_attributes = ' dir="rtl"' if rtl else ""
     blockquote_css = "blockquote{border-right:3px solid #999;border-left:0;padding-right:1rem;padding-left:0;color:#444}" if rtl else "blockquote{border-left:3px solid #999;padding-left:1rem;color:#444}"
     rtl_css = "html,body{direction:rtl!important;text-align:right!important}ul,ol{padding-right:2em!important;padding-left:0!important}@media print{html,body{direction:rtl!important;text-align:right!important}}" if rtl else ""
     return f'''<!doctype html>
 <html {html_attributes}>
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>$title$</title><style>body{{font-family:system-ui,sans-serif;line-height:1.55;max-width:52rem;margin:3rem auto;padding:0 1rem}}{blockquote_css}a{{color:#0645ad}}{rtl_css}</style></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>$title$</title><style>body{{font-family:system-ui,sans-serif;line-height:1.55;max-width:52rem;margin:3rem auto;padding:0 1rem}}{blockquote_css}a{{color:#0645ad}}{rtl_css}
+h1,h2,h3,h4,h5,h6,p,li,th,td{{unicode-bidi:plaintext;text-align:start}}
+pre,code,kbd,a.uri,a.email{{direction:ltr;unicode-bidi:isolate}}a{{overflow-wrap:anywhere}}
+table{{border-collapse:collapse;margin-block:1.25rem;max-inline-size:100%;font-variant-numeric:tabular-nums}}
+th,td{{padding:.45em clamp(.25rem,2vw,1rem);border-block-end:1px solid #cbd3dc;overflow-wrap:anywhere}}
+th{{background:#f1f4f7;border-block-end-color:#8493a6}}tr{{break-inside:avoid}}
+@media print{{body{{margin:0}}thead{{display:table-header-group}}}}</style></head>
 <body{body_attributes}>$body$</body>
 </html>
 '''

@@ -4,87 +4,68 @@ import { randomUUID } from "node:crypto";
 import { clockRange } from "../transcription/transcriptModel.js";
 import { getInterfaceLocale, type InterfaceLocale } from "../ui/interfaceLocale.js";
 import { eligibility, problem, type TagDocument } from "./files.js";
-import { orderedTags, sameSelection, sha, TagError, type Anchor, type Passage, type TagProblem } from "./model.js";
+import { orderedTags, sameSelection, sha, TagError, type Anchor, type Passage } from "./model.js";
 import type { PanelState } from "./panelContract.js";
 import { searchable } from "./content.js";
 import { ProjectBoundary } from "../shared/projectBoundary.js";
 import { visibleTags, type VerifiedTags } from "./review.js";
+import { tagText, type TagMessage } from "./tagMessages.js";
 import { tagToken } from "./store.js";
 
 export const tr = (he: string, en: string, locale = getInterfaceLocale()) => locale === "he" ? he : en;
 
-const problems: Record<TagProblem, [string, string]> = {
-  invalid: ["יש לבחור טקסט או להזין ערך תקין.", "Select text or enter a valid value."],
-  duplicate: ["כבר קיימת תגית בשם הזה.", "This tag name is already in use."],
-  changed: ["המסמך, הבחירה או התיוג השתנו. יש לרענן ולנסות שוב.", "The file, selection or tags changed. Refresh and try again."],
-  outside_project: ["בחרו קובץ מקומי בפרויקט הפתוח.", "Choose a local file in the open project."],
-  missing: ["המסמך אינו זמין במיקומו השמור.", "The saved document could not be located."],
-  unavailable: ["אין כרגע טקסט מאומת לסימון. אפשר לתייג את המסמך כולו.", "No verified text is available yet. You can tag the whole document."],
-  unmapped: ["חסר מיפוי לחלק מהבחירה. נסו לסמן טווח מצומצם יותר.", "Part of the selection is unmapped. Select a shorter range."],
-  mixed: ["בחרו בנפרד את מילות המקור ואת תוספות הסוכן.", "Select source words and agent additions separately."],
-  technical: ["הבחירה כוללת כיתוב עזר. סמנו רק את התוכן הרצוי.", "The selection includes generated labels. Select the content only."],
-  reading_order: ["סדר הקריאה באזור שסומן אינו ודאי. בדקו את המקור.", "The reading order is unreliable here. Check the original."],
-  recovery_required: ["לא ניתן לקרוא בבטחה את התיוגים. שמרו את המסד הקיים ובדקו את אפשרויות השחזור.", "Tags cannot be read safely. Preserve the database and check recovery options."],
-  disk_full: ["אין מספיק מקום לשמירת התיוגים. פנו מקום בכונן ונסו שוב.", "There is not enough space to save tags. Free up disk space and try again."],
-  busy: ["התיוגים בשימוש כרגע. נסו שוב בעוד רגע.", "Tags are busy. Please retry shortly."],
-  conflict: ["נמצאו נתונים סותרים. אל תמחקו עותקים לפני בירור.", "Conflicting records were found. Preserve all copies for review."],
-  too_large: ["הבחירה גדולה מדי. פצלו אותה ונסו שוב.", "The selection is too large. Try smaller groups."],
-};
-export function explanation(error: unknown) { return tr(...problems[problem(error).code]); }
+export function explanation(error: unknown, locale = getInterfaceLocale()) {
+  return tagText(problem(error).code, {}, locale);
+}
 
-const qualifiers: Record<string, [string, string]> = {
-  ocr: ["זיהוי תווים", "OCR"], pending_review: ["ממתין לבדיקה חזותית", "Pending visual review"],
-  unresolved: ["נדרשת בדיקה", "Unresolved review"], corrected: ["נוסח מתוקן", "Corrected text"],
-  visual_transcription: ["תעתיק חזותי", "Visual transcription"], speaker_notes: ["הערות מציג", "Speaker notes"],
-  conditional: ["תוכן מותנה", "Conditional content"], stored_label: ["כיתוב שנשמר באובייקט", "Stored object label"],
-  uncertain: ["מקור הנוסח אינו ודאי", "Uncertain wording"], row_only: ["נתוני שורה, ללא זיהוי תא", "Row data, no cell location"],
-  formula: ["נוסחה ללא תוצאה מחושבת", "Formula without computed result"], limitations: ["תוצאה חלופית עם מגבלות", "Alternative result with qualifications"],
-  cached: ["ערכים שמורים בלבד", "Cached values only"], segment_time: ["הזמן מתייחס למקטע כולו", "Time refers to the entire segment"],
-  unknown_speaker: ["דובר לא מזוהה", "Unknown speaker"],
+const qualifiers: Readonly<Record<string, TagMessage>> = {
+  ocr: "ocr", pending_review: "pending_review", unresolved: "unresolved", corrected: "corrected",
+  visual_transcription: "visual_transcription", speaker_notes: "speaker_notes", conditional: "conditional",
+  stored_label: "stored_label", uncertain: "uncertain", row_only: "row_only", formula: "formula",
+  limitations: "limitations", cached: "cached", segment_time: "segment_time", unknown_speaker: "unknown_speaker",
 };
 
-export function caveat(a: Anchor, source: string) {
+export function caveat(a: Anchor, source: string, locale = getInterfaceLocale()) {
   const kinds = new Set(a.parts.flatMap(p => p.caveats));
-  const labels = [...kinds].flatMap(key => Object.hasOwn(qualifiers, key) ? [tr(...qualifiers[key]!)] : []);
-  if (eligibility(source) !== "source") labels.unshift(tr("מסמך עבודה או דוגמה", "Work document or example"));
-  if (a.kind === "description") labels.unshift(tr("תיאור של הסוכן", "Agent description"));
-  if (a.kind === "alternative") labels.unshift(tr("תוצאה של הסוכן", "Agent result"));
+  const labels = [...kinds].flatMap(key => Object.hasOwn(qualifiers, key) ? [tagText(qualifiers[key]!, {}, locale)] : []);
+  if (eligibility(source) !== "source") labels.unshift(tagText("work", {}, locale));
+  if (a.kind === "description" || a.kind === "alternative") labels.unshift(tagText(a.kind, {}, locale));
   return labels.join(" · ");
 }
 
 // The original location stays intact in the map, JSON and agent responses.
 // Translate only known paths, never an opaque identifier or user-provided sheet name.
-const wordParts: Record<string, [string, string]> = {
-  paragraph: ["פסקה", "Paragraph"], table: ["טבלה", "Table"], row: ["שורה", "Row"],
-  cell: ["תא", "Cell"], visual: ["איור", "Figure"], textbox: ["תיבת טקסט", "Text box"], label: ["תווית", "Label"],
+const wordParts: Readonly<Record<string, TagMessage>> = {
+  paragraph: "paragraph", table: "table", row: "row", cell: "cell", visual: "visual", textbox: "textbox", label: "label",
 };
 
-function address(location: string) {
+function address(location: string, locale: InterfaceLocale) {
+  const label = (key: TagMessage) => tagText(key, {}, locale) + " ";
   const page = /^page\[(\d+)\]$/.exec(location);
-  if (page) return tr("עמוד ", "Page ") + page[1];
+  if (page) return label("page") + page[1];
   const slide = /^slide\[(\d+)\](.*)$/.exec(location);
-  if (slide) return tr("שקופית ", "Slide ") + slide[1] + (slide[2] ? " · " + slide[2]!.replace(/^\//, "") : "");
+  if (slide) return label("slide") + slide[1] + (slide[2] ? " · " + slide[2]!.replace(/^\//, "") : "");
   const line = /^line\[(\d+(?:-\d+)?)\]$/.exec(location);
-  if (line) return tr("שורה ", "Line ") + line[1];
+  if (line) return label("line") + line[1];
   const row = /^(?:sheet\[(.*)\]\/)?row\[(\d+)\]$/.exec(location);
-  if (row) return (row[1] ? row[1] + " · " : "") + tr("שורה ", "Row ") + row[2];
+  if (row) return (row[1] ? row[1] + " · " : "") + label("row") + row[2];
   const sheet = /^sheet\[(.*)\]$/.exec(location);
-  if (sheet) return tr("גיליון ", "Sheet ") + sheet[1];
+  if (sheet) return label("sheet") + sheet[1];
   if (/^(?:paragraph|table|visual|textbox)\[/.test(location)) {
     const result: string[] = [];
     for (const step of location.split("/")) {
       const match = /^([a-z]+)\[(\d+)\]$/.exec(step);
       if (!match || !Object.hasOwn(wordParts, match[1])) return location;
-      result.push(tr(...wordParts[match[1]]!) + " " + match[2]);
+      result.push(label(wordParts[match[1]]!) + match[2]);
     }
     return result.join(" · ");
   }
   return location;
 }
 
-export function locationOf(a: Anchor) {
+export function locationOf(a: Anchor, locale = getInterfaceLocale()) {
   return [...new Set(a.parts.map(p => p.segment ? clockRange(p.segment) + " · " +
-    (p.segment.speaker ?? tr("דובר לא מזוהה", "Unknown speaker")) : address(p.location)))].join(" · ");
+    (p.segment.speaker ?? tagText("unknown_speaker", {}, locale)) : address(p.location, locale)))].join(" · ");
 }
 
 export function reference(a: Anchor, file: string) {
@@ -139,10 +120,10 @@ export function panel(state: VerifiedTags, scopeId: string, currentDocumentId?: 
   }
   return {
     locale, scopeId, token: state.fingerprint, currentDocumentId, quickTagName, highlightsVisible,
-    tags: orderedTags(data).map(({ id, name, definition, color }) => ({ id, name, definition, color })),
+    tags: orderedTags(data, locale).map(({ id, name, definition, color }) => ({ id, name, definition, color })),
     documents: documents.map(d => ({ id: d.id, path: d.path, tagIds: d.links.map(l => l.tagId),
       selectionKey: sha(JSON.stringify([d.path, d.hash, d.sourceId, d.versionId])),
-      ...(issues.has(d.id) ? { issue: explanation(issues.get(d.id)) } : {}) })),
+      ...(issues.has(d.id) ? { issue: explanation(issues.get(d.id), locale) } : {}) })),
     passages: documents.flatMap(d => sortedPassages(grouped.get(d.id) ?? []).map(p => {
       const doc = loaded.get(d.id), a = active.get(p.id) ?? p.anchor;
       const reason = issues.get(d.id) ?? doc?.error;
@@ -150,10 +131,10 @@ export function panel(state: VerifiedTags, scopeId: string, currentDocumentId?: 
       return {
         id: p.id, documentId: d.id, tagIds: p.links.map(l => l.tagId), kind: a.kind, text: a.text,
         selectionKey: selectionKey(p, a),
-        location: locationOf(a), caveat: caveat(a, d.path), before: a.parts[0]!.prefix, after: a.parts.at(-1)!.suffix,
+        location: locationOf(a, locale), caveat: caveat(a, d.path, locale), before: a.parts[0]!.prefix, after: a.parts.at(-1)!.suffix,
         note: p.note?.text ?? "", searchUnits: active.has(p.id) ? searchable(a) : [],
         canOpenOriginal: !!doc && active.has(p.id) && canOpenOriginal(doc, a),
-        ...(!active.has(p.id) ? { review: { reason: reason ? explanation(reason) : tr("דרוש שיוך מחדש", "Reassignment required"),
+        ...(!active.has(p.id) ? { review: { reason: reason ? explanation(reason, locale) : tagText("reassign", {}, locale),
           ...(candidate ? { candidate: candidate.text } : {}) } } : {}),
       };
     })),

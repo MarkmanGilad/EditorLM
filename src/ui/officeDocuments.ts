@@ -6,14 +6,21 @@ import { ExternalPdfViewer, openSystemPdf } from "../integrations/externalPdf.js
 import { listTemplates, officeAppFor, openOfficeFile, personalTemplateFolders, projectOfficeFile, templateExtensions, type OfficeApp } from "../integrations/localOffice.js";
 import { ManagedToolError, ManagedToolService } from "../tools/managedToolService.js";
 import { readProjectSettings } from "../core/projectSettings.js";
-import { getInterfaceLocale, onInterfaceLocaleChanged } from "./interfaceLocale.js";
+import { languageLocales } from "../core/languages.js";
+import { getInterfaceLocale, nativeNames, onInterfaceLocaleChanged, type InterfaceLocale } from "./interfaceLocale.js";
+import { officeLauncherHtml, officeText, type officeMessages } from "./officeMessages.js";
 
-const appNames: Record<OfficeApp, string> = { word: "Word", excel: "Excel", powerpoint: "PowerPoint" };
+const newTitle = { word: "newWord", excel: "newExcel", powerpoint: "newPowerPoint" } as const;
 const extensions: Record<OfficeApp, string> = { word: ".docx", excel: ".xlsx", powerpoint: ".pptx" };
 export const officeLauncherViewType = "editorlm.officeLauncher";
 const launcherPatterns: Record<string, string> = { "**/work/**/*.docx": "word", "**/work/**/*.xlsx": "excel", "**/work/**/*.pptx": "powerpoint" };
 
-function text(en: string, he: string): string { return getInterfaceLocale() === "he" ? he : en; }
+function text(key: keyof typeof officeMessages, params?: Record<string, string>): string {
+  return officeText(getInterfaceLocale(), key, params);
+}
+
+// Only the displayed path receives direction markers. File operations always use the original path.
+function displayPath(value: string): string { return "\u2066" + value + "\u2069"; }
 
 function selectedUri(selected?: vscode.Uri): vscode.Uri | undefined {
   if (selected instanceof vscode.Uri) return selected;
@@ -27,18 +34,17 @@ function projectRoot(uri: vscode.Uri | undefined): string {
   return root.fsPath;
 }
 
-function officeMessage(error: unknown): string {
+function officeMessage(error: unknown, action: "open" | "readOnly" | "create"): string {
   const code = error instanceof OfficeError || error instanceof ManagedToolError ? error.code : "office_unavailable";
-  const reasons: Record<string, string> = {
-    office_local_unavailable: text("The Microsoft Office app for this document could not open. Check that it is installed on this computer.", "לא ניתן לפתוח את יישום Microsoft Office המתאים למסמך. יש לבדוק שהוא מותקן במחשב."),
-    office_work_file_required: text("Select a Word, Excel or PowerPoint file inside work/.", "בחר קובץ Word, ‏Excel או PowerPoint מתוך work/."),
-    office_source_file_required: text("Select a Word, Excel or PowerPoint file inside sources/.", "בחר קובץ Word, ‏Excel או PowerPoint מתוך sources/."),
-    office_read_only_unavailable: text("Read-only opening is available on Windows.", "פתיחה לקריאה בלבד זמינה ב־Windows."),
-    office_file_exists: text("A file with this name already exists. Choose another name.", "כבר קיים קובץ בשם הזה. בחר שם אחר."),
-    office_template_invalid: text("The selected template could not be read.", "לא ניתן לקרוא את התבנית שנבחרה."),
-  };
-  if (error instanceof ManagedToolError && !reasons[code]) return error.message;
-  return reasons[code] ?? text("The Office document could not be opened. Try again.", "לא ניתן לפתוח את מסמך ה־Office. נסה שוב.");
+  switch (code) {
+    case "office_work_file_required":
+      return text(action === "readOnly" ? "office_source_file_required" : code);
+    case "office_local_unavailable": case "office_source_file_required": case "office_read_only_unavailable":
+    case "office_file_exists": case "office_template_invalid":
+      return text(code);
+    default:
+      return text(action === "create" ? "createFailed" : "openFailed");
+  }
 }
 
 async function openInOffice(selected: vscode.Uri | undefined, readOnly: boolean): Promise<void> {
@@ -48,18 +54,18 @@ async function openInOffice(selected: vscode.Uri | undefined, readOnly: boolean)
     const { file, app } = await projectOfficeFile(root, uri!.fsPath, readOnly ? "sources" : "work");
     await openOfficeFile(file, app, readOnly);
   } catch (error) {
-    void vscode.window.showWarningMessage(officeMessage(error));
+    void vscode.window.showWarningMessage(officeMessage(error, readOnly ? "readOnly" : "open"));
   }
 }
 
 interface TemplateChoice extends vscode.QuickPickItem { template?: string; templateLabel?: string }
 
-async function templateChoices(root: string, app: OfficeApp, hebrew: boolean): Promise<TemplateChoice[]> {
+async function templateChoices(root: string, app: OfficeApp, language: InterfaceLocale): Promise<TemplateChoice[]> {
   const separator = (label: string): TemplateChoice => ({ label, kind: vscode.QuickPickItemKind.Separator });
   const choices: TemplateChoice[] = [];
   const managedHebrew = path.join(root, ".editorlm", "templates", "defaults", "Hebrew-Template.dotx");
-  const blankTemplate = app === "word" && hebrew && await fs.access(managedHebrew).then(() => true, () => false) ? managedHebrew : undefined;
-  choices.push({ label: text("Blank", "ריק"), description: text("Empty document in the project's document language", "מסמך ריק בשפת המסמכים של הפרויקט"),
+  const blankTemplate = app === "word" && language === "he" && await fs.access(managedHebrew).then(() => true, () => false) ? managedHebrew : undefined;
+  choices.push({ label: text("blank"), description: text("blankDescription", { language: "\u2068" + nativeNames[language] + "\u2069" }),
     template: blankTemplate, templateLabel: "blank" });
   const group = (label: string, files: string[], base: string) => {
     if (!files.length) return;
@@ -70,15 +76,15 @@ async function templateChoices(root: string, app: OfficeApp, hebrew: boolean): P
     }
   };
   const extensionsFor = templateExtensions[app];
-  group(text("EditorLM templates", "תבניות EditorLM"), (await listTemplates(path.join(root, ".editorlm", "templates"), extensionsFor.personal, 3)), path.join(root, ".editorlm", "templates"));
-  group(text("Project templates (sources/templates)", "תבניות הפרויקט (sources/templates)"), await listTemplates(path.join(root, "sources", "templates"), extensionsFor.project, 3), path.join(root, "sources", "templates"));
+  group(text("editorTemplates"), await listTemplates(path.join(root, ".editorlm", "templates"), extensionsFor.personal, 3), path.join(root, ".editorlm", "templates"));
+  group(text("projectTemplates", { folder: displayPath("sources/templates") }), await listTemplates(path.join(root, "sources", "templates"), extensionsFor.project, 3), path.join(root, "sources", "templates"));
   const personal: string[] = [];
   let personalBase = "";
   for (const folder of await personalTemplateFolders(app)) {
     personal.push(...await listTemplates(folder, extensionsFor.personal));
     personalBase ||= folder;
   }
-  group(text("My Office templates", "התבניות האישיות שלי ב־Office"), personal, personalBase);
+  group(text("personalTemplates"), personal, personalBase);
   return choices;
 }
 
@@ -98,35 +104,34 @@ async function createDocument(app: OfficeApp, selected?: vscode.Uri): Promise<vo
     const root = projectRoot(uri);
     await fs.access(path.join(root, "work"));
     const settings = await readProjectSettings(root);
-    const hebrew = settings?.artifact === "Hebrew";
-    const choice = await vscode.window.showQuickPick(await templateChoices(root, app, hebrew), {
-      title: text(`New ${appNames[app]} document`, `מסמך ${appNames[app]} חדש`),
-      placeHolder: text("Choose a template", "בחר תבנית"), matchOnDescription: true,
+    const language = languageLocales[settings?.artifact ?? "English"];
+    const choice = await vscode.window.showQuickPick(await templateChoices(root, app, language), {
+      title: text(newTitle[app]),
+      placeHolder: text("chooseTemplate"), matchOnDescription: true,
     });
     if (!choice) return;
     const folder = await targetFolder(root, selected);
-    const defaultName = text("New document", "מסמך חדש");
     const name = await vscode.window.showInputBox({
-      title: text(`New ${appNames[app]} document`, `מסמך ${appNames[app]} חדש`),
-      prompt: text(`File name, saved in ${path.relative(root, folder).replaceAll("\\", "/")}/`, `שם הקובץ, יישמר ב־${path.relative(root, folder).replaceAll("\\", "/")}/`),
-      value: defaultName,
+      title: text(newTitle[app]),
+      prompt: text("fileName", { folder: displayPath(path.relative(root, folder).split(path.sep).join("/") + "/") }),
+      value: officeText(language, "newName"),
       validateInput: value => /^[^<>:"/\\|?*\u0000-\u001f]+$/.test(value.trim()) && !/^\.+$/.test(value.trim()) && value.trim().length <= 150 ? undefined
-        : text("Use a file name without / \\ : * ? \" < > |", "יש להשתמש בשם קובץ ללא / \\ : * ? \" < > |"),
+        : text("invalidName", { characters: displayPath('/ \\ : * ? " < > |') }),
     });
     if (!name) return;
     const stem = name.trim().replace(new RegExp(`\\${extensions[app]}$`, "i"), "");
     const output = path.relative(root, path.join(folder, stem + extensions[app])).split(path.sep).join("/");
     const service = new ManagedToolService(root, async () => { throw new OfficeError("office_unavailable"); });
-    await service.officeLive({ operation: "create_document", kind: app, output, template: choice.template, template_label: choice.templateLabel, language: hebrew ? "he" : "en" });
+    await service.officeLive({ operation: "create_document", kind: app, output, template: choice.template, template_label: choice.templateLabel, language });
     const created = path.join(root, ...output.split("/"));
     if (process.platform === "win32" || process.platform === "darwin") {
       await openOfficeFile(created, app).catch(() => vscode.commands.executeCommand("revealInExplorer", vscode.Uri.file(created)));
     } else {
       await vscode.commands.executeCommand("revealInExplorer", vscode.Uri.file(created));
     }
-    void vscode.window.setStatusBarMessage(text(`Created ${output}`, `נוצר ${output}`), 5000);
+    void vscode.window.setStatusBarMessage(text("created", { file: displayPath(output) }), 5000);
   } catch (error) {
-    void vscode.window.showWarningMessage(officeMessage(error));
+    void vscode.window.showWarningMessage(officeMessage(error, "create"));
   }
 }
 
@@ -135,7 +140,7 @@ class OfficeLauncher implements vscode.CustomReadonlyEditorProvider {
   openCustomDocument(uri: vscode.Uri): vscode.CustomDocument { return { uri, dispose() {} }; }
   async resolveCustomEditor(document: vscode.CustomDocument, panel: vscode.WebviewPanel): Promise<void> {
     const app = officeAppFor(document.uri.fsPath);
-    panel.webview.html = `<!doctype html><meta charset="utf-8"><body style="font-family:var(--vscode-font-family);padding:24px">${text(`Opening in ${app ? appNames[app] : "Office"}…`, `נפתח ב־${app ? appNames[app] : "Office"}…`)}</body>`;
+    panel.webview.html = officeLauncherHtml(getInterfaceLocale(), app);
     await openInOffice(document.uri, false);
     setTimeout(() => panel.dispose(), 1200);
   }
@@ -186,12 +191,9 @@ export function registerExternalPdfCommands(context: Pick<vscode.ExtensionContex
         const uri = selectedUri(selected);
         const root = projectRoot(uri);
         await vscode.window.withProgress({location: vscode.ProgressLocation.Window,
-          title: text("Opening PDF…", "פותחים את קובץ ה־PDF…")}, () => pdf.open(root, uri!.fsPath));
+          title: text("openingPdf")}, () => pdf.open(root, uri!.fsPath));
       } catch {
-        void vscode.window.showWarningMessage(text(
-          "Could not open this PDF in an external viewer or browser.",
-          "לא ניתן לפתוח את קובץ ה־PDF במציג חיצוני או בדפדפן.",
-        ));
+        void vscode.window.showWarningMessage(text("pdfFailed"));
       }
     }));
   }

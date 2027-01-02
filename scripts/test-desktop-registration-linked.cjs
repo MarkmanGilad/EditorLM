@@ -9,10 +9,27 @@ const {pairVersions} = require('../desktop/test/registration-versions.cjs');
 const {pair, verifyDelivery} = require('../desktop/test/offline-delivery.cjs');
 const access = ['gate','agent-selection','updates','lease','update-status','manual-update']
   .map(name => 'desktop/access/' + name + '.cjs');
+const localizedAccess = ['languages.js','entry-locale.cjs','account-text.js','update-text.js','package.json']
+  .map(name => 'desktop/access/' + name);
+
+// Bind each revision to the modules its own gate loads. A baseline may
+// predate the language selector. Never use a receipt as a list of paths.
+function pinnedFiles(pins) {
+  const files = Object.hasOwn(pins,'entry-locale.cjs') ? [...access,...localizedAccess] : access;
+  assert.deepEqual(Object.keys(pins).sort(),files.map(file=>path.posix.basename(file)).sort());
+  for (const pin of Object.values(pins)) assert.match(pin,/^[a-f0-9]{64}$/);
+  return files;
+}
+function sourceCount({basePins,targetPins}) {
+  return pinnedFiles(basePins).length + pinnedFiles(targetPins).length;
+}
 
 function pins(git,commit) {
-  return Object.fromEntries(access.map(file => {
-    const text = git('show',commit+':'+file).replace(/^\uFEFF/,'').replace(/\r\n/g,'\n');
+  const read = file => git('show',commit+':'+file).replace(/^\uFEFF/,'').replace(/\r\n/g,'\n');
+  const gate = read(access[0]);
+  const files = gate.includes('./entry-locale.cjs') ? [...access,...localizedAccess] : access;
+  return Object.fromEntries(files.map(file => {
+    const text = file === access[0] ? gate : read(file);
     return [path.posix.basename(file),createHash('sha256').update(text).digest('hex')];
   }));
 }
@@ -61,7 +78,7 @@ function validate(body, inputs) {
   const {offer,expectedPath}=resolveOffer(inputs);
   assert.equal(body.baseRevision,baseRevision);
   assert.equal(body.productRevision,productRevision);
-  assert.equal(body.checkedSourceFiles,access.length*2);
+  assert.equal(body.checkedSourceFiles,sourceCount(inputs));
   const {smtp,client,delivery,verifiedLeases,firstGrantMs,beforeExpiryMs,expiryWaitMs,elapsedSeconds} = body.observed;
   assert.ok([firstGrantMs,beforeExpiryMs,expiryWaitMs].every(value => Number.isSafeInteger(value) && value >= 0));
   assert.ok(firstGrantMs > 0 && firstGrantMs <= beforeExpiryMs);
@@ -123,7 +140,7 @@ function evidence(report, entry) {
     browserTransport:entry.browserTransport,humanProvider:entry.humanProvider,
     nativeOsDispatch:false,externalMail:false,supplementalRoutes:false,
     ...(passed && {checks:{...entry.observed,renderer:entry.renderer,serviceTests:entry.serviceTests,
-      sourceFiles:access.length*2,reset:entry.reset,syntheticPlan:entry.syntheticPlan}}),
+      sourceFiles:sourceCount(entry.source.inputs),reset:entry.reset,syntheticPlan:entry.syntheticPlan}}),
   };
 }
-module.exports = {access,source,validate,evidence,record,verifyTransfer,runId,assertProduct};
+module.exports = {access,localizedAccess,pinnedFiles,source,validate,evidence,record,verifyTransfer,runId,assertProduct};

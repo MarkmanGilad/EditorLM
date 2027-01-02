@@ -400,7 +400,7 @@ test('the installer title witness is unique, locally timed and hash-bound to the
   const dir=tmp(t), name=path.join(dir,'Setup Log 2027-01-01 #001.txt');
   const log='EditorLM-Setup-2.7.60065.exe /EDITORLMUPDATE=1\r\nPrograms\\EditorLM Desktop\\EditorLM.exe\r\n'+
     '2027-01-01 09:14:48.864   EditorLM startup window detected.\r\n';
-  const title='<title>חשבון EditorLM Desktop</title>';
+  const title='<title>EditorLM · Desktop</title>';
   const capture=()=>windowWitness(dir,'2.7.60065',title);
   assert.equal(capture(),null);
   for (const bad of [log.replace('detected','delayed'),log+log,log.replace('60065','60066'),
@@ -413,6 +413,8 @@ test('the installer title witness is unique, locally timed and hash-bound to the
     const bytes=Buffer.from('\uFEFF'+log,encoding);
     fs.writeFileSync(name,bytes);
     const w=capture();
+    assert.deepEqual(windowWitness(dir,'2.7.60065','<title>חשבון EditorLM Desktop</title>'),w);
+    assert.equal(windowWitness(dir,'2.7.60065','<title>EditorLM Desktop</title>'),null);
     assert.equal(w.logSha256,hash(bytes));
     assert.equal(w.logBytes,bytes.length);
     assert.equal(w.detectedAt,new Date(2027,0,1,9,14,48,864).getTime());
