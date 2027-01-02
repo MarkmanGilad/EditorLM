@@ -1,4 +1,5 @@
 import type * as vscode from "vscode";
+import type { InterfaceLocale } from "../core/languages.js";
 
 /** A project-local, transient projection. Do not put text, filters, IDs or checks in getState/settings. */
 export interface PanelTag {
@@ -38,7 +39,7 @@ export interface PanelPassage {
 }
 
 export interface PanelState {
-  locale: "he" | "en";
+  locale: InterfaceLocale;
   // Pass this back with actions. An out-of-date selection is never applied silently.
   token: string;
   scopeId: string; // transient per open window and project root, never a filesystem path

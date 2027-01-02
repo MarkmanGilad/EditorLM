@@ -11,6 +11,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from office_renderer import find_soffice, office_profile_root, office_temporary_directory, run_office
+from project_layout import ARTIFACT_LANGUAGES, RTL_ARTIFACTS, artifact_language
 
 URI_PREFIX = 'https://editorlm.invalid/target/'
 
@@ -283,28 +284,29 @@ def keep_table_rows(path):
 
 def language(root):
     path = root / '.editorlm/PROJECT_SETTINGS.md'
-    if not path.is_file():
-        return 'English'
     check(path.resolve().is_relative_to(root), 'invalid_evidence_path')
-    match = re.search(r'^artifact_language:\s*(English|Hebrew|French|en|he|fr)\s*$', path.read_text(encoding='utf-8'), re.MULTILINE)
-    check(match, 'project_settings_invalid')
-    return {'en': 'English', 'he': 'Hebrew', 'fr': 'French'}.get(match[1], match[1])
+    try:
+        return artifact_language(root)
+    except ValueError as error:
+        raise EvidenceError('project_settings_invalid') from error
 
 
 def document(body, lang):
-    rtl = lang == 'Hebrew'
-    code = {'Hebrew': 'he', 'English': 'en', 'French': 'fr'}[lang]
+    rtl = lang in RTL_ARTIFACTS
+    code = ARTIFACT_LANGUAGES[lang]
     direction = 'rtl' if rtl else 'ltr'
     align = 'right' if rtl else 'left'
     return f'''<!doctype html><html lang="{code}" dir="{direction}"><head><meta charset="utf-8">
 <style>@page {{size:A4;margin:20mm;}} body {{font-family:Arial;font-size:11pt;direction:{direction};text-align:{align};}}
 h1 {{font-size:20pt;}} p {{margin:0 0 9pt;white-space:pre-wrap;}} table {{width:100%;border-collapse:collapse;}}
 tr {{page-break-inside:avoid;}} td {{vertical-align:top;padding:5pt;}} .num {{width:55pt;text-align:center;}}
-thead {{display:table-header-group;}} th {{text-align:inherit;border-bottom:1pt solid #b8c2cc;padding:6pt;}} td {{border-bottom:0.5pt solid #dde3e9;}} h1 {{color:#162b42;}} .page-link {{background:#eaf1f9;color:#174879;font-weight:bold;text-decoration:none;padding:5pt;}} .detail {{font-size:10pt;margin:4pt 0;}} a {{color:#17365d;text-decoration:underline;}} .path {{direction:ltr;unicode-bidi:embed;}}</style></head><body>{body}</body></html>'''
+thead {{display:table-header-group;}} th {{text-align:inherit;border-bottom:1pt solid #b8c2cc;padding:6pt;}} td {{border-bottom:0.5pt solid #dde3e9;}} h1 {{color:#162b42;}} .page-link {{background:#eaf1f9;color:#174879;font-weight:bold;text-decoration:none;padding:5pt;}} .detail {{font-size:10pt;margin:4pt 0;}} a {{color:#17365d;text-decoration:underline;}}
+h1,h2,p,.detail {{unicode-bidi:plaintext;text-align:start;}} .path,.num,.page-link {{direction:ltr;unicode-bidi:isolate;}}</style></head><body>{body}</body></html>'''
 
 
 def covers_html(groups, directory, lang, targets=None):
     label = {'English': 'Accompanying text prepared for this packet', 'Hebrew': 'טקסט מלווה שהוכן לאסופה',
+             'Arabic': 'نص مرافق أُعدّ لهذا الملف', 'Spanish': 'Texto de acompañamiento preparado para este expediente',
              'French': 'Texte d’accompagnement préparé pour ce dossier'}[lang]
     inputs = []
     for n, group in enumerate(groups):
@@ -340,7 +342,8 @@ def index_html(title, groups, targets, sources, lang):
             contents += document_table(group, targets, lang, include_return=False)
         return document(contents, lang)
     rows = []
-    source_page = {'English': 'source page', 'Hebrew': 'עמוד מקור', 'French': 'page source'}[lang]
+    source_page = {'English': 'source page', 'Hebrew': 'עמוד מקור', 'French': 'page source',
+                   'Arabic': 'صفحة المصدر', 'Spanish': 'página de origen'}[lang]
     for group in groups:
         sid = group['id']
         entries = []
@@ -349,8 +352,8 @@ def index_html(title, groups, targets, sources, lang):
         for n, item in enumerate(group['pages'], 1):
             path = item['sourcePath']
             label = sources[path]['title']
-            body = f'{html.escape(label)} — <span class="path">{html.escape(path)}</span> — '
-            body += f'{source_page} {item["pageNumber"]}: {html.escape(item["reason"])}'
+            body = f'<bdi>{html.escape(label)}</bdi> — <span class="path" dir="ltr">{html.escape(path)}</span> — '
+            body += f'{source_page} {item["pageNumber"]}: <bdi>{html.escape(item["reason"])}</bdi>'
             entries.append((f'{sid}/{n}', body))
         for key, body in entries:
             rows.append(f'<tr><td><a href="{URI_PREFIX}{key}">{body}</a></td><td class="num">{targets[key]}</td></tr>')
@@ -381,11 +384,15 @@ def document_table(group, targets, lang, include_return=True):
         'Hebrew': ['מסמך וממצא', 'תאריך', 'מקור', 'עמודי מקור', 'עמוד בתיק', 'חזרה לתוכן העניינים'],
         'English': ['Document and finding', 'Date', 'Source', 'Source pages', 'Packet page', 'Contents'],
         'French': ['Document et constat', 'Date', 'Source', 'Pages source', 'Page du dossier', 'Sommaire'],
+        'Arabic': ['المستند والنتيجة', 'التاريخ', 'المصدر', 'صفحات المصدر', 'صفحة الملف', 'العودة إلى الفهرس'],
+        'Spanish': ['Documento y hallazgo', 'Fecha', 'Fuente', 'Páginas de origen', 'Página del expediente', 'Volver al índice'],
     }[lang]
     dates = {
         'Hebrew': ['ביקור', 'בדיקה', 'פענוח', 'מסמך', 'מעקבים', 'עודכן', 'לא ידוע'],
         'English': ['Visit', 'Test', 'Interpretation', 'Document', 'Follow-up', 'Updated', 'Unknown'],
         'French': ['Visite', 'Examen', 'Interprétation', 'Document', 'Suivi', 'Mise à jour', 'Inconnue'],
+        'Arabic': ['زيارة', 'فحص', 'تفسير', 'مستند', 'متابعة', 'تحديث', 'غير معروف'],
+        'Spanish': ['Visita', 'Prueba', 'Interpretación', 'Documento', 'Seguimiento', 'Actualización', 'Desconocida'],
     }[lang]
     date_labels = dict(zip(('visit', 'test', 'interpretation', 'document', 'followup', 'updated', 'unknown'), dates))
     rows = []

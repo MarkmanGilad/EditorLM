@@ -1,7 +1,24 @@
-/** UI labels and source recognition are separate choices. Never infer an OCR job from output language. */
-export const languageChoices = ["English", "Hebrew", "French"] as const;
-export type ProjectLanguage = typeof languageChoices[number];
-export const languageLocales: Record<ProjectLanguage, string> = { English: "en", Hebrew: "he", French: "fr" };
+import runtime from "./languageRuntime.js";
+
+export type InterfaceLocale = keyof typeof runtime.nativeNames;
+export const locales = runtime.locales as readonly InterfaceLocale[];
+export const { nativeNames, projectNames } = runtime;
+export const isLocale: (value: unknown) => value is InterfaceLocale = runtime.isLocale;
+export const direction: (locale: unknown) => "ltr" | "rtl" = runtime.direction;
+export const preferredLocale: (preferences: readonly unknown[]) => InterfaceLocale = runtime.preferredLocale;
+
+export type ProjectLanguage = typeof projectNames[InterfaceLocale];
+export const languageChoices = Object.freeze(locales.map(locale => projectNames[locale]));
+export const languageLocales = Object.freeze(Object.fromEntries(locales.map(locale =>
+  [projectNames[locale], locale]))) as Readonly<Record<ProjectLanguage, InterfaceLocale>>;
+
+/** Keep recognition-only codes. The interface and the document never choose an OCR hint. */
+export const ocrLanguageCodes: Readonly<Record<string, string>> = Object.freeze({
+  en: "eng", he: "heb", fr: "fra", ar: "ara", ru: "rus", es: "spa", de: "deu",
+  it: "ita", pt: "por", uk: "ukr", pl: "pol", nl: "nld", tr: "tur", el: "ell",
+  hi: "hin", ja: "jpn", ko: "kor", "zh-Hans": "chi_sim", "zh-Hant": "chi_tra",
+});
+
 export function projectLanguage(value: string): ProjectLanguage {
   const language = languageChoices.find(item => item === value || languageLocales[item] === value);
   if (!language) throw new Error("project_language_unsupported");

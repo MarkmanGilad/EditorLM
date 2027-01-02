@@ -12,7 +12,7 @@ import tempfile
 import zipfile
 import uuid
 from pathlib import Path, PurePosixPath
-from project_layout import existing_project_path
+from project_layout import artifact_language, existing_project_path
 from runtime_guard import verify_managed_runtime
 
 verify_managed_runtime()
@@ -162,13 +162,15 @@ def contains_hebrew(text):
     return re.search(r"[\u0590-\u05ff\ufb1d-\ufb4f]", text) is not None
 
 
-def artifact_is_hebrew(root):
-    settings = root / ".editorlm" / "PROJECT_SETTINGS.md"
-    return settings.is_file() and re.search(r"^artifact_language:\s*(Hebrew|he)\s*$", settings.read_text(encoding="utf-8"), re.MULTILINE) is not None
+def use_hebrew_template(root, text):
+    language = artifact_language(root, missing=None)
+    # Preserve established template selection for existing projects. A Hebrew
+    # quotation must not select that template for the two new writing choices.
+    return language == "Hebrew" or (language not in {"Arabic", "Spanish"} and contains_hebrew(text))
 
 
 def default_template(root, text):
-    if artifact_is_hebrew(root) or contains_hebrew(text):
+    if use_hebrew_template(root, text):
         return root / ".editorlm" / "templates" / "defaults" / "Hebrew-Template.dotx"
     return None
 
@@ -343,7 +345,7 @@ def fallback(root, html, output, text, selected_template=None):
     template = selected_template or root / ".editorlm" / "templates" / "defaults" / "Hebrew-Template.docx"
     # HTML's browser-tab title is not an extra visible document heading.
     command = [pandoc(), str(html), "--from=html", "--to=docx", "--metadata=title:", "--output", str(output)]
-    if selected_template is not None or artifact_is_hebrew(root) or contains_hebrew(text):
+    if selected_template is not None or use_hebrew_template(root, text):
         if not template.is_file(): raise RuntimeError("The managed Hebrew DOCX template is missing.")
         command += ["--reference-doc", str(template)]
     result = subprocess.run(command, capture_output=True, text=True, timeout=90)

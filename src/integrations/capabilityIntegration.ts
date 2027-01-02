@@ -166,7 +166,7 @@ export async function autoInitializeDesktopProject(context: vscode.ExtensionCont
   if (!hosts.every(desktopAgentSelected)) return "needs_settings";
   const baseIds = ["editorlm.core", ...hosts.map(host => agentHosts[host].providerId)];
   const ids = saved?.ids ?? baseIds;
-  const locale: "en" | "he" = saved?.locale ?? "en";
+  const locale = saved?.locale ?? "en";
   const chosen = { accountSubject: subject, locale, ids, hosts,
     conversation: saved?.conversation ?? "English", artifact: saved?.artifact ?? "English" };
   if ((saved && saved.accountSubject !== subject) || (await missingHostConsent(hosts)).length) return "needs_settings";

@@ -67,7 +67,7 @@ export function evidenceSelectionError(value: unknown): string | undefined {
 
 const diagnostics: Record<string, string> = {
   wrong_runtime: "EditorLM managed tools require the configured private EditorLM runtime and version.",
-  project_settings_invalid: "Check artifact_language in .editorlm/PROJECT_SETTINGS.md; use English, Hebrew or French.",
+  project_settings_invalid: "Check artifact_language in .editorlm/PROJECT_SETTINGS.md. Use ar, en, es, fr or he.",
   evidence_recovery_conflict: "Evidence publication recovery conflicts with existing files. Inspect the output and recovery marker before retrying.",
   invalid_evidence_selection: "Use schemaVersion 5 with sections, index and document occurrences; schema 4 is unsupported. Schema 3 supports flat pages only. Check the editorlm_build_evidence_pdf contract.",
   invalid_evidence_path: "Use safe project-relative paths: originals under sources/, output under work/, selection under .editorlm/tmp/.",
