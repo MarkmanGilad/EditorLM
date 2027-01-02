@@ -252,7 +252,7 @@ test('progress window is immediate, replays current state on load and accepts ca
   const code=await fs.readFile(path.join(__dirname,'../access/update-progress.cjs'),'utf8');
   const proc={platform:'win32'};
   runInNewContext(code,{module:output,exports:output.exports,__dirname,AbortController,process:proc,
-    require:id=>id==='electron'?{BrowserWindow:Window,ipcMain}:require(id)});
+    require:id=>id==='electron'?{BrowserWindow:Window,ipcMain}:id==='./update-text.js'?require('../access/update-text.js'):require(id)});
   const progress=output.exports.showUpdateProgress({version:'2.7.7',bytes:20,unsigned:true});
   assert.equal(progress.window.options.show,true);
   assert.equal(progress.window.options.webPreferences.sandbox,true);
@@ -380,11 +380,12 @@ test('progress window is immediate, replays current state on load and accepts ca
 test('the Windows hand-off shows guidance and cancels waiting without showing a fake percentage',async()=>{
   const {runInNewContext}=require('node:vm');
   const elements=new Map();
-  for (const id of ['progress','amount','version','message','warning','close','showFile','restart'])
-    elements.set(id,{removeAttribute(name){delete this[name];}});
+  for (const id of ['title','progress','amount','version','message','warning','close','showFile','restart'])
+    elements.set(id,{setAttribute(){},removeAttribute(name){delete this[name];}});
   let publish,closed=0,shown=0,restarted=0,tick,delay,now=10000;
-  const window={editorlmUpdate:{status:fn=>{publish=fn;},close:()=>closed++,showFile:()=>shown++,restart:()=>restarted++}};
-  const document={body:{dataset:{}},getElementById:id=>elements.get(id)};
+  const window={EditorLmLanguages:require('../access/languages.js'),EditorLmUpdateText:require('../access/update-text.js'),
+    editorlmUpdate:{status:fn=>{publish=state=>fn({locale:'he',...state});},close:()=>closed++,showFile:()=>shown++,restart:()=>restarted++}};
+  const document={documentElement:{},body:{dataset:{}},getElementById:id=>elements.get(id)};
   runInNewContext(await fs.readFile(path.join(__dirname,'../access/update.js'),'utf8'),{window,document,
     Date:{now:()=>now},setTimeout:(fn,ms)=>{delay=ms;tick=()=>{tick=undefined;fn();};return 7;},
     clearTimeout:id=>{assert.equal(id,7);tick=undefined;}});

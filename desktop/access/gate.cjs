@@ -9,30 +9,35 @@ const updates = require('./updates.cjs');
 const {showUpdateProgress, downloadProgress, revealDownload} = require('./update-progress.cjs');
 const {checkForUpdate, waitForUpdateStep} = require('./manual-update.cjs');
 const {updateStatus} = require('./update-status.cjs');
-const {prepareAgents, settleLaunchChecks, bundledCopilotVersion, preparationMessage, planAgents, backgroundAgents} = require('./prepare-agents.cjs');
+const {prepareAgents, settleLaunchChecks, bundledCopilotVersion, preparationMessageKey, planAgents, backgroundAgents} = require('./prepare-agents.cjs');
 const {selectedAgents, wantsPackage, agentAdditions, agentAction, startupAction, startupPreferences} = require('./agent-selection.cjs');
 const {openWindowsUpdate} = require('./windows-update.cjs');
 const macUpdate = require('./macos-update.cjs');
 const {clearIncompleteGitConfig} = require('./inherited-git-config.cjs');
 const {refreshBuiltinCache, incompleteBuiltinCache} = require('./builtin-cache.cjs');
 
-const editorOpeningTask = 'פתיחת העורך וחלון השיחה';
-const openingEditorMessage = 'מכינים את הפרויקט. העורך ייפתח כשחלון השיחה יהיה מוכן.';
-/** Percent from network response bytes or completed archive entries only. */
-function preparationStep(product, step, bytes, total) {
+const {openingLanguage} = require('./entry-locale.cjs');
+const {format: accountText} = require('./account-text.js');
+const {isLocale} = require('./languages.js');
+const {format: updateText} = require('./update-text.js');
+const editorOpeningTask = 'editorTask';
+const openingEditorMessage = 'openingEditor';
+
+// Keep numbers and IDs until the status is displayed. A language choice can
+// then re-render an in-flight step without requesting another download.
+function preparationStep(name, step, bytes, total) {
   const mb = size => Math.max(1, Math.round(size / 1048576));
-  // Isolate the Latin product name and mark the percent so the Hebrew line keeps its order.
-  const name = '\u2068' + product + '\u2069';
   if (step === 'downloading') {
-    if (total) return `מוריד את ${name} · ${Math.min(99, Math.floor((bytes || 0) * 100 / total))}%\u200f (${mb(bytes || 0)} מתוך ${mb(total)} MB)`;
-    return `מוריד את ${name}` + (bytes ? ` · ${mb(bytes)} MB` : '');
+    if (total) return {key:'downloadWithProgress', name, mb:mb(bytes || 0), size:mb(total),
+      percent:Math.min(99, Math.floor((bytes || 0) * 100 / total))};
+    return bytes ? {key:'downloadWithProgress', name, mb:mb(bytes)} : {key:'download', name};
   }
-  if (step === 'retrying') return `הורדת ${name} נקטעה. מנסים שוב אוטומטית.`;
-  if (step === 'verifying') return `בודקים את קובצי ההתקנה של ${name}`;
-  if (step === 'extracting') return `חילוץ ${name} · ${bytes.toLocaleString('he-IL')} קבצים`;
-  if (step === 'installing') return `מתקין את ${name}`;
-  if (step === 'connecting') return `מתחבר לחנות ההרחבות כדי להוריד את ${name}`;
-  return `הסוכן ${name} מוכן`;
+  if (step === 'retrying') return {key:'interrupted', name};
+  if (step === 'verifying') return {key:'verifyFiles', name};
+  if (step === 'extracting') return {key:'extract', name, count:bytes};
+  if (step === 'installing') return {key:'install', name};
+  if (step === 'connecting') return {key:'connect', name};
+  return {key:'ready', name};
 }
 
 // This groups only the progress shown for a foreground dependency. The
@@ -55,18 +60,20 @@ function preparationProgress(selected, setTask, status) {
       // planAgents may report an existing provider before checking its dependencies.
       if (audioPending === undefined) return;
       if (audioPending) {
-        setTask(name, 'run', 'רכיב הקול');
-        status('מכינים את רכיב הקול של \u2068Codex\u2069.', 'preparing');
+        setTask(name, 'run', 'voice');
+        status('voiceSetup', 'preparing');
         return;
       }
     }
     const mb = size => Math.max(1, Math.round(size / 1048576));
-    if (step === 'ready') setTask(name, 'done', 'מותקן');
-    else if (step === 'extracting') setTask(name, 'run', total + '%', total);
-    else if (step === 'verifying') setTask(name, 'run', 'בודק');
-    else if (step === 'downloading') setTask(name, 'run', total ? `${mb(bytes || 0)} / ${mb(total)} MB` : bytes ? `${mb(bytes)} MB` : 'מוריד', total ? Math.floor((bytes || 0) * 100 / total) : undefined);
-    else if (step === 'retrying') setTask(name, 'run', 'מנסה שוב');
-    else setTask(name, 'run', step === 'installing' ? 'מתקין' : 'מתחבר');
+    if (step === 'ready') setTask(name, 'done', 'installed');
+    else if (step === 'extracting') setTask(name, 'run', {key:'percent',percent:total}, total);
+    else if (step === 'verifying') setTask(name, 'run', 'checkingFiles');
+    else if (step === 'downloading') setTask(name, 'run', total || bytes
+      ? {key:'size', mb:mb(bytes || 0), size:total ? mb(total) : undefined} : 'downloading',
+      total ? Math.floor((bytes || 0) * 100 / total) : undefined);
+    else if (step === 'retrying') setTask(name, 'run', 'retrying');
+    else setTask(name, 'run', step === 'installing' ? 'installing' : 'connecting');
     status(preparationStep(name, step, bytes, total), 'preparing');
   }
   return {report, planned(foreground) {
@@ -78,13 +85,12 @@ function preparationProgress(selected, setTask, status) {
 // downloads and installs, before the list of selected assistants is known.
 function componentStep({phase,bytes,total,done}) {
   if (phase === 'downloading' && total)
-    return 'מורידים עדכון ליישום · ' + Math.min(99,Math.floor(100*bytes/total)) + '%\u200f';
-  if (phase === 'retrying') return 'ההורדה נקטעה. מנסים שוב אוטומטית.';
-  if (phase === 'verifying') return 'בודקים את קובצי העדכון.';
-  if (phase === 'verified') return 'מכינים את קובצי העדכון.';
-  if (phase === 'applying' && total)
-    return 'מתקינים את העדכון · ' + done.toLocaleString('he-IL') + ' מתוך ' + total.toLocaleString('he-IL') + ' קבצים';
-  return 'מכינים את עדכון היישום.';
+    return {key:'appDownload', percent:Math.min(99,Math.floor(100*bytes/total))};
+  if (phase === 'retrying') return 'appRetry';
+  if (phase === 'verifying') return 'appVerify';
+  if (phase === 'verified') return 'appVerified';
+  if (phase === 'applying' && total) return {key:'appInstall',count:done,total};
+  return 'appPrepare';
 }
 
 const diagnostics = require('./diagnostics.cjs');
@@ -109,6 +115,9 @@ async function post(route, body, token) {
 
 async function unlock() {
   clearIncompleteGitConfig();
+  const language = openingLanguage(app, fs);
+  process.env.EDITORLM_DESKTOP_LOCALE = language.current;
+  let temporaryLanguage = false;
   // Only an interactive first installation asks us to open the sign-in page.
   // This hint grants no account, OCR, browser or workspace authorization.
   const startFromSetup = process.platform === 'win32' && process.env.EDITORLM_SETUP_SIGN_IN === '1';
@@ -178,7 +187,7 @@ async function unlock() {
     preparationTimer = setTimeout(() => {
       if (preparingWorkspace && !reviewingTrust && !closing && phase === 'preparing') {
         startup?.mark('delayed');
-        status('ההכנה עדיין לא הסתיימה. אפשר להמשיך להמתין. אם אין התקדמות, הכפתור יפתח מחדש את EditorLM וינסה שוב.', 'workspaceFailed');
+        status('delayed', 'workspaceFailed');
       }
     }, 120000);
     if (!startup || !startupExtension) return;
@@ -192,7 +201,7 @@ async function unlock() {
       const broken = await incompleteBuiltinCache(app.getPath('userData'), startupExtension);
       if (broken && waiting() && !workbenchReady) {
         startup.mark('incompleteCatalog');
-        status('העורך לא זיהה את כל הרכיבים הדרושים. אפשר לפתוח אותו מחדש כדי לנסות שוב.', 'workspaceFailed');
+        status('incomplete', 'workspaceFailed');
       }
     }, 15000);
   }
@@ -242,7 +251,7 @@ async function unlock() {
     } catch { /* No saved installer. */ }
     return status;
   }
-  async function restartComponent(manifest, progress) {
+  async function restartComponent(manifest, progress, locale) {
     if (checkingUpdate || proposing) return 'offerChanged';
     checkingUpdate = true;
     try {
@@ -254,6 +263,7 @@ async function unlock() {
       };
       return await restartForComponents({
         ipcMain, signal:progress.signal, current, folder:componentState?.folder,
+        restartWarning:updateText(locale,'restartFailed'),
         editors:() => BrowserWindow.getAllWindows().filter(win => !win.isDestroyed() &&
           !win.webContents.isDestroyed() && /\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL())),
         verify:async () => {
@@ -265,7 +275,7 @@ async function unlock() {
       });
     } finally { checkingUpdate = false; }
   }
-  async function offerBase({download = false, progress:openedProgress} = {}) {
+  async function offerBase({download = false, progress:openedProgress, locale = language.current} = {}) {
     if (!download || preparingWorkspace || !workbenchReady || proposing || closing || !base) { openedProgress?.close(); return; }
     const release = session?.lease?.releases?.[platform];
     if (!updateStatus({base, release, platform}).availableVersion) { openedProgress?.close(); return; }
@@ -285,7 +295,7 @@ async function unlock() {
       progress = undefined;
     }
     try {
-      if (!progress) progress = showUpdateProgress({version:release.version, bytes:release.bytes, unsigned:platform === 'windows' && release.signatureStatus === 'unsigned'});
+      if (!progress) progress = showUpdateProgress({locale, version:release.version, bytes:release.bytes, unsigned:platform === 'windows' && release.signatureStatus === 'unsigned'});
       const wait = operation => waitForUpdateStep(progress.signal, operation);
       await wait(progress.ready);
       progress.signal.throwIfAborted();
@@ -302,10 +312,8 @@ async function unlock() {
       }
       progress.window?.flashFrame?.(true);
       const confirmed = await wait(dialog.showMessageBox(progress.window, { type:'question',
-        buttons:['שמירה, יציאה והתקנה','מאוחר יותר','הצגה בתיקייה'], cancelId:1,
-        message:'מתקין העדכון מוכן. להתקין עכשיו?', detail:windows
-          ? 'העבודה תישמר. ייתכן שתופיע בקשת אישור של Windows. העורך ייסגר רק לאחר פתיחת המתקין. בסיום ההתקנה הוא ייפתח מחדש.'
-          : 'העבודה תישמר בכל החלונות. העורך ייסגר, העדכון יותקן בחשבון המשתמש שלך והעורך ייפתח מחדש אוטומטית. אם השמירה לא תושלם, העורך יישאר פתוח.' }));
+        buttons:[updateText(locale,'saveInstall'),updateText(locale,'later'),updateText(locale,'reveal')], cancelId:1,
+        message:updateText(locale,'installNow'), detail:updateText(locale,windows ? 'installWindows' : 'installMac') }));
       if (!progress.window?.isDestroyed?.()) progress.window?.flashFrame?.(false);
       if (confirmed.response === 2) shell.showItemInFolder(file);
       if (confirmed.response === 0) {
@@ -392,7 +400,7 @@ async function unlock() {
         if (progress && !progress.window?.isDestroyed?.()) {
           finish(timedOut ? 'windowsTimeout' : verified ? 'installerFailed' : 'failed');
         } else {
-          void dialog.showMessageBox({type:'warning', message:'העדכון לא הושלם. אפשר לנסות שוב דרך העורך.'});
+          void dialog.showMessageBox({type:'warning', message:updateText(locale,'incomplete')});
         }
       }
     } finally {
@@ -400,7 +408,7 @@ async function unlock() {
       progress?.close();
     }
   }
-  let phase = 'initial', message = 'הכניסה לחשבון מתבצעת בדפדפן. לאחר אימות המנוי, העורך ייפתח במחשב הזה.';
+  let phase = 'initial', message = 'welcome';
   // Short task list for the preparation screen: bundled tools, each agent, then the project.
   let tasks;
   function setTask(name, state, detail, percent) {
@@ -435,14 +443,20 @@ async function unlock() {
     if (showingDiagnostics) return;
     showingDiagnostics = true;
     setupOrder();
-    try { await showDiagnostics(); }
+    try { await showDiagnostics(language.current); }
     finally { showingDiagnostics = false; setupOrder(); }
   }
   function status(value, nextPhase = phase) {
     phase = nextPhase;
     message = value;
     setupOrder();
-    if (screen && !screen.isDestroyed()) screen.webContents.send('editorlm:account-status', value, phase, tasks, selective);
+    if (!screen || screen.isDestroyed()) return;
+    const render = token => accountText(language.current, token);
+    const rows = tasks?.map(task => ({
+      name: task.label ? render(task.label) : task.name,
+      state: task.state, detail: task.detail && render(task.detail), percent: task.percent
+    }));
+    screen.webContents.send('editorlm:account-status', render(value), phase, rows, selective, language.current, temporaryLanguage);
   }
   function show() {
     if (screen && !screen.isDestroyed()) {
@@ -450,7 +464,7 @@ async function unlock() {
       setupOrder();
       return;
     }
-    screen = new BrowserWindow({ title: 'EditorLM', width: 626, height: 440, useContentSize: true, minWidth: 440, minHeight: 365, show: false, autoHideMenuBar: true,
+    screen = new BrowserWindow({ title: 'EditorLM · Desktop', width: 626, height: 440, useContentSize: true, minWidth: 440, minHeight: 365, show: false, autoHideMenuBar: true,
       icon: path.join(__dirname, 'account-mark.png'),
       webPreferences: { partition: 'editorlm-account', preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
     screen.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -537,11 +551,11 @@ async function unlock() {
     if (!closing || saving || quitting) return;
     saving = true;
     try {
-      status('אם תופיע בקשת שמירה, יש לבחור היכן לשמור את המסמך.', 'saving');
+      status('chooseFile', 'saving');
       const editors = BrowserWindow.getAllWindows().filter(win => win !== screen &&
         /\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL()));
       if (!await saveBeforeLock(ipcMain, editors)) {
-        status('השמירה לא הושלמה. העריכות נשארו פתוחות. אפשר לנסות לשמור שוב או לחדש את המנוי ולחזור למסמך.', 'saveFailed');
+        status('savePending', 'saveFailed');
         return;
       }
       if (!closing) return;
@@ -549,7 +563,7 @@ async function unlock() {
       app.quit(); // Let Code - OSS flush backups, stop agents and handle its normal shutdown veto.
       setTimeout(() => {
         if (BrowserWindow.getAllWindows().some(win => win !== screen)) quitting = false;
-        if (closing && !quitting) { show(); status('סגירת העורך ממתינה. אפשר לנסות שוב או לחדש את המנוי.', 'saveFailed'); }
+        if (closing && !quitting) { show(); status('closePending', 'saveFailed'); }
       }, 5000).unref();
     } finally { saving = false; }
   }
@@ -598,10 +612,10 @@ async function unlock() {
         if (session) delete session.lease;
         if (err.status === 401) session = undefined;
         persist();
-        status(err.status === 403 ? 'אין מנוי פעיל. אפשר לחדש באתר החשבון ולבדוק שוב.' : 'כדי לפתוח את סביבת העבודה, יש לאמת שוב את החשבון בדפדפן.', err.status === 403 ? 'subscription' : 'signIn');
+        status(err.status === 403 ? 'noPlan' : 'reauthenticate', err.status === 403 ? 'subscription' : 'signIn');
       } else {
         record('account_unavailable');
-        status('שירות החשבון אינו זמין כרגע. בדוק את החיבור ונסה שוב.', 'unavailable');
+        status('offline', 'unavailable');
       }
     }
     const until = expiry();
@@ -616,7 +630,7 @@ async function unlock() {
     }
     if (!admitted) {
       if (base && ![1, 2].includes(session.starterConsentVersion)) {
-        status('כדי להכין את סביבת העבודה במחשב הזה, נדרש אישור חד־פעמי.', 'starterConsent');
+        status('oneTime', 'starterConsent');
         show(); return;
       }
       startup?.mark('authorized');
@@ -689,8 +703,8 @@ async function unlock() {
         delete process.env.EDITORLM_DESKTOP_COPILOT_VERSION;
         let agentNames = ['Codex', 'Claude Code'];
         try { const listed = JSON.parse(fs.readFileSync(catalog, 'utf8')); if (Array.isArray(listed) && listed.every(item => typeof item?.name === 'string')) agentNames = listed.filter(item => wantsPackage(selected, item.id)).map(item => item.name); } catch {}
-        tasks = [{name:'קריאת מסמכים וזיהוי טקסט', state:'done'}, ...agentNames.map(name => ({name, state:'wait'})), ...(wantCopilot ? [{name:'Copilot', state:'wait'}] : []), {name:editorOpeningTask, state:'wait', detail:'בסיום ההכנה'}];
-        status('בודקים את הרכיבים המותקנים.', 'preparing');
+        tasks = [{label:'documentsTask', state:'done'}, ...agentNames.map(name => ({name, state:'wait'})), ...(wantCopilot ? [{name:'Copilot', state:'wait'}] : []), {name:editorOpeningTask, label:editorOpeningTask, state:'wait', detail:'afterSetup'}];
+        status('loading', 'preparing');
         show();
         try {
           // A damaged optional built-in must not block other explicit choices.
@@ -706,8 +720,8 @@ async function unlock() {
           if (copilotVersion) {
             process.env.EDITORLM_DESKTOP_COPILOT_VERSION = copilotVersion;
             if (wantCopilot) {
-              setTask('Copilot', 'done', 'מותקן');
-              status('בודקים את הרכיבים המותקנים.', 'preparing');
+              setTask('Copilot', 'done', 'installed');
+              status('loading', 'preparing');
             }
           }
           startup?.mark('agentPlan');
@@ -750,8 +764,8 @@ async function unlock() {
             });
           }
           for (const id of plan.deferred) {
-            if (id === 'openai.chatgpt') setTask('Codex', 'wait', 'יותקן ברקע');
-            if (id === 'anthropic.claude-code') setTask('Claude Code', 'wait', 'יותקן ברקע');
+            if (id === 'openai.chatgpt') setTask('Codex', 'wait', 'inBackground');
+            if (id === 'anthropic.claude-code') setTask('Claude Code', 'wait', 'inBackground');
           }
           if (!peer) {
             if (plan.foreground.length) await prepareAgents({...options, ids:plan.foreground,
@@ -776,12 +790,12 @@ async function unlock() {
           for (const task of tasks || []) if ((agentNames.includes(task.name) || task.name === 'Copilot') && task.state !== 'done')
             Object.assign(task, {state:'failed', detail:undefined, percent:undefined});
           startup?.mark('failed');
-          status(preparationMessage(error), 'prepareFailed');
+          status(preparationMessageKey(error), 'prepareFailed');
           return;
         }
-        if (!expiry() || expiry() <= Date.now()) { status('נדרש אימות מנוי מחודש לפני הכניסה לעורך.', 'unavailable'); return; }
+        if (!expiry() || expiry() <= Date.now()) { status('checkAgainNeeded', 'unavailable'); return; }
       }
-      await startBroker(path.dirname(file), async action => {
+      await startBroker(path.dirname(file), async (action, requestLocale = language.current) => {
         const startupRequest = startupAction(action);
         if (startupRequest) return preferences?.request(startupRequest);
         if (agentAction(action)) return preferences?.busy() ? undefined : additions?.request(action);
@@ -795,8 +809,8 @@ async function unlock() {
           if (action === '/workspace-chat') {
             startup?.mark('chat');
             if (!reviewingTrust && phase === 'preparing') {
-              setTask(editorOpeningTask, 'run', 'פותחים שיחה');
-              status('פותחים את חלון השיחה. אין צורך ללחוץ על דבר.', 'preparing');
+              setTask(editorOpeningTask, 'run', 'openingChat');
+              status('chatStarting', 'preparing');
             }
           } else if (action === '/workspace-ready') {
             record('workspace_ready');
@@ -821,7 +835,7 @@ async function unlock() {
               record('project_setup_failed');
               startup?.mark('failed');
               clearTimeout(preparationTimer);
-              status('הכנת סביבת העבודה נעצרה. אפשר לפתוח מחדש את EditorLM כדי לנסות שוב.', 'workspaceFailed');
+              status('setupStopped', 'workspaceFailed');
             } else {
               startPreparationTimer();
               setTask(editorOpeningTask, 'run');
@@ -832,7 +846,7 @@ async function unlock() {
         }
         if (action === '/diagnostics') {
           if (downloadProgress()?.phase === 'waitingWindows') record('update_windows_waiting');
-          void showDiagnostics(app.getLocale());
+          void showDiagnostics(requestLocale);
           return {opened:true};
         }
         const issue = diagnostics.issueCode(action);
@@ -860,9 +874,9 @@ async function unlock() {
           // A dismissed result can be reopened without fetching the update again.
           // The broker may only show the choice. A native button owns the restart.
           const manifest = componentOffer();
-          const progress = showUpdateProgress({version:manifest.version, bytes:manifest.bytes, unsigned:false});
+          const progress = showUpdateProgress({locale:requestLocale, version:manifest.version, bytes:manifest.bytes, unsigned:false});
           void progress.ready.then(() => {
-            progress.finish('componentReady', undefined, () => restartComponent(manifest, progress));
+            progress.finish('componentReady', undefined, () => restartComponent(manifest, progress, requestLocale));
           }).catch(() => progress.close());
           return {opened:true};
         }
@@ -886,7 +900,7 @@ async function unlock() {
           const installerReady=expiry() > Date.now() && initial.installerReady;
           let progress;
           try {
-            progress=showUpdateProgress({version:initial.availableVersion||base,bytes:initial.componentUpdate?0:cached?.bytes||0,
+            progress=showUpdateProgress({locale:requestLocale, version:initial.availableVersion||base,bytes:initial.componentUpdate?0:cached?.bytes||0,
               unsigned:platform==='windows'&&!initial.componentUpdate&&cached?.signatureStatus==='unsigned',phase:installerReady?'verifying':'checking'});
           } catch (error) {
             record('update_failed');
@@ -899,7 +913,7 @@ async function unlock() {
           void (async()=>{
             await waitForUpdateStep(progress.signal, progress.ready);
             if(progress.signal.aborted)return;
-            if(installerReady) await offerBase({download:true,progress});
+            if(installerReady) await offerBase({download:true,progress,locale:requestLocale});
             else {
               const result=await waitForUpdateStep(progress.signal, inspect());
               if(progress.signal.aborted)return;
@@ -914,8 +928,8 @@ async function unlock() {
                   access:session.accessToken, manifest, signal:progress.signal, report:progress.update}));
                 progress.signal.throwIfAborted();
                 stagedComponentHash=manifest.sha256;
-                progress.finish('componentReady', undefined, () => restartComponent(manifest, progress));
-              } else if(result.state==='available') await offerBase({download:true,progress});
+                progress.finish('componentReady', undefined, () => restartComponent(manifest, progress, requestLocale));
+              } else if(result.state==='available') await offerBase({download:true,progress,locale:requestLocale});
               else progress.finish(result.state==='current'?'current':'unavailable');
             }
           })().catch(()=>{
@@ -924,7 +938,7 @@ async function unlock() {
             if(!cancelled){
               record('update_failed');
               if(progress.signal.reason?.message==='update_window_unavailable') record('update_window_failed');
-              void dialog.showMessageBox({type:'warning',message:'לא ניתן לפתוח את ההורדה. נסה שוב.'});
+              void dialog.showMessageBox({type:'warning',message:updateText(requestLocale,'cannotOpen')});
             }
           }).finally(()=>{checkingUpdate=false;});
           return {state:'downloading',currentVersion:base,busy:true};
@@ -1021,14 +1035,14 @@ async function unlock() {
   }
   function run(action) {
     if (pending) return pending;
-    pending = Promise.resolve().then(action).catch(() => status('הפעולה נכשלה. אפשר לנסות שוב.', 'failed')).finally(() => { pending = undefined; });
+    pending = Promise.resolve().then(action).catch(() => status('actionFailed', 'failed')).finally(() => { pending = undefined; });
     return pending;
   }
-  const expired = 'קישור הכניסה פג. אפשר לפתוח דף כניסה חדש ולהמשיך.';
+  const expired = 'expired';
   let signInTimer;
   async function start() {
-    if (!safeStorage.isEncryptionAvailable()) { status('האחסון המאובטח של המחשב אינו זמין. נסה שוב או שלח דוח תקלה.', 'loginFailed'); return; }
-    status('דף הכניסה לחשבון EditorLM ייפתח בדפדפן שלך.', 'openingBrowser');
+    if (!safeStorage.isEncryptionAvailable()) { status('secureStorage', 'loginFailed'); return; }
+    status('opening', 'openingBrowser');
     const previous = challenge;
     try {
       // Consent consumes the browser link even if the OS never delivers the return.
@@ -1036,20 +1050,20 @@ async function unlock() {
       if (!previous || previous.opened || Date.now() >= previous.deadline) {
         const state = randomBytes(32).toString('hex'), verifier = randomBytes(48).toString('base64url');
         const result = await post('/api/desktop/start', { state, challenge: createHash('sha256').update(verifier).digest('base64url'),
-          callback_uri: callback, locale: 'he' });
+          callback_uri: callback, locale: 'en' });
         if (challenge !== previous) return; // A valid return arrived while retrying.
         const url = new URL(result.url);
         if (url.origin !== config.origin || url.pathname !== '/auth/connect' || url.searchParams.get('state') !== state) throw Error('Wrong login return');
         challenge = { state, verifier, url: url.href, deadline: Date.now() + 900000 };
       }
     } catch {
-      if (challenge === previous) status('לא הצלחנו להגיע לדף הכניסה. בדוק את החיבור לאינטרנט ונסה שוב.', 'loginFailed');
+      if (challenge === previous) status('cannotConnect', 'loginFailed');
       return;
     }
     const attempt = challenge;
     // Match the short public window label shown by DesktopSignIn.view.
     const windowLabel = attempt.state.slice(0, 8).toUpperCase();
-    status(`בזמן הכניסה בדפדפן, ודא שמזהה החלון הוא \u2066${windowLabel}\u2069. אם תתבקש, אשר את פתיחת EditorLM.`, 'browser');
+    status({key:'verifyWindow',window:windowLabel}, 'browser');
     attempt.opened = true;
     clearTimeout(signInTimer);
     signInTimer = setTimeout(() => {
@@ -1062,7 +1076,7 @@ async function unlock() {
       if (challenge !== attempt) return;
       clearTimeout(signInTimer);
       attempt.opened = false;
-      status('הדפדפן לא נפתח. ודא שמוגדר דפדפן ברירת מחדל במחשב ונסה שוב.', 'loginFailed');
+      status('noBrowser', 'loginFailed');
     };
     // A protocol callback must be able to complete even while the OS is launching the browser.
     try { void Promise.resolve(shell.openExternal(attempt.url)).catch(failed); }
@@ -1079,13 +1093,13 @@ async function unlock() {
     }
     challenge = undefined;
     const finish = async () => {
-      status('לאחר האימות, סביבת העבודה תיפתח במחשב הזה.', 'checking');
+      status('afterCheck', 'checking');
       let user;
       try {
         user = await post('/api/desktop/redeem', { state, verifier, code: proof[2] });
         if (!user.userId || !user.accessToken || !user.refreshToken || !(user.expiresIn > 0)) throw Error('Invalid session');
       } catch (err) {
-        status(err.status === 410 ? expired : 'החיבור לחשבון נקטע. בדוק את החיבור לאינטרנט ונסה להיכנס שוב.', 'loginFailed');
+        status(err.status === 410 ? expired : 'connectionLost', 'loginFailed');
         return;
       }
       session = { starterConsentVersion: 2, firstAgent:chosen?.[0] || firstAgent,
@@ -1107,6 +1121,14 @@ async function unlock() {
   powerMonitor.on('resume', () => { suspend(); run(check); });
   ipcMain.on('editorlm:account-action', (event, action) => {
     if (!screen || event.senderFrame !== screen.webContents.mainFrame) return;
+    if (typeof action === 'string' && action.startsWith('locale:')) {
+      const locale = action.slice(7);
+      if (!isLocale(locale)) return;
+      temporaryLanguage = !language.choose(locale);
+      process.env.EDITORLM_DESKTOP_LOCALE = language.current;
+      status(message);
+      return;
+    }
     if (selective && !session && ['initial','signIn'].includes(phase) && typeof action === 'string' && action.startsWith('agents:')) {
       const selection = selectedAgents(action.slice(7));
       if (selection) chosen = selection;
@@ -1125,12 +1147,12 @@ async function unlock() {
     if (action === 'account') run(() => shell.openExternal(config.origin + '/account'));
   });
   const openSignIn = startFromSetup && !session && !fs.existsSync(file) && !process.argv.some(evidenceUrl);
-  if (openSignIn) status('דף הכניסה לחשבון EditorLM ייפתח בדפדפן שלך.', 'openingBrowser');
-  else status(session ? 'בודקים את החשבון ומכינים את סביבת העבודה…' : message, session ? 'checking' : 'initial');
+  if (openSignIn) status('opening', 'openingBrowser');
+  else status(session ? 'checkAccount' : message, session ? 'checking' : 'initial');
   show(); // Paint before account/network checks or first-run preparation.
   if (base && platform === 'macos' && macUpdate.takeFailure(app.getPath('userData'))) {
     record('update_failed');
-    void dialog.showMessageBox(screen,{type:'warning',message:'העדכון לא הושלם. אפשר לנסות שוב מתוך העורך.'});
+    void dialog.showMessageBox(screen,{type:'warning',message:updateText(language.current,'incomplete')});
   }
   if (returnedFromUpdate) {
     screen.focus();

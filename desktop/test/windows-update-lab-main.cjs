@@ -23,7 +23,7 @@ const settings = JSON.parse(fs.readFileSync(join(root,'lab.json'),'utf8'));
 const {origin} = require('./editorlm-access/deployment.json');
 if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || origin !== settings.origin ||
     require.cache[require.resolve('./editorlm-access/gate.cjs')]) throw Error('Unexpected lab configuration');
-const {repeatId,watchPreparation}=require('./lab-startup.cjs');
+const {repeatId,watchPreparation,installButtons}=require('./lab-startup.cjs');
 const ordinal=process.env.EDITORLM_LAB_REPEAT;
 const name=repeatId(stage,ordinal);
 if (ordinal && !settings.measureStartup) throw Error('Unexpected repeat');
@@ -90,8 +90,8 @@ handoff.openWindowsUpdate = async (candidate, sha256, options) => {
 };
 dialog.showMessageBox = async (parent, options) => {
   const fromProgress = /\/update\.html(?:[?#]|$)/.test(parent?.webContents?.getURL() || '');
-  if (!fromProgress || options?.buttons?.[0] !== 'שמירה, יציאה והתקנה' ||
-      options?.buttons?.[1] !== 'מאוחר יותר' || options.cancelId !== 1 || ++offers > 3 ||
+  if (!fromProgress || !installButtons(options?.buttons) ||
+      options.cancelId !== 1 || ++offers > 3 ||
       handoff.openWindowsUpdate !== inert || !/^ZoneId=3\s*$/mi.test(fs.readFileSync(file+':Zone.Identifier','utf8'))) {
     invalid('unexpected-dialog');return {response:1};
   }

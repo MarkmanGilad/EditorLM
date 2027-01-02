@@ -14,12 +14,30 @@ function repeatId(phase, value) {
 // while other components load: count it only when it is actually running.
 function openingLabel(doc) {
   if (doc.visibilityState !== 'visible' || doc.body?.dataset.phase !== 'preparing') return false;
+  // This function is serialized for the renderer, including the unlocalized
+  // baseline. Match one known visible label in the actual page language.
+  const labels={ar:'فتح المحرّر ونافذة الدردشة',en:'Opening the editor and chat',
+    es:'Apertura del editor y del chat',fr:'Ouverture de l’éditeur et du chat',he:'פתיחת העורך וחלון השיחה'};
+  const locale=doc.documentElement?.lang || 'he';
+  if (!Object.hasOwn(labels,locale)) return false;
   return [...doc.querySelectorAll('#tasks li[data-state="run"] .name')].some(element=>{
-    if (element.textContent.trim() !== 'פתיחת העורך וחלון השיחה' ||
+    if (element.textContent.trim() !== labels[locale] ||
         !element.checkVisibility({opacityProperty:true,visibilityProperty:true})) return false;
     const r=element.getBoundingClientRect();
     return r.width>0 && r.height>0 && element.contains(doc.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
   });
+}
+
+// The automated lab may interact only with the precise three-button
+// installer offer. Reject missing, reordered or mixed-language controls.
+function installButtons(buttons) {
+  return Array.isArray(buttons) && buttons.length===3 && [
+    ['الحفظ والخروج والتثبيت','لاحقًا','إظهار في المجلّد'],
+    ['Save, quit and install','Later','Show in folder'],
+    ['Guardar, salir e instalar','Más tarde','Mostrar en la carpeta'],
+    ['Enregistrer, quitter et installer','Plus tard','Afficher dans le dossier'],
+    ['שמירה, יציאה והתקנה','מאוחר יותר','הצגה בתיקייה']
+  ].some(row=>row.every((label,i)=>label===buttons[i]));
 }
 
 function watchPreparation(win,note) {
@@ -109,4 +127,4 @@ function aggregate(runs,phase) {
     processToUsableMs:describe(rows,'processToUsableMs'),openingWaitMs:describe(rows,'openingWaitMs'),
     editorToReadyMs:describe(rows,'editorToReadyMs'),peakMainKiB:describe(rows,'peakMainKiB'),rows};
 }
-module.exports={repetitions,repeatId,openingLabel,watchPreparation,timings,aggregate};
+module.exports={repetitions,repeatId,openingLabel,installButtons,watchPreparation,timings,aggregate};

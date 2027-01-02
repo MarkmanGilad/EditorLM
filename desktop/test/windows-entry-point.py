@@ -19,7 +19,7 @@ class TestApp{
             // Stand in for the short interval between CreateProcess and Electron's title.
             Thread.Sleep(160);
             using (var window = new Form()) {
-                window.Text = "\u05d7\u05e9\u05d1\u05d5\u05df EditorLM Desktop";
+                window.Text = "EditorLM \u00b7 Desktop";
                 window.ShowInTaskbar = false;
                 var handle = window.Handle;
                 Thread.Sleep(360);

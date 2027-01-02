@@ -250,10 +250,14 @@ def stage_source(target, diagnostic, journey=False):
         length = header.pop("baseBytes")
         ensure(type(length) is int and 0 <= length < 1_000_000 and inputs["forward"] == (length == 0))
         ensure(not (target/"baseline").exists() and (target/"desktop/test/registration-client.cjs").is_file())
-        files = {name+".cjs" for name in ("gate", "agent-selection", "updates", "lease", "update-status", "manual-update")}
+        common = {name+".cjs" for name in ("gate", "agent-selection", "updates", "lease", "update-status", "manual-update")}
+        localized = common | {"languages.js", "entry-locale.cjs", "account-text.js", "update-text.js", "package.json"}
+        checked = 0
         if length:
             data = sys.stdin.buffer.read(length)
             ensure(len(data) == length)
+            files = set(inputs["basePins"])
+            ensure(files == common or files == localized)
             expected = {"baseline/desktop/access/"+name for name in files}
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 ensure(archive.comment == base.encode())
@@ -270,13 +274,16 @@ def stage_source(target, diagnostic, journey=False):
                 ensure(not expected)
         for group, root in (("basePins", target/"baseline" if length else target), ("targetPins", target)):
             pins = inputs.pop(group)
+            gate = (root/"desktop/access/gate.cjs").read_text(encoding="utf-8-sig")
+            files = localized if "./entry-locale.cjs" in gate else common
             ensure(set(pins) == files)
             for name in files:
                 text = (root/"desktop/access"/name).read_text(encoding="utf-8-sig")
                 ensure(hashlib.sha256(text.encode()).hexdigest() == pins[name])
+                checked += 1
         ensure(set(inputs) == {"forward", "baseRevision", "productRevision", "base", "target",
                                "installerBytes", "installerSha256", "vsixSha256"})
-        STATE.update(baseRevision=base, productRevision=current, checkedSourceFiles=len(files)*2)
+        STATE.update(baseRevision=base, productRevision=current, checkedSourceFiles=checked)
     if diagnostic:
         (target/"scripts/test-desktop-registration.cjs").write_bytes(base64.b64decode(header["fixture"], validate=True))
     else:

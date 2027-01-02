@@ -485,7 +485,10 @@ def verify_editor_adaptations(payload, target):
         if product["checksums"].get(relative) != checksum:
             raise ValueError("Review staged editor checksum " + relative)
     for asset in ("agents.json", "codex-audio.json", "codex-engine.cjs", "prepare-agents.cjs", "agent-selection.cjs",
-                  "gate.cjs", "session-broker.cjs", "account.html", "account.js", "account.css",
+                  "gate.cjs", "session-broker.cjs", "entry-locale.cjs", "languages.js", "package.json",
+                  "account.html", "account.js", "account.css", "account-text.js", "preload.cjs",
+                  "update.html", "update.js", "update.css", "update-text.js", "update-preload.cjs",
+                  "diagnostics.cjs", "diagnostic-text.cjs", "save-before-lock.cjs", "workbench-save.js",
                   "updates.cjs", "update-progress.cjs", "builtin-cache.cjs", "startup-timing.cjs"):
         if (app / "out/editorlm-access" / asset).read_bytes() != (HERE / "access" / asset).read_bytes():
             raise ValueError("Review the staged launcher files: " + asset)

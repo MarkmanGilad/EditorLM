@@ -88,8 +88,8 @@ test('gate posts only the previewed JSON without account headers or redirects af
   const config={origin:'https://qa.invalid'};
   let done;
   const scope={
-    config,path,AbortSignal,session:{accessToken:marker,userId:marker},admitted:true,closing:false,
-    base:'2.8.0',componentState:{version:'2.8.1'},app:{getAppPath:()=>marker,getPath:()=>marker,getLocale:()=>'en-US'},
+    config,path,AbortSignal,requestLocale:'en',session:{accessToken:marker,userId:marker},admitted:true,closing:false,
+    base:'2.8.0',componentState:{version:'2.8.1'},app:{getAppPath:()=>marker,getPath:()=>marker},
     downloadProgress:()=>({phase:'waitingWindows'}),
     diagnostics:{...diagnostics,collect:async opts=>({...fixture(),events:opts.events,credentials:marker}),
       diagnosticAction:args=>{const show=diagnostics.diagnosticAction(args);return locale=>{done=show(locale);};}},
@@ -134,8 +134,8 @@ test('invalid fixed fields stop before the receiver without rendering raw errors
 test('the short privacy rule precedes optional details, exact save and explicit send in both languages',async t=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'editorlm-minimal-report-'));
   t.after(()=>fs.rm(dir,{recursive:true,force:true}));
-  for(const locale of ['he-IL','en-US']){
-    const he=locale==='he-IL', preview=[], file=path.join(dir,locale+'.json');
+  for(const locale of ['he','en']){
+    const he=locale==='he', preview=[], file=path.join(dir,locale+'.json');
     const input=contaminated(),sent=[],answers=[];
     let saveFailed=false;
     const show=diagnosticAction({collectReport:async()=>input,send:async body=>{
@@ -187,8 +187,8 @@ test('support distinguishes a Windows wait from an install failure and falls bac
   const report = fixture({components:'2.7.32',events:[
     {time:1,code:'startup'},{time:2,code:'update_wait_cancelled'}
   ]});
-  assert.match(summary(report),/ההמתנה לפתיחת המתקין בוטלה/);
-  assert.doesNotMatch(summary(report),/עדכון נכשל/);
+  assert.match(summary(report,'he'),/ההמתנה לפתיחת המתקין בוטלה/);
+  assert.doesNotMatch(summary(report,'he'),/עדכון נכשל/);
   assert.equal(issueCode('/issue-update_wait_cancelled'),undefined);
   const sent = [];
   const result = await sendReport(report, async body => {
@@ -213,8 +213,8 @@ test('Codex timeout and registration stay distinct locally, with only the existi
   const {agentFailureCode,sendReport,summary,issueCode}=require('../access/diagnostics.cjs');
   const codes=['agent_engine_timeout','agent_registration'];
   const report=fixture({components:'2.7.65',events:codes.map((code,i)=>({time:i,code:agentFailureCode(code)}))});
-  assert.match(summary(report),/בדיקת הפעלת Codex/);
-  assert.match(summary(report),/רישום הסוכן/);
+  assert.match(summary(report,'he'),/בדיקת הפעלת Codex/);
+  assert.match(summary(report,'he'),/רישום הסוכן/);
   for(const code of codes)assert.equal(issueCode('/issue-'+code),undefined);
   for(const invalid of [undefined,{},'__proto__','private.docx','agent_engine_timeout/private'])
     assert.equal(agentFailureCode(invalid),'agent_install_failed');
@@ -232,7 +232,7 @@ test('issue routes accept only fixed classifications without filenames, messages
   assert.equal(issueCode('/issue-source_pdf_failed'),'source_pdf_failed');
   for(const value of ['/issue-private.docx','/issue-source_locked#name','/issue-__proto__','/issue-toString','/issue-source_locked?x=1'])
     assert.equal(issueCode(value),undefined);
-  const text=summary({components:'2.7.26',platform:'windows',events:[{code:'source_ocr_failed',path:'sensitive'}]});
+  const text=summary({components:'2.7.26',platform:'windows',events:[{code:'source_ocr_failed',path:'sensitive'}]},'he');
   assert.match(text,/זיהוי טקסט/);
   assert.doesNotMatch(text,/sensitive/);
 });
@@ -295,9 +295,46 @@ test('preview, confirmed send and local fallback use identical minimized data', 
     if(fail) throw Error();
     return {supportNumber:'ELM-AAAA-BBBB'};
   }});
-  answers.push(2);await show();assert.equal(sent,0);
-  answers.push(0,0);await show();assert.equal(sent,1);
-  fail=true;answers.push(0,0);await show();
+  answers.push(2);await show('he');assert.equal(sent,0);
+  answers.push(0,0);await show('he');assert.equal(sent,1);
+  fail=true;answers.push(0,0);await show('he');
   assert.equal(sent,2);assert.deepEqual(JSON.parse(await fs.readFile(file)),report);
   assert.deepEqual(previews,[report,report,report]);
+});
+
+test('reports without an explicit supported code use the English confirmation', async () => {
+  const {messages,approval} = require('../access/diagnostic-text.cjs');
+  const ask = diagnosticAction({collectReport:async()=>fixture(),dialog:{showMessageBox:async box=>{
+    assert.equal(box.message,approval('en').message);
+    assert.equal(box.buttons[2],messages.cancel.en);
+    return {response:2};
+  }},send:async()=>assert.fail('No send requested')});
+  for (const input of [undefined,'he-IL','ar-SY','es_ES','FR','']) await ask(input);
+});
+
+test('all five UI choices retain the reviewed privacy notice and cancel default without reporting a locale', async () => {
+  const {locales} = require('../access/languages.js');
+  const {messages} = require('../access/diagnostic-text.cjs');
+  for (const locale of locales) {
+    const boxes=[], sent=[], answers=[2,3,2,3,0];
+    const show = diagnosticAction({collectReport:async()=>contaminated(),dialog:{
+      showMessageBox:async box=>{boxes.push(box); return {response:answers.shift()};}
+    },send:async body=>{sent.push(body);return {supportNumber:'ELM-AAAA-BBBB'};}});
+    await show(locale);
+    assert.equal(sent.length,0);
+    assert.equal(boxes[0].defaultId,2);
+    assert.equal(boxes[0].cancelId,2);
+    assert.equal(boxes[0].buttons[2],messages.cancel[locale]);
+    assert.match(boxes[0].detail,locale==='he' ? /טכני בלבד/ : /technical data only/);
+    if (locale!=='he' && locale!=='en') assert.ok(boxes[0].message.includes(messages.englishReview[locale]));
+    await show(locale);
+    assert.equal(sent.length,0);
+    assert.ok(boxes[2].message.includes(messages.source_locked[locale]));
+    assert.deepEqual(JSON.parse(boxes[2].detail),minimized());
+    await show(locale);
+    assert.deepEqual(sent,[minimized()]);
+    assert.equal(boxes.at(-1).detail,'ELM-AAAA-BBBB');
+    assert.equal(boxes.at(-1).message,messages.received[locale]);
+    assert.ok(!JSON.stringify(boxes).includes(marker));
+  }
 });

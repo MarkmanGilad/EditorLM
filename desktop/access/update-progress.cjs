@@ -1,6 +1,7 @@
 'use strict';
 const {BrowserWindow, ipcMain} = require('electron');
 const path = require('node:path');
+const {format} = require('./update-text.js');
 
 let activeDownload;
 function downloadProgress() {
@@ -12,7 +13,7 @@ function revealDownload() {
   return true;
 }
 
-function showUpdateProgress({version, bytes, unsigned, phase='connecting'}) {
+function showUpdateProgress({version, bytes, unsigned, phase='connecting', locale='en'}) {
   // A previous result can be left open for reading. Never make it the
   // parent of a retry or leave a second result window in Alt+Tab.
   activeDownload?.dismissResult();
@@ -23,14 +24,14 @@ function showUpdateProgress({version, bytes, unsigned, phase='connecting'}) {
   const isEditor = win => win && !win.isDestroyed() && /\/workbench\.html(?:[?#]|$)/.test(win.webContents.getURL());
   const focused = BrowserWindow.getFocusedWindow?.();
   const parent = isEditor(focused) ? focused : BrowserWindow.getAllWindows?.().find(isEditor);
-  const window = new BrowserWindow({title:'עדכון EditorLM',width:490,height:330,useContentSize:true,
+  const window = new BrowserWindow({title:format(locale,'title'),width:490,height:330,useContentSize:true,
     ...(parent ? {parent} : {}),
     minWidth:400,minHeight:290,show:true,autoHideMenuBar:true,
     icon:path.join(__dirname,'account-mark.png'),
     // Code - OSS restricts file: in its default workbench session. Keep this
     // app-owned view isolated, just like the account screen, without sharing cookies.
     webPreferences:{partition:'editorlm-update',preload:path.join(__dirname,'update-preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false}});
-  let state = {version, total:bytes, bytes:0, unsigned, phase};
+  let state = {version, total:bytes, bytes:0, unsigned, phase, locale};
   let revealFile, restartAction;
   // Only the explicit Download action creates this window. Keep the consent
   // prompt over its owner and give the desktop back to native dialogs before

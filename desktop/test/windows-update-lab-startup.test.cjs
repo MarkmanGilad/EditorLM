@@ -1,7 +1,8 @@
 'use strict';
 const assert=require('node:assert/strict');
 const test=require('node:test');
-const {repeatId, openingLabel, timings, aggregate}=require('./windows-update-lab-startup.cjs');
+const {repeatId, openingLabel, installButtons, timings, aggregate}=require('./windows-update-lab-startup.cjs');
+const {locales}=require('../access/languages.js');
 
 const sample=(repeat=1,elapsed=700)=>({
   phase:'after',version:'1.0.2',repeat,startedAt:10000,exitCode:0,
@@ -46,6 +47,28 @@ test('only the running, unobscured step starts the visible clock',()=>{
   assert.equal(openingLabel({...doc,body:{dataset:{phase:'checking'}}}),false);
   el.textContent='Codex';
   assert.equal(openingLabel(doc),false);
+  const {editorTask}=require('../access/account-text.js').messages;
+  for(const lang of locales) {
+    const page={...doc,documentElement:{lang}};
+    el.textContent=editorTask[lang];
+    assert.equal(openingLabel(page),true);
+    el.textContent=editorTask[lang==='he'?'ar':'he'];
+    assert.equal(openingLabel(page),false);
+  }
+  assert.equal(openingLabel({...doc,documentElement:{lang:'unsupported'}}),false);
+});
+
+test('automation recognizes exactly the installer offer in a single supported language',()=>{
+  const {messages}=require('../access/update-text.js');
+  for(const lang of locales) {
+    const buttons=['saveInstall','later','reveal'].map(key=>messages[key][lang]);
+    assert.equal(installButtons(buttons),true);
+    assert.equal(installButtons(buttons.slice(0,2)),false);
+    assert.equal(installButtons([...buttons,'Extra']),false);
+    assert.equal(installButtons([buttons[1],buttons[0],buttons[2]]),false);
+    assert.equal(installButtons([buttons[0],messages.later[lang==='ar'?'en':'ar'],buttons[2]]),false);
+  }
+  assert.equal(installButtons(),false);
 });
 
 test('workspace may be presented before core. Keep actual visible wait and independent missing source',()=>{

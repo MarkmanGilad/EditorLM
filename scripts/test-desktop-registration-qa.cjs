@@ -52,17 +52,18 @@ function material(revision, diagnostic, journey = false, linked = false) {
   // A release proof always runs the assertion file from the archive. Local
   // assertions under development are allowed only when no proof is issued.
   const extra = journey ? ['desktop/access/gate.cjs', 'desktop/access/agent-selection.cjs',
+    ...require('./test-desktop-registration-linked.cjs').localizedAccess,
     'scripts/test-desktop-registration-journey-flow.cjs', 'scripts/test-desktop-registration-controller.cjs'] : [];
   if (linked) {
     if (!journey || diagnostic) throw Error('linked-mode');
-    const { access } = require('./test-desktop-registration-linked.cjs');
+    const { pinnedFiles } = require('./test-desktop-registration-linked.cjs');
     const archive = git(['archive', '--format=zip', revision, '--', ...source, ...extra,
       'scripts/test-desktop-registration-offer.py', 'scripts/test-desktop-registration-client-flow.cjs',
       'desktop/test/registration-client.cjs', 'desktop/test/registration-versions.cjs',
       'desktop/access/manual-update.cjs', 'test/projectFixture.ts',
       'src', 'resources/project-shell', 'resources/Law', 'resources/templates/defaults']);
     const baseline = linked.forward ? Buffer.alloc(0) :
-      git(['archive','--format=zip','--prefix=baseline/',linked.baseRevision,'--',...access]);
+      git(['archive','--format=zip','--prefix=baseline/',linked.baseRevision,'--',...pinnedFiles(linked.basePins)]);
     const details = {revision, bytes:archive.length, client:linked, baseBytes:baseline.length};
     return Buffer.concat([Buffer.from(JSON.stringify(details) + '\n'), archive, baseline]);
   }

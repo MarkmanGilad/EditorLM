@@ -8,11 +8,14 @@ const test = require('node:test');
 const {runInNewContext} = require('node:vm');
 
 const gate = fs.readFileSync(path.join(__dirname, '../access/gate.cjs'), 'utf8');
+const {format} = require('../access/account-text.js');
+const {locales} = require('../access/languages.js');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const origin = 'https://test.invalid';
 
 test('startup distinguishes download, retry, verification and counted component files in the existing screen',()=>{
-  const report = runInNewContext(gate.slice(gate.indexOf('function componentStep('),gate.indexOf('const diagnostics =')) + '\ncomponentStep');
+  const step = runInNewContext(gate.slice(gate.indexOf('function componentStep('),gate.indexOf('const diagnostics =')) + '\ncomponentStep');
+  const report = state => format('he',step(state));
   assert.match(report({phase:'downloading',bytes:37,total:148}),/25%/);
   assert.match(report({phase:'retrying'}),/מנסים שוב/);
   assert.match(report({phase:'verifying'}),/בודקים/);
@@ -27,7 +30,8 @@ test('startup shows selected Codex ready only after the requested foreground aud
   const codex = 'openai.chatgpt', audio = 'openai.codex-audio';
   function fixture(selected = [codex]) {
     const tasks = [], messages = [];
-    const progress = create(selected, (...args) => tasks.push(args), text => messages.push(text));
+    const progress = create(selected, (name,state,detail,...rest) => tasks.push([name,state,format('he',detail),...rest]),
+      token => messages.push(format('he',token)));
     return {...progress, tasks, messages};
   }
   const retry = fixture();
@@ -297,13 +301,15 @@ test('closing the last Windows editor dismisses its visible progress or hidden s
 
 // Run the actual account controller with no network, disk, browser or real identity.
 async function screen({hint='1', updated, focused=false, platform='win32', args=[], saved=false, offline=false,
-                       invalid=false, failBrowser=false, encrypted=true, browser, onStart, packaged=false}={}) {
+                       invalid=false, failBrowser=false, encrypted=true, browser, onStart, packaged=false,
+                       preferred=[], savedLocale, readOnly=false}={}) {
   const app = Object.assign(new EventEmitter(), {
+    getPreferredSystemLanguages:()=>preferred,
     getPath:()=>'/fixture', requestSingleInstanceLock:()=>true, setAsDefaultProtocolClient() {},
   });
   const ipcMain = new EventEmitter(), frame = {}, events=[], opened=[], requests=[], messages=[];
   const proc = {platform, argv:args, env:{EDITORLM_SETUP_SIGN_IN:hint, EDITORLM_SETUP_UPDATED:updated}};
-  const choices=[], selections=[];
+  const choices=[], selections=[], displayed=[], preferences=[];
   const safeStorage = {isEncryptionAvailable:()=>encrypted, encryptString:value=>{
     const {firstAgent,agentSelection}=JSON.parse(value);
     selections.push({firstAgent,agentSelection});return 'fixture';
@@ -315,7 +321,9 @@ async function screen({hint='1', updated, focused=false, platform='win32', args=
   }};
   class BrowserWindow extends EventEmitter {
     webContents = Object.assign(new EventEmitter(), {mainFrame:frame, setWindowOpenHandler(){},
-      send:(_name,text,phase,_tasks,choose)=>{ events.push(phase); messages.push(text); choices.push(choose); }});
+      send:(_name,text,phase,_tasks,choose,locale,temporary)=>{
+        events.push(phase); messages.push(text); choices.push(choose); displayed.push({locale,temporary});
+      }});
     show() { events.push('visible'); }
     focus() { events.push('focus'); }
     isFocused() { return focused; }
@@ -329,6 +337,10 @@ async function screen({hint='1', updated, focused=false, platform='win32', args=
   }
   const modules = {
     electron: {app, BrowserWindow, safeStorage, shell, ipcMain, powerMonitor:new EventEmitter()},
+    './entry-locale.cjs':require('../access/entry-locale.cjs'),
+    './languages.js':require('../access/languages.js'),
+    './account-text.js':require('../access/account-text.js'),
+    './update-text.js':require('../access/update-text.js'),
     './deployment.json':{origin}, './lease.cjs':{leaseExpiry:()=>0},
     './agent-selection.cjs':require('../access/agent-selection.cjs'),
     './diagnostics.cjs':{diagnosticAction:()=>()=>{}},
@@ -336,8 +348,19 @@ async function screen({hint='1', updated, focused=false, platform='win32', args=
     './macos-update.cjs':{installing:()=>false,takeFailure:()=>false},
     './startup-timing.cjs':{startupTiming:()=>({mark(){}})},
     'node:fs':{existsSync:name=>(packaged && name.endsWith('product-version.json')) || (saved && name.endsWith('desktop-account.bin')),
-      mkdirSync(){}, writeFileSync(){}, renameSync(){},
+      mkdirSync(){}, renameSync(){}, openSync(name){return name;},closeSync(){},unlinkSync(){},
+      writeFileSync(name,data){
+        if (name.includes('opening-language')) {
+          if (readOnly) throw Error('read-only');
+          preferences.push(data);
+        }
+      },
+      lstatSync(name){
+        assert.equal(path.basename(name),'opening-language');
+        return {isFile:()=>true,size:savedLocale?.length};
+      },
       readFileSync:name=>{
+        if (name.endsWith('opening-language')) return savedLocale;
         if(packaged && name.endsWith('product-version.json'))return '{"version":"1.0.0"}';
         if(!saved)throw Error('No account');
         return 'fixture';
@@ -369,7 +392,8 @@ async function screen({hint='1', updated, focused=false, platform='win32', args=
   if(rejection)throw rejection;
   assert.equal(proc.env.EDITORLM_SETUP_SIGN_IN,undefined);
   assert.equal(proc.env.EDITORLM_SETUP_UPDATED,undefined);
-  return {events, messages, opened, requests, choices, selections, expire:()=>{now+=900001;},
+  return {events, messages, opened, requests, choices, selections, displayed, preferences,
+    hint:()=>proc.env.EDITORLM_DESKTOP_LOCALE, expire:()=>{now+=900001;},
     advance(ms) {
       now+=ms;
       for (const timer of [...timers]) if (timer.deadline<=now && timers.delete(timer)) timer.callback();
@@ -565,4 +589,63 @@ test('offline, invalid response and unavailable secure storage leave the window 
     assert.equal(view.opened.length,options.offline?1:0);
     if(options.encrypted===false)assert.equal(view.requests.length,0);
   }
+});
+
+test('only a saved choice overrides English, even on a Hebrew, Arabic, French or Spanish desktop', async () => {
+  for (const [preferred,savedLocale,expected] of [
+    [['he-IL'],undefined,'en'], [['ar-EG'],undefined,'en'], [['es-MX'],undefined,'en'],
+    [['it-IT','fr-CA','ar-EG'],undefined,'en'], [['ar-EG','es-MX'],'es','es'],
+    [['de-DE','iw-IL'],'xx','en'], [['xx','bad-tag-1'],undefined,'en'],
+    [['fr-CH'],'joined-value','en'], [[],undefined,'en'], ...locales.map(code=>[['he-IL'],code,code])
+  ]) {
+    const view=await screen({hint:'0',preferred,savedLocale});
+    assert.equal(view.hint(),expected);
+    assert.deepEqual(view.displayed,[{locale:expected,temporary:false}]);
+    assert.equal(view.messages[0],format(expected,'welcome'));
+    assert.deepEqual(view.preferences,[]);
+    assert.deepEqual(view.requests,[]);
+  }
+});
+
+test('only this account frame can choose a language, without login, permission or agent side effects', async () => {
+  for (const platform of ['darwin','win32']) {
+    const view=await screen({platform,hint:'0',preferred:['he-IL'],savedLocale:'fr',packaged:true});
+    view.action('agents:anthropic.claude-code');
+    view.action('locale:he',{});
+    for (const invalid of ['locale:','locale:ar-LB','locale:__proto__','locale:ar,he','locale:he\n','locale:EN'])
+      view.action(invalid);
+    assert.equal(view.hint(),'fr');
+    assert.deepEqual(view.preferences,[]);
+    for (const locale of locales) {
+      view.action('locale:'+locale);
+      assert.equal(view.hint(),locale);
+      assert.equal(view.messages.at(-1),format(locale,'welcome'));
+    }
+    assert.deepEqual(view.preferences,locales);
+    assert.deepEqual(view.requests,[]);
+    assert.deepEqual(view.opened,[]);
+    assert.deepEqual(view.selections,[]);
+    view.action('login'); await tick();
+    assert.equal(view.requests[0].body.locale,'en');
+    const {state}=view.requests[0].body;
+    for (const locale of locales) {
+      view.action('locale:'+locale);
+      assert.equal(view.events.at(-1),'browser');
+      assert.equal(view.messages.at(-1),format(locale,{key:'verifyWindow',window:state.slice(0,8).toUpperCase()}));
+      assert.equal(view.requests.length,1);
+      assert.equal(view.opened.length,1);
+    }
+    view.callback(state); await tick();
+    assert.deepEqual(view.selections,[{firstAgent:'anthropic.claude-code',agentSelection:'anthropic.claude-code'}]);
+    assert.equal(view.requests.filter(r=>r.url.endsWith('/redeem')).length,1);
+  }
+});
+
+test('a read-only profile warns without preventing a language change or authorizing an action',async()=>{
+  const view=await screen({hint:'0',savedLocale:'en',readOnly:true});
+  view.action('locale:ar');
+  assert.deepEqual(view.displayed.at(-1),{locale:'ar',temporary:true});
+  assert.equal(view.messages.at(-1),format('ar','welcome'));
+  assert.deepEqual(view.preferences,[]);
+  assert.deepEqual(view.requests,[]);
 });

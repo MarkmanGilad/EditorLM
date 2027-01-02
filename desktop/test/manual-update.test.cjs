@@ -42,6 +42,7 @@ test('Windows update exits normally only after saving and successful installer l
       window:{getNativeWindowHandle:()=>owner,isDestroyed:()=>abort.signal.aborted},
       close:()=>events.push('close'), signal:abort.signal};
     const setup = runInNewContext('(function(){' + offer + '; return offerBase;})()', {
+      language:{current:'en'}, updateText:require('../access/update-text.js').format,
       preparingWorkspace:false, workbenchReady:true, proposing:false, closing:false, base:'2.7.10', platform:'windows',
       session:{lease:{releases:{windows:release},components:next?{windows:{signed:true}}:undefined},userId:'account',accessToken:'test'},
       config:{origin:'unused'}, admittedUser:'account', expiry:()=>Date.now()+60000, path, __dirname, fs:{existsSync:()=>true,readFileSync:()=>'{"keys":[]}'},
@@ -302,15 +303,15 @@ test('the real broker opens download feedback before network checks; check-only 
     const events=[],abort=new AbortController();let finish;
     const pending=new Promise(resolve=>{finish=resolve;});
     const view={ready:Promise.resolve(),signal:abort.signal,close:()=>abort.abort(),update:value=>events.push(value.phase),finish:phase=>events.push(phase)};
-    const context={checkingUpdate:false,proposing:false,preparingWorkspace:false,workbenchReady:true,closing:false,base:'2.7.10',platform:'windows',accountOnline:true,
+    const context={requestLocale:'es',updateText:require('../access/update-text.js').format,checkingUpdate:false,proposing:false,preparingWorkspace:false,workbenchReady:true,closing:false,base:'2.7.10',platform:'windows',accountOnline:true,
       session:{lease:{releases:{windows:{version:'2.7.11',file:'EditorLM-Setup-2.7.11.exe',path:'/download?platform=windows',sha256:'a'.repeat(64),bytes:100}}}},
       checkForUpdate,waitForUpdateStep,run:fn=>fn(),check:async()=>{events.push('check');await pending;},
       expiry:()=>Date.now()+60000, currentUpdateStatus:()=>({currentVersion:'2.7.10',availableVersion:'2.7.11',busy:false,installerReady,componentUpdate}),
       revealDownload:()=>events.push('reveal'),
-      showUpdateProgress:options=>{events.push('window:'+options.phase);return view;},
+      showUpdateProgress:options=>{assert.equal(options.locale,'es');events.push('window:'+options.phase);return view;},
       componentOffer:()=>({version:'2.7.11',sha256:'a'.repeat(64),bytes:100}),app:{getPath:()=>'/profile'},config:{origin:'https://example.test'},
       updates:{prepareComponent:async options=>{assert.equal(options.manifest.version,'2.7.11');events.push('stage');}},
-      offerBase:async options=>{assert.equal(options.download,true);assert.equal(options.progress,view);events.push('download');},
+      offerBase:async options=>{assert.equal(options.locale,'es');assert.equal(options.download,true);assert.equal(options.progress,view);events.push('download');},
       record:()=>{},dialog:{showMessageBox:async()=>{events.push('dialog');}}};
     return {context,events,abort,finish,handle:runInNewContext(`(async action=>{${source.slice(start,end)}})`,context)};
   };

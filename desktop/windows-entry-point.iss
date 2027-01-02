@@ -248,7 +248,7 @@ begin
     try
       for Attempt := 1 to 150 do begin
         if SetupIsMinimized(WizardForm.Handle) then Break;
-        if FindWindowByWindowName('חשבון EditorLM Desktop') <> 0 then begin
+        if FindWindowByWindowName('EditorLM · Desktop') <> 0 then begin
           Log('EditorLM startup window detected.');
           Exit;
         end;

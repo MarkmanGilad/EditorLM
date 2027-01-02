@@ -1,13 +1,15 @@
 <!doctype html>
-<html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en" dir="ltr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
-<link rel="stylesheet" href="update.css"><title>עדכון EditorLM</title></head><body>
-<h1>עדכון EditorLM <bdi id="version"></bdi></h1>
-<p id="message" role="status" aria-live="polite">מתחברים להורדת העדכון…</p>
-<progress id="progress" max="100" aria-label="התקדמות העדכון"></progress>
+<link rel="stylesheet" href="update.css"><title>EditorLM</title></head><body hidden>
+<h1><span id="title"></span> <bdi dir="ltr" id="version"></bdi></h1>
+<p id="message" role="status" aria-live="polite"></p>
+<progress id="progress" max="100"></progress>
 <p id="amount" dir="ltr"></p>
-<p id="warning" hidden>מתקין Windows זה אינו חתום. ייתכן ש־Windows יבקש אישור או יחסום את ההתקנה.</p>
-<button id="restart" type="button" hidden>שמירה והפעלה מחדש</button>
-<button id="close" type="button">ביטול הורדה</button>
-<button id="showFile" type="button" hidden>הצגה בתיקייה</button>
+<p id="warning" hidden></p>
+<button id="restart" type="button" hidden></button>
+<button id="close" type="button"></button>
+<button id="showFile" type="button" hidden></button>
+<script src="languages.js"></script>
+<script src="update-text.js"></script>
 <script src="update.js"></script></body></html>

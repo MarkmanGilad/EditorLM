@@ -13,7 +13,7 @@ function windowWitness(dir,version,title) {
   const info=fs.lstatSync(dir);
   if (!info.isDirectory() || path.relative(fs.realpathSync.native(dir),dir)) return null;
   const logs=fs.readdirSync(dir).filter(n=>/^Setup Log.*\.txt$/i.test(n));
-  if (logs.length!==1 || !title.includes('<title>חשבון EditorLM Desktop</title>')) return null;
+  if (logs.length!==1 || !/<title>(?:EditorLM · Desktop|חשבון EditorLM Desktop)<\/title>/.test(title)) return null;
   const file=path.join(dir,logs[0]), stat=fs.lstatSync(file);
   if (!stat.isFile() || !stat.size || stat.size>limit || path.relative(fs.realpathSync.native(file),file)) return null;
   const data=fs.readFileSync(file);
