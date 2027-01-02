@@ -62,6 +62,7 @@ At the end of every Codex response in an initialized project, provide one clear 
 ## Development rules
 
 - Plan 17 (`Docs/Archive/Corrections/17_Existing_Project_Migration_Plan_HE.md`) was explicitly approved for implementation on 2026-09-30, including its dedicated tests. Running it on an existing user project still requires the separate upgrade action. Outside that approved scope, migrations remain out of scope for this development project. Do not plan, implement, run, or add tests for other migrations of legacy users, projects, records, schemas, or artifacts. Do not add migration work implicitly to a feature or fix. Preserving valid data and saved evidence during ordinary work under the current contract remains required and is not migration work.
+- For each new Desktop feature, first offer a separate package that users can install and update independently. Explain the main trade-offs and recommend an approach. Make the packaging decision case by case.
 - Preserve approved product decisions. Do not change a plan merely to bypass an implementation problem; explain the limitation and request a decision.
 - Keep changes focused and preserve user-authored content.
 - Do not set a default model or reasoning level for Codex, Claude Code, Copilot, or other agent hosts. Leave model selection to the user and the host; preserve user-authored settings.
