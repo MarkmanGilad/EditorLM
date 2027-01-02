@@ -21,24 +21,29 @@ BLOCK_SIZE = 8 * 1024 * 1024
 MAC_INSTALLER_IDENTITY = "Developer ID Installer: Gilad Markman (3N5S2U6L22)"
 
 
+def tool_environment():
+    # Imported callers retain their cost records. Never pass them to other processes.
+    return {k: v for k, v in os.environ.items() if not k.upper().startswith("EDITORLM_SERVICE_COST")}
+
+
 def signing_receipt(file, target):
     if target == "windows":
         if platform.system() != "Windows":
             raise ValueError("Verify Authenticode on Windows")
         cmd = "$s=Get-AuthenticodeSignature -LiteralPath $env:EDITORLM_VERIFY_FILE; if($s.Status -ne 'Valid' -or !$s.TimeStamperCertificate){exit 1}; $s.SignerCertificate.Subject"
         subject = subprocess.check_output(["powershell.exe", "-NoProfile", "-Command", cmd], text=True,
-                                          env={**os.environ, "EDITORLM_VERIFY_FILE":str(file)}).strip()
+                                          env={**tool_environment(), "EDITORLM_VERIFY_FILE":str(file)}).strip()
         if not re.search(r"(?i)G\.?\s*O\.? Markman Holdings LLC", subject):
             raise ValueError("Unexpected Windows publisher")
         return False
     if platform.system() != "Darwin":
         raise ValueError("Verify Apple signature on the signing Mac")
-    certificate = subprocess.check_output(["pkgutil", "--check-signature", file], text=True)
+    certificate = subprocess.check_output(["pkgutil", "--check-signature", file], text=True, env=tool_environment())
     leaf = re.search(r"(?m)^[ \t]*1\.[ \t]+(.+)$", certificate)
     if not leaf or leaf.group(1).strip() != MAC_INSTALLER_IDENTITY:
         raise ValueError("Unexpected Apple installer publisher")
-    subprocess.run(["xcrun","stapler","validate",file],check=True)
-    subprocess.run(["spctl","--assess","--type","install",file],check=True)
+    subprocess.run(["xcrun","stapler","validate",file],check=True,env=tool_environment())
+    subprocess.run(["spctl","--assess","--type","install",file],check=True,env=tool_environment())
     return True
 
 
@@ -56,7 +61,7 @@ class Publisher:
                 # A running desktop shell may predate the Azure MSI PATH update.
                 azure = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Microsoft SDKs/Azure/CLI2/python.exe"
                 cli = [str(azure), "-IBm", "azure.cli"] if azure.is_file() else ["az.cmd"]
-            data=json.loads(subprocess.check_output([*cli,"account","get-access-token","--resource","https://storage.azure.com/","-o","json"]))
+            data=json.loads(subprocess.check_output([*cli,"account","get-access-token","--resource","https://storage.azure.com/","-o","json"],env=tool_environment()))
             self.token=data["accessToken"]
             self.deadline=int(data["expires_on"])-60
         headers=kwargs.pop("headers",{})
@@ -109,7 +114,7 @@ def publish_components(file, envelope_file, platform, directory):
     verifier = Path(__file__).with_name("package_components.cjs")
     signed = envelope_file.read_bytes()
     manifest = json.loads(subprocess.check_output(["node", verifier, "--verify-envelope", "-", platform], input=signed,
-                          env={k:v for k,v in os.environ.items() if not k.startswith("EDITORLM_SERVICE_COST")}))
+                          env=tool_environment()))
     version = manifest["version"]
     if file.name != f"EditorLM-Components-{version}.json.gz":
         raise ValueError("Unexpected component archive name")

@@ -43,7 +43,9 @@ jobs:
           $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:BUILD_RUN" | ConvertFrom-Json
           if ($LASTEXITCODE -or $run.head_branch -ne 'desktop' -or $run.head_repository.full_name -ne $env:GITHUB_REPOSITORY -or $run.conclusion -ne 'success') { throw 'Successful private branch build required' }
           if ($run.id -ne $env:BUILD_RUN -or $run.head_sha -cnotmatch '^[a-f0-9]{40}$' -or $run.run_attempt -notmatch '^[1-9][0-9]*$') { throw 'Invalid build identity' }
-          "build_id=$($run.id).$($run.run_attempt)" >> $env:GITHUB_OUTPUT
+          # This older signed-windows artifact does not identify its producing job attempt.
+          if ([string]$run.run_attempt -cne '1') { throw 'Cannot attribute this signed installer to an exact build attempt' }
+          "build_id=$($run.id).1" >> $env:GITHUB_OUTPUT
           "source=$($run.head_sha)" >> $env:GITHUB_OUTPUT
       - uses: actions/download-artifact@v4
         with:

@@ -149,11 +149,10 @@ function check(phase, version, env, artifactSha256, head) {
   const native=typeof artifactBuildId==='string' && /^([1-9]\d*)\.([1-9]\d*)$/.exec(artifactBuildId);
   requireCheck(artifactBuildId===buildId || (native && run && run[1]===native[1] &&
     BigInt(run[2])<BigInt(native[2])), 'artifact_build');
-  if (env.GITHUB_ACTIONS==='true' || env.EDITORLM_SERVICE_COST_EXPECTED_BUILD !== undefined ||
-      env.EDITORLM_SERVICE_COST_EXPECTED_SOURCE !== undefined) {
-    requireCheck(artifactBuildId===env.EDITORLM_SERVICE_COST_EXPECTED_BUILD &&
-      sourceCommit===env.EDITORLM_SERVICE_COST_EXPECTED_SOURCE,'build_run');
-  }
+  // These come from the independently verified job for this platform, not from
+  // price inputs or the latest run attempt (which may have rerun only the other OS).
+  requireCheck(artifactBuildId===env.EDITORLM_SERVICE_COST_EXPECTED_BUILD &&
+    sourceCommit===env.EDITORLM_SERVICE_COST_EXPECTED_SOURCE,'build_run');
   requireCheck(exact(receipt,['version','sourceCommit','buildId','artifactBuildId','artifactReadyAt','packageSha256','artifactSha256']) &&
     receipt.version===version && receipt.sourceCommit===sourceCommit && receipt.packageSha256===packageSha256 &&
     receipt.artifactSha256===artifactSha256,'package_pin');
@@ -173,7 +172,7 @@ function check(phase, version, env, artifactSha256, head) {
 }
 // Keep observations out of subprocesses (git, test runners, VSCE, signing helpers).
 function isolatedGate() {
-  const inputs = {GITHUB_ACTIONS:process.env.GITHUB_ACTIONS};
+  const inputs = {};
   for (const k of Object.keys(process.env)) if (/^EDITORLM_SERVICE_COST/i.test(k)) {
     inputs[k.toUpperCase()]=process.env[k];
     delete process.env[k];
@@ -261,7 +260,7 @@ function privateReport(version, directory, artifactSha256, env=process.env) {
     'חשבו שוב SHA-256 על הבתים המקוריים עם Get-FileHash -Algorithm SHA256 -LiteralPath FILE או shasum -a 256 FILE. השוו ל־evidenceSha256 ולשם הקובץ בתיקיית השלב.',
     'השוו כל סכום וזמינות למסלול המשמש בפועל, כולל ספק, דגם, אזור, מטבע, מדרגה, יחידת חיוב ותוקף. תעריף זמני טעון תחולה מוכחת ותאריך סיום.',
     'אמתו שהגיבוב rowsSha256 של baseline תואם לאסמכתה המאושרת הנפרדת. הבדיקה האוטומטית מאמתת בתים, שלמות והשוואה בלבד. שינוי בסיס דורש החלטה נפרדת.',
-    'עצרו בכל פער או מקור חסר. לפני השחרור קראו שוב את המחיר הרשמי והציגו כל שינוי להחלטת הבעלים לגבי הגרסה, ההרצה והקובץ המדויק.'
+    'אמתו בנפרד את הקומיט ואת ניסיון הבנייה המקורי של היעד לפני השחרור, ואת מועד השלמת הקובץ הסופי לאחר חתימה. עצרו בכל פער או מקור חסר. לפני השחרור קראו שוב את המחיר הרשמי והציגו כל שינוי להחלטת הבעלים לגבי הגרסה, ההרצה והקובץ המדויק.'
   ];
   const reason = error => /^service_costs_\w+$/.test(error.message) ? error.message : 'invalid_input';
   for (const step of stages) {
@@ -318,7 +317,7 @@ module.exports={check,enforce,isolatedGate,baselineDigest,inspect,privateReport}
 if(require.main===module) {
   try {
     const [phase,version,file,reviewedFile] = process.argv.slice(2);
-    const lengths={package:[3,4],inspect:[4],'inspect-baseline':[4],report:[5,6],review:[5],release:[5]};
+    const lengths={package:[3,4],inspect:[4],'inspect-baseline':[4],report:[5,6],review:[5],release:[5,6]};
     requireCheck(Object.hasOwn(lengths,phase) && lengths[phase].includes(process.argv.length), 'usage');
     if (phase==='inspect'||phase==='inspect-baseline') console.log(JSON.stringify(inspect(version,phase==='inspect-baseline')));
     else if (phase==='report') {
@@ -328,6 +327,13 @@ if(require.main===module) {
     } else if (phase==='package') enforce(phase,version ?? require('../package.json').version);
     else {
       const summary=enforce(phase,version,artifactDigest(file));
+      if (phase==='release' && reviewedFile!==undefined) {
+        // Private evidence for the separate catalog operator. No publishing authority.
+        const target=require('node:path').join(privateDirectory(reviewedFile),'cost-release.json');
+        const {changes,...pins}=summary;
+        const record={...pins,changeCount:changes.length,checkedAt:new Date().toISOString()};
+        require('node:fs').writeFileSync(target,JSON.stringify(record,null,2)+'\n',{mode:0o600,flag:'wx'});
+      }
       console.log(summary.artifactSha256);
     }
   } catch (e) {

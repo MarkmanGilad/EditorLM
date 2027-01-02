@@ -32,13 +32,14 @@ function data() {
   return {sourceCommit,versions:[version], baseline:rows(-3000), packaging:rows(-120), release:rows(-5)};
 }
 const buildId = '123456789.1';
+const expected=(artifact=buildId)=>({EDITORLM_SERVICE_COST_EXPECTED_SOURCE:sourceCommit,EDITORLM_SERVICE_COST_EXPECTED_BUILD:artifact});
 function pin(packageSha256,extra={}) {
   return JSON.stringify({sourceCommit, version, buildId, artifactBuildId:extra.buildId??buildId, artifactReadyAt:when(-60), packageSha256, artifactSha256:sha('synthetic'), ...extra});
 }
 function review(e, phase='package', extra={}) {
   const {check, baselineDigest} = require(gate);
   return check(phase, version, {
-    EDITORLM_SERVICE_COSTS: JSON.stringify(e), EDITORLM_SERVICE_COST_BUILD_ID:buildId,
+    ...expected(), EDITORLM_SERVICE_COSTS: JSON.stringify(e), EDITORLM_SERVICE_COST_BUILD_ID:buildId,
     EDITORLM_SERVICE_COST_BASELINE_SHA256:baselineDigest(e.baseline),
     ...extra
   },sha('synthetic'),sourceCommit);
@@ -182,6 +183,81 @@ test('price inspection accepts bounded Azure filters and rejects unverifiable pr
   const promo=data();promo.packaging[4].tier='promo';
   assert.throws(()=>review(promo),/expiry_required/);
 });
+test('manual review and release require independently verified native source and attempt for each target',()=>{
+  const e=data();
+  const windows=pin(review(e).packageSha256);
+  const macRetry='123456789.2';
+  const mac=pin(review(e).packageSha256,{artifactBuildId:macRetry});
+  for (const phase of ['review','release']) {
+    const verify=(receipt,b,source)=>review(e,phase,{EDITORLM_SERVICE_COST_RECEIPT:receipt,
+      EDITORLM_SERVICE_COST_EXPECTED_SOURCE:source,EDITORLM_SERVICE_COST_EXPECTED_BUILD:b});
+    assert.throws(()=>verify(windows),/build_run/);
+    assert.throws(()=>verify(windows,buildId),/build_run/);
+    assert.throws(()=>verify(windows,undefined,sourceCommit),/build_run/);
+    assert.throws(()=>verify(windows,buildId,sha('other').slice(0,40)),/build_run/);
+    assert.throws(()=>verify(windows,macRetry,sourceCommit),/build_run/);
+    assert.throws(()=>verify(mac,buildId,sourceCommit),/build_run/);
+    assert.equal(verify(windows,buildId,sourceCommit).artifactBuildId,buildId);
+    assert.equal(verify(mac,macRetry,sourceCommit).artifactBuildId,macRetry);
+  }
+});
+test('legacy signed-windows upload blocks ambiguous retries and native Desktop verifies platform receipts separately',()=>{
+  const old=read('.github/workflows/desktop-private-upload.yml');
+  const native=read('.github/workflows/public-trial-native-checks.yml');
+  assert.match(old,/name: signed-windows-/);
+  assert.match(old,/\$run\.run_attempt -cne '1'\) \{ throw 'Cannot attribute/);
+  assert.doesNotMatch(old,/build_id=.+\$run\.run_attempt/);
+  for (const part of ['pilot-${{ matrix.platform }}-candidate-receipt','shared-extension',
+    'private-storage-receipt.json','candidate-receipt.json','desktop-internal-builds']) assert.ok(native.includes(part),part);
+  assert.doesNotMatch(native,/signed-windows-/);
+  const guide=read('Docs/Implementation_Plans/System_Update_Management_Plan_HE.md');
+  assert.doesNotMatch(guide,/installer\/macos\/build-native-macos-installer|--upload-only/);
+  for (const part of ['EDITORLM_SERVICE_COST_EXPECTED_SOURCE','EDITORLM_SERVICE_COST_EXPECTED_BUILD',
+    'pilot-windows-candidate-receipt','pilot-macos-candidate-receipt','desktop-windows-preview.json',
+    'EDITORLM_DESKTOP_RELEASE_CATALOG','EDITORLM_DESKTOP_COMPONENT_CATALOG','cost-release.json']) {
+    assert.ok(guide.includes(part),part);
+  }
+});
+test('manual offer proof checks the actual final Windows EXE or stapled Mac PKG and cannot authorize an intermediate artifact',t=>{
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'cost-offer-'));
+  t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+  for(const [platform,extension,attempt] of [['windows','exe',buildId],['macos','pkg','123456789.2']]){
+    const folder=path.join(temp,platform);
+    fs.mkdirSync(folder);
+    const final=path.join(folder,'EditorLM-Setup-'+version+'.'+extension);
+    const output=path.join(folder,'cost-release.json');
+    const e=data();
+    const content=platform+'-final';
+    const env={...isolatedEnv(),EDITORLM_SERVICE_COSTS:JSON.stringify(e),
+      EDITORLM_SERVICE_COST_BASELINE_SHA256:require(gate).baselineDigest(e.baseline),
+      EDITORLM_SERVICE_COST_RECEIPT:pin(review(e).packageSha256,{artifactBuildId:attempt,artifactSha256:sha(content)}),
+      EDITORLM_SERVICE_COST_EXPECTED_BUILD:attempt,EDITORLM_SERVICE_COST_EXPECTED_SOURCE:sourceCommit};
+    const run=extra=>spawnSync(process.execPath,[gate,'release',version,final,folder],
+      {encoding:'utf8',cwd:temp,env:{...env,...extra},timeout:5000});
+    fs.writeFileSync(final,platform+'-intermediate');
+    assert.match(run().stderr,/package_pin/);
+    fs.writeFileSync(final,content);
+    assert.match(run({EDITORLM_SERVICE_COST_EXPECTED_BUILD:''}).stderr,/build_run/);
+    const lower=data();
+    lower.release[0].amount='0.24';
+    assert.match(run({EDITORLM_SERVICE_COSTS:JSON.stringify(lower)}).stderr,/owner_decision_required/);
+    assert.equal(fs.existsSync(output),false);
+    const child=run();
+    assert.equal(child.status,0,child.stderr);
+    const result=JSON.parse(fs.readFileSync(output,'utf8'));
+    assert.equal(result.phase,'release');
+    assert.equal(result.artifactReadyAt,when(-60));
+    assert.equal(result.artifactSha256,sha(content));
+    assert.equal(result.artifactBuildId,attempt);
+    assert.equal(result.sourceCommit,sourceCommit);
+    assert.ok(Date.parse(result.checkedAt)>=now);
+    assert.equal(result.changeCount,0);
+    assert.match(result.reviewSha256,/^[a-f0-9]{64}$/);
+    assert.doesNotMatch(JSON.stringify(result),/https|0\.25|test-region|synthetic|approval|ownerDecision|authorized/);
+    assert.notEqual(run().status,0);
+    assert.deepEqual(JSON.parse(fs.readFileSync(output,'utf8')),result);
+  }
+});
 test('verified build metadata binds release to the actual attempt even for identical bytes from the same commit', () => {
   const e=data();
   const original=review(e);
@@ -193,7 +269,7 @@ test('verified build metadata binds release to the actual attempt even for ident
   const checked=crosscheck(e,{...gh,EDITORLM_SERVICE_COST_RECEIPT:repeated});
   assert.notEqual(checked.reviewSha256,crosscheck(e).reviewSha256);
   assert.throws(()=>crosscheck(e,{...gh,EDITORLM_SERVICE_COST_RECEIPT:only}),/build_run/);
-  assert.throws(()=>crosscheck(e,{GITHUB_ACTIONS:'true'}),/build_run/);
+  assert.throws(()=>crosscheck(e,{GITHUB_ACTIONS:'true',EDITORLM_SERVICE_COST_EXPECTED_BUILD:undefined}),/build_run/);
   assert.throws(()=>crosscheck(e,{EDITORLM_SERVICE_COST_BUILD_ID:'123456799.1'}),/build_run/);
   assert.throws(()=>crosscheck(e,{...gh,EDITORLM_SERVICE_COST_RECEIPT:repeated,
     EDITORLM_SERVICE_COST_EXPECTED_SOURCE:'1'.repeat(40)}),/build_run/);
@@ -337,7 +413,7 @@ test('CLI release requires actual file bytes and rejects supplied digests and re
   const e=data();
   const env={...isolatedEnv(),EDITORLM_SERVICE_COSTS:JSON.stringify(e),
     EDITORLM_SERVICE_COST_BASELINE_SHA256:require(gate).baselineDigest(e.baseline),
-    EDITORLM_SERVICE_COST_RECEIPT:pin(review(e).packageSha256)};
+    EDITORLM_SERVICE_COST_RECEIPT:pin(review(e).packageSha256),...expected()};
   function attempt(candidate) {
     return spawnSync(process.execPath,[gate,'release',version,candidate],
       {env,cwd:scratch,encoding:'utf8',timeout:5000});
@@ -349,6 +425,89 @@ test('CLI release requires actual file bytes and rejects supplied digests and re
   assert.equal(denied.status,1);
   assert.match(denied.stderr,/package_pin/);
   assert.doesNotMatch(denied.stderr,/https|0\.25|different|synthetic|test-region/);
+});
+test('unchanged rates retain exact unsigned EXE verification and imported signing and storage isolate cost inputs',t=>{
+  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'cost-unsigned-'));
+  t.after(()=>fs.rmSync(folder,{recursive:true,force:true}));
+  const e=data();
+  const env={...isolatedEnv(),EDITORLM_SERVICE_COSTS:JSON.stringify(e),
+    EDITORLM_SERVICE_COST_BASELINE_SHA256:require(gate).baselineDigest(e.baseline),
+    EDITORLM_SERVICE_COST_RECEIPT:pin(review(e).packageSha256),EDITORLM_SERVICE_COST_APPROVAL:'no-decision',
+    EDITORLM_SERVICE_COST_EXPECTED_SOURCE:sourceCommit,EDITORLM_SERVICE_COST_EXPECTED_BUILD:buildId};
+  const script=String.raw`
+import hashlib,importlib.util,json,os,pathlib,subprocess,sys,types
+from unittest.mock import patch
+sys.modules["requests"]=types.SimpleNamespace(Session=lambda:types.SimpleNamespace())
+spec=importlib.util.spec_from_file_location("publisher",sys.argv[1])
+pub=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pub)
+root=pathlib.Path.cwd()
+file=root/"EditorLM-Setup-8.9.1.exe"
+file.write_bytes(b"synthetic")
+digest=hashlib.sha256(file.read_bytes()).hexdigest()
+out=root/"receipts"
+calls=[]
+marker=object()
+def policy(platform,row,reference):
+    calls.append("policy")
+    assert platform=="windows" and reference is marker
+    assert row==dict(version="8.9.1",file=file.name,bytes=9,sha256=digest,signatureVerified=False,signatureStatus="unsigned")
+    return allowed
+def store(provided,url,size,sha):
+    calls.append("mock-storage")
+    assert provided==file and url.endswith("/8.9.1/windows/"+file.name) and size==9 and sha==digest
+sys.modules["desktop_release_policy"]=types.SimpleNamespace(unsigned_windows_approved=policy)
+pub.upload_and_verify=store
+allowed=False
+try:
+    pub.publish(file,out,marker)
+    raise AssertionError("rejected exception passed")
+except ValueError as err:
+    assert "approval required" in str(err)
+assert calls==["policy"] and not out.exists()
+allowed=True
+row=pub.publish(file,out,marker)
+assert calls==["policy","policy","mock-storage"]
+assert row["state"]=="verified" and not row["signatureVerified"] and not row["notarized"]
+assert json.loads((out/"8.9.1-windows.json").read_bytes())=={"windows":row}
+assert os.environ["EDITORLM_SERVICE_COST_APPROVAL"]=="no-decision"
+# Stop every external tool at its call boundary, without signing, a real account or a token.
+class Stopped(Exception): pass
+seen=[]
+def child(argv,**kwargs):
+    values=kwargs.get("env")
+    assert values is not None and not any(k.upper().startswith("EDITORLM_SERVICE_COST") for k in values)
+    if "get-access-token" in argv:
+        seen.append("storage")
+        raise Stopped()
+    seen.append(argv[0])
+    if argv[0]=="powershell.exe":
+        assert values["EDITORLM_VERIFY_FILE"]==str(file)
+        raise Stopped()
+    if argv[0]=="pkgutil":
+        return "1. "+pub.MAC_INSTALLER_IDENTITY
+    if argv[0] in ("xcrun","spctl"):
+        return
+    if argv[0]=="node":
+        raise Stopped()
+    raise AssertionError("unexpected child")
+with patch.object(subprocess,"check_output",child),patch.object(subprocess,"run",child):
+    with patch.object(pub.platform,"system",return_value="Windows"):
+        try: pub.signing_receipt(file,"windows")
+        except Stopped: pass
+    with patch.object(pub.platform,"system",return_value="Darwin"):
+        assert pub.signing_receipt(file,"macos")
+    try: pub.Publisher().request("HEAD","https://example.invalid",allowed=(200,))
+    except Stopped: pass
+    try: pub.publish_components(file,file,"windows",out)
+    except Stopped: pass
+assert seen==["powershell.exe","pkgutil","xcrun","spctl","storage","node"]
+`;
+  const child=spawnSync(process.platform==='win32'?'python':'python3',
+    ['-I','-B','-c',script,path.join(root,'desktop/publish_installer.py')],
+    {cwd:folder,env,timeout:12000,encoding:'utf8'});
+  assert.equal(child.status,0,child.stderr||String(child.error));
+  assert.doesNotMatch(child.stderr+child.stdout,/no-decision|0\.25|test-region|https:/);
 });
 test('actual publisher refuses a changed price before signing, storage or receipts on both OSes', t => {
   const folder=fs.mkdtempSync(path.join(os.tmpdir(),'cost-publish-'));
@@ -388,7 +547,7 @@ for target,ext in (("windows","exe"),("macos","pkg")):
 `;
   const env={...isolatedEnv(),EDITORLM_SERVICE_COSTS:JSON.stringify(e),
     EDITORLM_SERVICE_COST_BASELINE_SHA256:require(gate).baselineDigest(e.baseline),
-    EDITORLM_SERVICE_COST_RECEIPT:pin(review(e).packageSha256)};
+    EDITORLM_SERVICE_COST_RECEIPT:pin(review(e).packageSha256),...expected()};
   const child=spawnSync(process.platform==='win32'?'python':'python3',
     ['-I','-B','-c',testProgram,path.join(root,'desktop/publish_installer.py')],
     {cwd:folder,env,timeout:12000,encoding:'utf8'});
@@ -410,16 +569,16 @@ test('real forward-version logic with one protected input never transfers a deci
   assert.throws(()=>check('package',version,{...vars,EDITORLM_SERVICE_COST_BUILD_ID:buildId},undefined,'a'.repeat(40)),/source_commit/);
   const receipt=(r,a)=>pin(r.packageSha256,{version:r.version,buildId:r.buildId,artifactSha256:a});
   const a=sha('win'), b=sha('mac');
-  const quote=(r,a)=>check('review',r.version,{...vars,EDITORLM_SERVICE_COST_RECEIPT:receipt(r,a)},a);
+  const quote=(r,a)=>check('review',r.version,{...vars,...expected(r.buildId),EDITORLM_SERVICE_COST_RECEIPT:receipt(r,a)},a);
   const reviewed=quote(first,a);
-  assert.throws(()=>check('release',version,{...vars,EDITORLM_SERVICE_COST_RECEIPT:receipt(first,a)},b),/package_pin/);
-  assert.throws(()=>check('release',version,{...vars,EDITORLM_SERVICE_COST_RECEIPT:pin(first.packageSha256,
+  assert.throws(()=>check('release',version,{...vars,...expected(),EDITORLM_SERVICE_COST_RECEIPT:receipt(first,a)},b),/package_pin/);
+  assert.throws(()=>check('release',version,{...vars,...expected(second.buildId),EDITORLM_SERVICE_COST_RECEIPT:pin(first.packageSha256,
     {buildId:second.buildId,artifactSha256:a})},a),/package_pin/);
   for (const [target,file] of [[second,a],[future,a],[first,b]]) {
     assert.notEqual(quote(target,file).reviewSha256,reviewed.reviewSha256);
     const mismatched={decision:'approve-service-cost-change',version:target.version,
       ownerDecisionSha256:sha('invalid'),reviewSha256:reviewed.reviewSha256,approvedAt:when(-1),expiresAt:when(15)};
-    assert.throws(()=>check('release',target.version,{...vars,EDITORLM_SERVICE_COST_RECEIPT:receipt(target,file),
+    assert.throws(()=>check('release',target.version,{...vars,...expected(target.buildId),EDITORLM_SERVICE_COST_RECEIPT:receipt(target,file),
       EDITORLM_SERVICE_COST_APPROVAL:JSON.stringify(mismatched)},file),/owner_decision_mismatch/);
   }
 });
@@ -501,7 +660,7 @@ test('preparation reconciles the exact rows and bytes of every source with the p
   const e=data();
   const env={EDITORLM_SERVICE_COSTS:JSON.stringify(e),
     EDITORLM_SERVICE_COST_BASELINE_SHA256:baselineDigest(e.baseline),
-    EDITORLM_SERVICE_COST_RECEIPT:pin(review(e).packageSha256)};
+    EDITORLM_SERVICE_COST_RECEIPT:pin(review(e).packageSha256),...expected()};
   for(const scenario of ['valid','changed-source','changed-price','missing-capture']) {
     const report=path.join(base,scenario);
     for (const step of ['baseline','packaging','release']) {
