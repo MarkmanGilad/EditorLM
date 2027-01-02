@@ -1,0 +1,272 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+import type { TranscriptionProviderId } from "../src/transcription/transcriptModel.js";
+
+// Run the compiled UI and account service together. No broker, real VS Code, filesystem project or network.
+function load(file: string, modules: Record<string, unknown>, globals: Record<string, unknown>) {
+  const filename = join(__dirname, "../src", file + ".js");
+  const real = createRequire(filename);
+  const exports: Record<string, any> = {};
+  runInNewContext(readFileSync(filename, "utf8"), { exports, Buffer, AbortSignal, URL, Date, Error,
+    require: (id: string) => Object.hasOwn(modules, id) ? modules[id] : real(id), ...globals }, { filename });
+  return exports;
+}
+
+function fixture(provider: TranscriptionProviderId = "openai", he = false) {
+  const owner = "11111111-1111-4111-8111-111111111111", other = "22222222-2222-4222-8222-222222222222";
+  const env = { EDITORLM_DESKTOP_OWNER: owner, EDITORLM_DESKTOP_SESSION_FILE: "mock-broker" };
+  const state = {
+    active: true, desktop: true, enabled: true, owner, subject: owner, configured: true,
+    access: true, project: "A", consent: true, source: true, expired: false,
+    prompts: 0, decisions: 0, status: 0, renewals: 0, retired: 0, decision: "approve",
+    refresh: false, unverified: false, badReceipt: false, accepted: false, timeout: false,
+    policy: "audio-v1:" + provider + ":1", failRead: false, failWrite: 0, open: false,
+    detail: "", onPrompt: () => {}, onLatest: () => {}, onStatus: () => {},
+  };
+  const calls: { name: string; body: string; method: string; redirect: string }[] = [], links: string[] = [];
+  const controller = new AbortController(), expiry = new AbortController();
+  const session = {
+    desktopSessionFile: () => env.EDITORLM_DESKTOP_SESSION_FILE,
+    desktopSession: async (action: string) => {
+      if (action === "refresh") state.renewals++;
+      return { userId: state.owner, accessToken: `local.${Buffer.from(JSON.stringify({ sub: state.subject })).toString("base64url")}.${state.renewals}`,
+        expiresAt: Date.now() + (state.expired ? -1 : 100_000) };
+    },
+  };
+  const deployment = {
+    serviceDeployment: () => ({ id: "fixture", name: "credits-new-azure", origins: { "account-web": "https://test.invalid" } }),
+    protectedAccountConfiguration: () => state.configured ? { url: "https://db.invalid", publishableKey: "dummy" } : undefined,
+    accountWebOrigin: () => "https://test.invalid",
+  };
+  const workspace = { isTrusted: true, workspaceFolders: [{ uri: { fsPath: "/p", scheme: "file" } }] };
+  const window = {
+    state: { focused: true },
+    returned: undefined as undefined | (() => void),
+    onDidChangeWindowState: (listener: (state: {focused: boolean}) => void) => {
+      window.returned = () => { window.state.focused = true; listener(window.state); };
+      return { dispose: () => { window.returned = undefined; } };
+    },
+    showWarningMessage: async (title: string, options: any, yes: any, no: any) => {
+      state.prompts++;
+      state.detail = title + " " + options.detail;
+      assert.equal(options.modal, true);
+      assert.equal(no.isCloseAffordance, true);
+      state.onPrompt();
+      if (state.timeout) expiry.abort();
+      return state.decision === "approve" ? yes : state.decision === "copy" ? { ...yes } :
+        state.decision === "text" ? yes.title : state.decision === "cancel" ? no : undefined;
+    },
+    showInformationMessage: async (_: string, item: any) => state.open ? item : undefined,
+  };
+  const vscode = { window, workspace, Uri: { parse: (url: string) => url },
+    env: { openExternal: async (url: string) => { links.push(url); } } };
+  const globals = { process: { env }, setTimeout, clearTimeout, fetch: async (url: string, options: any) => {
+    const name = url.split("/").pop()!;
+    calls.push({ name, body: options.body, method: options.method, redirect: options.redirect });
+    assert.equal(url, "https://db.invalid/rest/v1/rpc/" + name);
+    assert.equal(options.signal.aborted, false);
+    assert.equal(options.headers.apikey, "dummy");
+    if (name === "get_editorlm_transcription_status") {
+      state.status++;
+      if (state.failRead) throw Error("offline");
+      if (state.refresh && state.status === 1) return new Response(null, { status: 401 });
+      if (state.status === 2) state.onLatest();
+      state.onStatus();
+      return Response.json({ balanceUnit: "microcredits", providers: {
+        [provider]: { enabled: state.enabled, policy: state.policy, consented: state.accepted, microcreditsPerMinute: "1000000" },
+      } });
+    }
+    assert.equal(name, "accept_editorlm_transcription_consent");
+    state.decisions++;
+    if (state.failWrite) return new Response(null, { status: state.failWrite });
+    if (!state.unverified) state.accepted = true;
+    return Response.json({ accepted: true, provider: state.badReceipt ? "other" : provider, policy: state.policy });
+  } };
+  const { EditorLmAccountService } = load("gateway/accountService", {
+    vscode, "./serviceDeployment.js": deployment, "./desktopSession.js": session,
+  }, globals);
+  const account = new EditorLmAccountService({}, () => { state.retired++; controller.abort(); });
+  account.getAllowanceSnapshot = async () => ({ accountStatus: state.active ? "active" : "suspended", desktopEdition: state.desktop });
+  const { desktopTranscriptionConsent } = load("ui/transcriptionConsent", {
+    vscode, "../gateway/desktopSession.js": session, "../gateway/serviceDeployment.js": deployment,
+    "./interfaceLocale.js": { getInterfaceLocale: () => he ? "he" : "en" },
+    "../core/usageConsent.js": { hasUsageConsent: async () => state.consent },
+    "../capabilities/projectState.js": { readProjectCapabilitiesOptional: async () => ({ hosts: [state.project] }) },
+    "../transcription/transcriptionTools.js": { isCurrentTranscriptionSource: async () => state.source },
+  }, { ...globals, AbortSignal: { timeout: () => expiry.signal, any: (signals: AbortSignal[]) => AbortSignal.any(signals) } });
+  const ask = desktopTranscriptionConsent(account);
+  const request = (authorization = true) => ask({ projectRoot: "/p", sourceId: "sample", sourcePath: "sources/voice.wav", provider,
+    signal: controller.signal, authorized: authorization ? async () => state.access : undefined, mediaSha256: "a".repeat(64) });
+  return { request, state, calls, links, controller, workspace, window, env, account, other, deployment };
+}
+
+for (const provider of ["openai", "azure"] as const) {
+  test(`${provider} permission is provider specific, checked before and after the native decision and reused only by status`, async () => {
+    const { request, state, calls } = fixture(provider, provider === "azure");
+    assert.equal(await request(), true);
+    assert.equal(await request(), true);
+    assert.equal(state.prompts, 1);
+    assert.equal(state.decisions, 1);
+    assert.match(state.detail, provider === "openai" ? /OpenAI.*only the audio.*future requests.*policy changes.*encrypted.*72 hours/ :
+      /Microsoft Azure Speech.*רק את השמע.*בחשבון הזה.*שינוי המדיניות.*מוצפנת.*72 שעות/);
+    assert.doesNotMatch(state.detail, /price|charge|credit|מחיר|עלות|חיוב/i);
+    assert.deepEqual(calls.map(row => row.body), ["{}", "{}", JSON.stringify({ p_provider: provider, p_policy: state.policy }), "{}", "{}"]);
+    assert(calls.every(row => row.method === "POST" && row.redirect === "error" && !row.body.includes("voice")));
+  });
+}
+type Fixture = ReturnType<typeof fixture>;
+const blocked: Record<string, (f: Fixture) => void> = {
+  cancel: f => { f.state.decision = "cancel"; },
+  dismiss: f => { f.state.decision = ""; },
+  "matching text": f => { f.state.decision = "text"; },
+  "forged object": f => { f.state.decision = "copy"; },
+  "session owner": f => { f.state.owner = f.other; f.state.subject = f.other; },
+  "token owner": f => { f.state.subject = f.other; },
+  "missing broker": f => { f.env.EDITORLM_DESKTOP_SESSION_FILE = ""; },
+  "expired token": f => { f.state.expired = true; },
+  "dialog expired": f => { f.state.timeout = true; },
+  abort: f => { f.controller.abort(); },
+  "cancel on dispose": f => { f.account.dispose(); },
+  "workspace replaced": f => { f.workspace.workspaceFolders[0].uri.fsPath = "/different"; },
+  "trust lost": f => { f.workspace.isTrusted = false; },
+  "window hidden": f => { f.window.state.focused = false; },
+  "project modified": f => { f.state.project = "B"; },
+  "source replaced": f => { f.state.source = false; },
+  "late source change": f => { f.state.onLatest = () => { f.state.source = false; }; },
+  "agent revoked": f => { f.state.access = false; },
+  "usage revoked": f => { f.state.consent = false; },
+  "suspended account": f => { f.state.active = false; },
+  "desktop access revoked": f => { f.state.desktop = false; },
+  "provider disabled": f => { f.state.enabled = false; },
+  "policy revised": f => { f.state.policy = "audio-v1:openai:2"; },
+  "other policy": f => { f.state.policy = "audio-v1:azure:1"; },
+  "failed recheck": f => { f.state.failRead = true; },
+};
+for (const [name, mutate] of Object.entries(blocked)) {
+  test(`First-use approval cannot survive ${name}`, async () => {
+    const f = fixture();
+    f.state.onPrompt = () => mutate(f);
+    assert.equal(await f.request(), false);
+    assert.equal(f.state.prompts, 1);
+    assert.equal(f.state.decisions, 0);
+    assert.deepEqual(f.links, []);
+  });
+}
+test("A native modal may return focus shortly after the decision. Every other check still applies", async () => {
+  for (const state of ["same", "source", "cancel", "authorization", "policy", "window"]) {
+    const f = fixture();
+    f.state.onPrompt = () => {
+      f.window.state.focused = false;
+      setImmediate(() => {
+        if (state === "source") f.state.source = false;
+        if (state === "cancel") f.controller.abort();
+        if (state === "authorization") f.state.access = false;
+        if (state === "policy") f.state.policy = "audio-v1:openai:2";
+        if (state === "window") f.workspace.workspaceFolders = [];
+        f.window.returned?.();
+      });
+    };
+    assert.equal(await f.request(), state === "same");
+    assert.equal(f.state.prompts, 1);
+    assert.equal(f.state.decisions, state === "same" ? 1 : 0);
+    assert.equal(f.window.returned, undefined);
+  }
+});
+
+test("Invalid context cannot present the native decision or fall back to workspace credentials", async () => {
+  const unbound = fixture();
+  assert.equal(await unbound.request(false), false);
+  assert.equal(unbound.state.prompts, 0);
+  assert.deepEqual(unbound.calls, []);
+  for (const key of ["configured", "access", "active", "consent", "source", "enabled"] as const) {
+    const f = fixture(); f.state[key] = false;
+    assert.equal(await f.request(), false);
+    assert.equal(f.state.prompts, 0);
+    assert.equal(f.state.decisions, 0);
+  }
+});
+test("Failure offers only a user-opened, fixed protected account link and never resumes submission", async () => {
+  const f = fixture("azure");
+  f.state.failRead = true;
+  assert.equal(await f.request(), false);
+  assert.deepEqual(f.links, []);
+  f.state.open = true;
+  assert.equal(await f.request(), false);
+  assert.deepEqual(f.links, ["https://test.invalid/account/transcription-consent"]);
+  assert.equal(f.state.decisions, 0);
+});
+test("A successful status cannot cross a broker owner change during the first or last read", async () => {
+  for (const turn of [1, 3]) {
+    const f = fixture();
+    f.state.accepted = turn === 1;
+    f.state.onStatus = () => {
+      if (f.state.status === turn) f.state.subject = f.state.owner = f.other;
+    };
+    assert.equal(await f.request(), false);
+    assert.equal(f.state.decisions, turn === 1 ? 0 : 1);
+    assert.deepEqual(f.links, []);
+  }
+});
+
+test("Safe read refresh is bounded and cannot replay approval or skip verification", async () => {
+  const f = fixture();
+  f.state.refresh = true;
+  assert.equal(await f.request(), true);
+  assert.equal(f.state.renewals, 1);
+  assert.equal(f.state.decisions, 1);
+  for (const row of [{ failWrite: 401 }, { failWrite: 503 }, { badReceipt: true }, { unverified: true }]) {
+    const bad = fixture();
+    Object.assign(bad.state, row);
+    assert.equal(await bad.request(), false);
+    assert.equal(bad.state.renewals, 0);
+    assert.equal(bad.state.decisions, 1);
+  }
+});
+
+for (const at of ["start", "token", "admitted", "put token", "renewal"]) {
+  test(`A cancelled admission cannot PUT audio even if transport ignores abort at ${at}`, async () => {
+    const { deployment, controller } = fixture();
+    const { TranscriptionGatewayClient } = load("gateway/transcriptionGatewayClient", { "./serviceDeployment.js": deployment }, {});
+    const methods: string[] = [];
+    let tokenCount = 0;
+    const client = new TranscriptionGatewayClient({
+      getActiveAccessToken: async (refresh: boolean) => {
+        tokenCount++;
+        if (at === "token" || at === "put token" && tokenCount === 2 || at === "renewal" && refresh) controller.abort();
+        return "dummy";
+      },
+    }, async (_: string, init: any) => {
+      methods.push(init.method);
+      if (at === "admitted") controller.abort();
+      if (at === "renewal") return new Response(null, {status:401});
+      return Response.json({ status: "admitted", balanceUnit:"microcredits" });
+    });
+    if (at === "start") controller.abort();
+    await assert.rejects(client.submit({ provider:"openai", jobId:"a".repeat(36), bytes:Buffer.of(0) }, controller.signal));
+    assert(!methods.includes("PUT"));
+    assert.equal(methods.length, at === "start" || at === "token" ? 0 : 1);
+  });
+}
+
+test("Revalidate permission after admission and token retrieval, including a transport retry", async () => {
+  for (const blocked of [1, 2]) {
+    const { deployment, controller } = fixture();
+    const { TranscriptionGatewayClient } = load("gateway/transcriptionGatewayClient", { "./serviceDeployment.js": deployment }, {});
+    const events: string[] = [];
+    const client = new TranscriptionGatewayClient({
+      getActiveAccessToken: async (refresh: boolean) => { events.push(refresh ? "refresh" : "token"); return "dummy"; },
+    }, async (_: string, init: any) => {
+      events.push(init.method);
+      return init.method === "PUT" ? new Response(null, {status:401}) :
+        Response.json({ status: "admitted", balanceUnit: "microcredits" });
+    });
+    let checks = 0;
+    await assert.rejects(client.submit({ provider: "openai", jobId: "a".repeat(36), bytes: Buffer.of(0) },
+      controller.signal, async () => { events.push("check"); if (++checks === blocked) throw Error("revoked"); }));
+    assert.deepEqual(events, ["token", "POST", "token", "check", ...(blocked === 1 ? [] : ["PUT", "refresh", "check"])]);
+  }
+});

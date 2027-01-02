@@ -1,4 +1,6 @@
 import { accountWebOrigin, protectedAccountConfiguration, serviceDeployment } from "./serviceDeployment.js";
+import { accessTokenSubject } from "./accountIdentity.js";
+import { isTranscriptionProvider, type TranscriptionProviderId } from "../transcription/transcriptModel.js";
 import { cloudStarterHosts } from "../core/agentHosts.js";
 import * as vscode from "vscode";
 import * as fs from "node:fs/promises";
@@ -68,11 +70,23 @@ export class EditorLmAccountService {
   private readonly statusRefreshListeners = new Set<() => void>();
   private readonly secretSubscription?: vscode.Disposable;
 
-  constructor(private readonly secrets: vscode.SecretStorage) {
+  // The Desktop broker rotates tokens for one owner. Rotation alone must not retire a pending decision.
+  private readonly transcriptionSession = desktopSessionFile();
+  private readonly transcriptionOwner = this.transcriptionSession ? process.env.EDITORLM_DESKTOP_OWNER : undefined;
+  private transcriptionRevision = 0;
+  get transcriptionAccountRevision(): number { return this.transcriptionRevision; }
+
+  private invalidateTranscription(): void {
+    this.transcriptionRevision++;
+    this.cancelTranscriptions?.();
+  }
+
+  constructor(private readonly secrets: vscode.SecretStorage, private readonly cancelTranscriptions?: () => void) {
     this.signInState = new SignInState(secrets);
     this.browserLinkState = new BrowserLinkState(secrets);
     this.secretSubscription = secrets.onDidChange?.(event => {
       if (event.key === sessionSecretKey) {
+        this.invalidateTranscription();
         this.workspaceSignInGeneration++;
         this.workspaceSignIn?.cancel();
         this.clearSnapshot(false);
@@ -82,6 +96,7 @@ export class EditorLmAccountService {
   }
 
   dispose(): void {
+    this.invalidateTranscription();
     this.workspaceSignInGeneration++;
     this.workspaceSignIn?.cancel();
     this.secretSubscription?.dispose();
@@ -197,7 +212,7 @@ export class EditorLmAccountService {
 
   private clearSnapshot(notify = true): void {
     const changed = this.lastSnapshot !== undefined;
-    if (this.snapshotOwner !== undefined) this.displayRevision++;
+    if (this.snapshotOwner !== undefined) { this.displayRevision++; this.invalidateTranscription(); }
     this.lastSnapshot = undefined;
     this.snapshotOwner = undefined;
     if (changed && notify) this.notifyAccountChange();
@@ -294,6 +309,90 @@ export class EditorLmAccountService {
       session = await this.refreshSession(session);
     }
     return session.accessToken;
+  }
+
+  // Check the broker and token subject again at each request boundary, including PUT after admission.
+  async getTranscriptionAccessToken(forceRefresh = false): Promise<string> {
+    if (!this.transcriptionSession && !process.env.EDITORLM_DESKTOP_SESSION_FILE)
+      return this.getActiveAccessToken(forceRefresh);
+    const revision = this.transcriptionRevision;
+    if (!this.transcriptionOwner || !this.transcriptionSession || this.transcriptionSession !== desktopSessionFile() ||
+        !protectedAccountConfiguration()) throw Error("editorlm_account_unavailable");
+    const token = await this.getActiveAccessToken(forceRefresh);
+    await this.requireTranscriptionOwner(revision, token);
+    return token;
+  }
+
+  private async requireTranscriptionOwner(revision: number, token?: string): Promise<void> {
+    const session = await this.readDesktopSession("session");
+    if (revision !== this.transcriptionRevision || this.transcriptionSession !== desktopSessionFile() ||
+        !this.transcriptionOwner || session?.userId !== this.transcriptionOwner ||
+        process.env.EDITORLM_DESKTOP_OWNER !== this.transcriptionOwner || session.expiresAt <= Date.now() ||
+        token !== undefined && session.accessToken !== token || accessTokenSubject(session.accessToken) !== this.transcriptionOwner)
+      throw Error("editorlm_account_changed");
+  }
+
+  /** Only the extension host's modal can make a decision. No public command accepts an approval flag. */
+  async reviewTranscriptionConsent(provider: TranscriptionProviderId, signal: AbortSignal, current: () => boolean,
+    sourceCurrent: () => Promise<boolean>, ask: () => Promise<boolean>): Promise<boolean> {
+    const config = protectedAccountConfiguration();
+    const revision = this.transcriptionRevision;
+    if (!config || !isTranscriptionProvider(provider) || !this.transcriptionSession || !desktopSessionFile()) return false;
+    const valid = () => !signal.aborted && revision === this.transcriptionRevision && current();
+    const call = async (policy?: string): Promise<Record<string, unknown>> => {
+      const rpc = policy ? "accept_editorlm_transcription_consent" : "get_editorlm_transcription_status";
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (!valid()) throw Error("editorlm_account_changed");
+        const token = await this.getTranscriptionAccessToken(attempt === 1);
+        if (!valid()) throw Error("editorlm_account_changed");
+        const options = transportOptions(15_000);
+        const response = await fetch(`${config.url}/rest/v1/rpc/${rpc}`, {
+          method: "POST", ...options, signal: AbortSignal.any([signal, options.signal!]),
+          headers: { apikey: config.publishableKey, Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: policy ? JSON.stringify({ p_provider: provider, p_policy: policy }) : "{}",
+        });
+        if (!response.ok) {
+          await response.body?.cancel();
+          // Only the read is safe to replay on token expiry. Never replay an uncertain grant.
+          if (!policy && !attempt && response.status === 401) continue;
+          throw Error("editorlm_account_unavailable");
+        }
+        const value = await boundedJson(response, 16384);
+        if (!valid() || !value || typeof value !== "object") throw Error("editorlm_account_response_invalid");
+        return value as Record<string, unknown>;
+      }
+      throw Error("editorlm_account_unavailable");
+    };
+    const status = async () => {
+      const data = await call();
+      const item = (data.providers as Record<string, Record<string, unknown>> | undefined)?.[provider];
+      if (data.balanceUnit !== "microcredits" || item?.enabled !== true || typeof item.consented !== "boolean" ||
+          typeof item.policy !== "string" || !new RegExp(`^audio-v1:${provider}:[1-9][0-9]{0,9}$`).test(item.policy))
+        throw Error("editorlm_account_response_invalid");
+      return { policy: item.policy, consented: item.consented };
+    };
+    const active = async () => {
+      if (!valid()) return false;
+      const snapshot = await this.getAllowanceSnapshot();
+      return snapshot.accountStatus === "active" && snapshot.desktopEdition === true && valid();
+    };
+    if (!await active()) return false;
+    const first = await status();
+    if (!valid() || !await sourceCurrent() || !valid()) return false;
+    await this.requireTranscriptionOwner(revision);
+    if (!valid()) return false;
+    if (first.consented) return true;
+    if (await ask() !== true || !await active()) return false;
+    const latest = await status();
+    if (latest.policy !== first.policy || !valid() || !await sourceCurrent() || !valid()) return false;
+    if (!latest.consented) {
+      const result = await call(latest.policy);
+      if (result.accepted !== true || result.provider !== provider || result.policy !== latest.policy) return false;
+    }
+    const confirmed = await status();
+    if (!confirmed.consented || confirmed.policy !== first.policy || !await active() || !await sourceCurrent()) return false;
+    await this.requireTranscriptionOwner(revision);
+    return valid();
   }
 
   async getAllowanceSnapshot(): Promise<EditorLmAllowanceSnapshot> {
@@ -398,6 +497,7 @@ export class EditorLmAccountService {
   }
 
   async signOut(): Promise<void> {
+    this.invalidateTranscription();
     if (desktopSessionFile()) await desktopSession("sign-out");
     this.workspaceSignInGeneration++;
     if (vscode.env?.uiKind === 2 || await readCloudAccountBinding().catch(() => true))
@@ -546,6 +646,8 @@ export class EditorLmAccountService {
       || snapshot.planStatus !== previous.planStatus || snapshot.planEndsAt !== previous.planEndsAt
       || snapshot.planActive !== previous.planActive || snapshot.managedSkillsAllowed !== previous.managedSkillsAllowed
       || snapshot.unmeteredAccess !== previous.unmeteredAccess || snapshot.desktopEdition !== previous.desktopEdition;
+    if (snapshot.accountStatus !== "active" || this.transcriptionSession && !snapshot.desktopEdition)
+      this.invalidateTranscription();
     this.lastSnapshot = snapshot;
     if (this.snapshotOwner !== accessToken) this.displayRevision++;
     this.snapshotOwner = accessToken;

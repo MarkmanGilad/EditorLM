@@ -1,36 +1,9 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { withRegistryLock } from "../sources/sourceRegistry.js";
 import { atomicWrite } from "../shared/atomicWrite.js";
-import { isTranscriptionProvider, type TranscriptionProviderId } from "./transcriptModel.js";
-
-/** Owner decision 2026-11-28: OpenAI is the initial default; the agent can switch it on the user's request. */
-export const initialTranscriptionProvider: TranscriptionProviderId = "openai";
-
-export interface TranscriptionSettings {
-  schemaVersion: 1;
-  /** Provider for automatic transcription of new recordings. Existing transcripts are not redone. */
-  defaultProvider: TranscriptionProviderId;
-  /** The provider whose transcript is searched and cited, per source path. */
-  activeBySource: Record<string, TranscriptionProviderId>;
-}
-
-export function transcriptionSettingsPath(projectRoot: string): string {
-  return path.join(projectRoot, ".editorlm", "state", "transcription.json");
-}
-
-export async function readTranscriptionSettings(projectRoot: string): Promise<TranscriptionSettings> {
-  let raw: string;
-  try { raw = await fs.readFile(transcriptionSettingsPath(projectRoot), "utf8"); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { schemaVersion: 1, defaultProvider: initialTranscriptionProvider, activeBySource: {} };
-    throw error;
-  }
-  const value = JSON.parse(raw) as Partial<TranscriptionSettings>;
-  const active = value?.activeBySource ?? {};
-  if (value?.schemaVersion !== 1 || !isTranscriptionProvider(value.defaultProvider) || typeof active !== "object" || Array.isArray(active)
-    || Object.values(active).some(provider => !isTranscriptionProvider(provider))) throw new Error("transcription_settings_invalid");
-  return { schemaVersion: 1, defaultProvider: value.defaultProvider, activeBySource: { ...active } };
-}
+import { isTranscriptionProvider, type TranscriptionProviderId, type TranscriptionSettings, transcriptionSettingsPath, readTranscriptionSettings } from "../shared/transcriptionChoice.js";
+export { initialTranscriptionProvider, readTranscriptionSettings, transcriptionProviderChoice, transcriptionSettingsPath, type TranscriptionSettings } from "../shared/transcriptionChoice.js";
 
 async function write(projectRoot: string, settings: TranscriptionSettings): Promise<TranscriptionSettings> {
   await fs.mkdir(path.dirname(transcriptionSettingsPath(projectRoot)), { recursive: true });
@@ -38,9 +11,13 @@ async function write(projectRoot: string, settings: TranscriptionSettings): Prom
   return settings;
 }
 
-export async function setDefaultTranscriptionProvider(projectRoot: string, provider: unknown): Promise<TranscriptionSettings> {
+export async function setDefaultTranscriptionProvider(projectRoot: string, provider: unknown, expected?: TranscriptionProviderId): Promise<TranscriptionSettings> {
   if (!isTranscriptionProvider(provider)) throw new Error("invalid_transcription_provider");
-  return write(projectRoot, { ...await readTranscriptionSettings(projectRoot), defaultProvider: provider });
+  return withRegistryLock(projectRoot, async () => {
+    const settings = await readTranscriptionSettings(projectRoot);
+    if (expected !== undefined && settings.defaultProvider !== expected) throw new Error("transcription_preference_changed");
+    return write(projectRoot, { ...settings, defaultProvider: provider });
+  });
 }
 
 /** The active provider of a source: its recorded choice, else the project default. */
@@ -50,6 +27,10 @@ export async function activeTranscriptionProvider(projectRoot: string, sourcePat
 }
 
 export async function setActiveTranscriptionProvider(projectRoot: string, sourcePath: string, provider: TranscriptionProviderId): Promise<TranscriptionSettings> {
-  const settings = await readTranscriptionSettings(projectRoot);
-  return write(projectRoot, { ...settings, activeBySource: { ...settings.activeBySource, [sourcePath]: provider } });
+  if (!isTranscriptionProvider(provider)) throw new Error("invalid_transcription_provider");
+  return withRegistryLock(projectRoot, async () => {
+    const settings = await readTranscriptionSettings(projectRoot);
+    if (settings.activeBySource[sourcePath] === provider) return settings;
+    return write(projectRoot, { ...settings, activeBySource: { ...settings.activeBySource, [sourcePath]: provider } });
+  });
 }

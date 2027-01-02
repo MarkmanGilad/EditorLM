@@ -66,8 +66,8 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
     return this.request(projectRoot, "lookup_impairment_schedule", request) as Promise<ImpairmentScheduleGatewayResult>;
   }
 
-  async managedTool(projectRoot: string, operation: string, request: Record<string, unknown>): Promise<unknown> {
-    return this.request(projectRoot, "managed_tool", { operation, ...request });
+  async managedTool(projectRoot: string, operation: string, request: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+    return this.request(projectRoot, "managed_tool", { operation, ...request }, signal);
   }
   async capabilities(projectRoot: string, request: Record<string, unknown>): Promise<unknown> {
     return this.request(projectRoot, "manage_capabilities", request);
@@ -81,7 +81,7 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
     return this.request(projectRoot, "project_capabilities", {});
   }
 
-  private async request(projectRoot: string, method: string, params: unknown): Promise<unknown> {
+  private async request(projectRoot: string, method: string, params: unknown, signal?: AbortSignal): Promise<unknown> {
     const descriptors = await this.readDescriptors(projectRoot);
     if (descriptors.length === 0) {
       throw new EmbeddingBridgeError(
@@ -93,7 +93,8 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
     let lastConnectionError: unknown;
     for (const descriptor of descriptors) {
       try {
-        return await this.requestDescriptor(descriptor, projectRoot, method, params);
+        signal?.throwIfAborted();
+        return await this.requestDescriptor(descriptor, projectRoot, method, params, signal);
       } catch (error) {
         // Only a connection that never reached the extension may try another
         // descriptor. A lost reply is not permission to repeat work in a window.
@@ -107,11 +108,14 @@ export class LocalExtensionBridgeClient implements EmbeddingBridge {
     );
   }
 
-  private async requestDescriptor(descriptor: BridgeDescriptor, projectRoot: string, method: string, params: unknown): Promise<unknown> {
+  private async requestDescriptor(descriptor: BridgeDescriptor, projectRoot: string, method: string, params: unknown, signal?: AbortSignal): Promise<unknown> {
     const payload = JSON.stringify({ secret: descriptor.secret, projectRoot, method, params, host: this.host });
     let connected = false;
     const response = await new Promise<BridgeResponse>((resolve, reject) => {
       const socket = net.createConnection(descriptor.pipeName);
+      const abort = () => socket.destroy();
+      signal?.addEventListener("abort", abort, { once: true });
+      socket.once("close", () => signal?.removeEventListener("abort", abort));
       let buffer = "";
       // OCR of a long scanned record is intentionally one atomic local
       // operation. Its private-runtime limit is fifteen minutes; leave a

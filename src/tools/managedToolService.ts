@@ -1,5 +1,7 @@
 import { restartFingerprint, restartProcessor } from "../sources/sourceReprocessing.js";
-import { TranscriptionToolError, activeTranscriptOutcome, selectActiveTranscript, setDefaultProvider, transcribeSource, transcriptionStatus, type TranscriptionSource } from "../transcription/transcriptionTools.js";
+import { transcriptionProviderChoice } from "../transcription/transcriptionSettings.js";
+import type { RequestControl } from "../transcription/transcriptionRequests.js";
+import { transcriptionAuthorization, TranscriptionToolError, activeTranscriptOutcome, selectActiveTranscript, setDefaultProvider, transcribeSource, transcriptionStatus, type TranscriptionSource } from "../transcription/transcriptionTools.js";
 import { TranscriptPublicationError, publishTranscript } from "../transcription/transcriptPublication.js";
 import { assertProjectMigrationReady, assertSourceMigrationReady, recordMigrationHold } from "../project/projectMigrationGate.js";
 import { isSystemSource } from "../sources/regulationsDescription.js";
@@ -386,13 +388,18 @@ export class ManagedToolService {
   }
 
   /** Transcribes one registered recording, then publishes the active transcript as canonical text. */
-  async transcribeSource(source: string, options: { provider?: unknown; purpose?: unknown; confirmCost?: unknown; language?: unknown }): Promise<unknown> {
+  async transcribeSource(source: string, options: RequestControl & { provider?: unknown; purpose?: unknown; confirmCost?: unknown; language?: unknown }): Promise<unknown> {
+    const authorized = transcriptionAuthorization(options);
+    if (options.provider === undefined) {
+      await assertProjectMigrationReady(this.projectRoot);
+      return transcriptionProviderChoice(this.projectRoot);
+    }
     const recording = await this.transcriptionSource(source);
     if (options.language !== undefined && (typeof options.language !== "string" || !/^[a-z]{2}$/.test(options.language))) {
       throw new ManagedToolError("invalid_transcription_language", "Use a two-letter language code such as he or en, or omit it for automatic detection.");
     }
-    const result = await this.transcriptionCall(() => transcribeSource(recording, { ...options, language: options.language as string | undefined })) as Record<string, unknown>;
-    return { ...result, ...await this.publishActiveTranscript(recording, result) };
+    return this.transcriptionCall(() => transcribeSource(recording, { ...options, authorized, language: options.language as string | undefined },
+      result => this.publishActiveTranscript(recording, result)));
   }
 
   async selectActiveTranscript(source: string, provider: unknown): Promise<unknown> {
@@ -425,7 +432,7 @@ export class ManagedToolService {
   }
 
   private async publishActiveTranscript(recording: TranscriptionSource, result: Record<string, unknown>): Promise<Record<string, unknown>> {
-    if (result.status !== "transcribed") return {};
+    if (result.status !== "transcribed" && result.status !== "partial") return {};
     const outcome = await activeTranscriptOutcome(recording);
     if (!outcome?.canonical.text.trim()) return { publication: { status: "no_speech_yet" } };
     try { return { publication: await publishTranscript(this.projectRoot, recording.sourcePath, outcome.transcript, outcome.canonical) }; }

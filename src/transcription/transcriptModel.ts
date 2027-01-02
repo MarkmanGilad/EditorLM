@@ -1,11 +1,7 @@
 import { sha256 } from "../embedding/fingerprints.js";
 
-export const transcriptionProviders = ["openai", "azure"] as const;
-export type TranscriptionProviderId = typeof transcriptionProviders[number];
-
-export function isTranscriptionProvider(value: unknown): value is TranscriptionProviderId {
-  return typeof value === "string" && (transcriptionProviders as readonly string[]).includes(value);
-}
+import { isTranscriptionProvider, type TranscriptionProviderId } from "../shared/transcriptionChoice.js";
+export { isTranscriptionProvider, transcriptionProviders, type TranscriptionProviderId } from "../shared/transcriptionChoice.js";
 
 /** One phrase as any provider adapter returns it. Offsets are relative to the submitted piece. */
 export interface ProviderPhrase {

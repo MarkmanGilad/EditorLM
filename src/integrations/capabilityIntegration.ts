@@ -1,7 +1,9 @@
 import { assertProjectMigrationReady } from "../project/projectMigrationGate.js";
 import { inspectSetupLocation, setupLocationBranches, createSetupLocation, deleteSetupLocation } from "../project/setupFolderTree.js";
 import { hasDesktopProjectShell, hasExistingEditorLmProject, cloudDocumentsRoot, cloudProjectRoot, prepareSetupFolder, type SetupFolderChoice } from "../project/setupFolder.js";
-import { desktopAgentStatus, addDesktopAgent, desktopStartupAgents, saveDesktopStartupAgents, noteDesktopIssue } from "../gateway/desktopSession.js";
+import { isTranscriptionProvider, type TranscriptionProviderId } from "../transcription/transcriptModel.js";
+import { readTranscriptionSettings, setDefaultTranscriptionProvider } from "../transcription/transcriptionSettings.js";
+import { desktopSessionFile, desktopAgentStatus, addDesktopAgent, desktopStartupAgents, saveDesktopStartupAgents, noteDesktopIssue } from "../gateway/desktopSession.js";
 import { portableGuidanceInvocation } from "./claudePortableLauncher.js";
 import { registerClaudeGuidance } from "./claudeGuidanceRegistration.js";
 import { refreshManagedProjectAssets } from "../project/projectAssets.js";
@@ -600,6 +602,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   let completionRevealedFor: string | undefined;
   let showGettingStartedOnDone = false;
   let settingsRevision: string | undefined;
+  let transcriptionOrder: { subject: string; first: TranscriptionProviderId; accountRevision: number } | undefined;
   let startupChoice: { subject:string; current:string; hosts:AgentHost[] } | undefined;
   let confirmation: { id: string; resolve: (accepted: boolean) => void } | undefined;
   let firstRun = false;
@@ -662,6 +665,7 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
   }
   async function refresh(nextLocale = locale, reloadCatalog = true) {
     locale = nextLocale;
+    transcriptionOrder = undefined;
     reviewToken = undefined; reviewDraft = undefined; reviewOperation = undefined;
     const preinstalledAgents = Boolean(cloudDocumentsRoot(process.platform, true, homedir()));
     let defaults: Parameters<typeof capabilitySetupHtml>[3] = { preProject: !project, preinstalledAgents };
@@ -735,6 +739,15 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
         if (current && current.hosts.every(host => catalog.some(item => item.id === agentHosts[host].providerId))) {
           startupChoice = { subject, ...current };
           defaults.startupAgentIds = current.hosts.map(host => agentHosts[host].providerId);
+        }
+      }
+      if (desktopSessionFile() && project && settingsRevision && !firstRun && !operationId && !reviewToken &&
+          !defaults.saveUserDefaults && !defaults.preProject && !defaults.incompleteSetup) {
+        // An unreadable preference must never be overwritten while editing other project settings.
+        const saved = await readTranscriptionSettings(project).catch(() => undefined);
+        if (saved) {
+          defaults.transcriptionFirst = saved.defaultProvider;
+          transcriptionOrder = { subject, first: saved.defaultProvider, accountRevision: account.transcriptionAccountRevision };
         }
       }
       panel.webview.html = capabilitySetupHtml(catalog, "", locale, defaults);
@@ -854,6 +867,31 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
       return;
     }
     try {
+      if (message.action === "saveTranscriptionOrder") {
+        const report = (transcriptionSaved: boolean) => { void panel.webview.postMessage({ transcriptionSaved }); };
+        const before = transcriptionOrder;
+        const provider = message.provider;
+        if (busy || confirmation || operationId || reviewToken || firstRun || !before || !project || !settingsRevision ||
+            !isTranscriptionProvider(provider) || provider === before.first || message.previous !== before.first ||
+            message.revision !== settingsRevision || Object.keys(message).sort().join() !== "action,previous,provider,revision")
+          return report(false);
+        const current = () => !disposed && panel.visible && panel.active && transcriptionOrder === before && desktopSessionFile() &&
+          vscode.workspace.isTrusted && vscode.workspace.workspaceFolders?.length === 1 &&
+          vscode.workspace.workspaceFolders[0].uri.scheme === "file" && vscode.workspace.workspaceFolders[0].uri.fsPath === project &&
+          account.transcriptionAccountRevision === before.accountRevision;
+        busy = true;
+        try {
+          if (!current() || !await hasUsageConsent() || await account.state() !== "active" ||
+              accessTokenSubject(await account.getTranscriptionAccessToken()) !== before.subject) return report(false);
+          const model = await readCapabilitySetupDefaults(project, before.subject);
+          if (!model.maintenance || model.revision !== settingsRevision || !current()) return report(false);
+          await setDefaultTranscriptionProvider(project, provider, before.first);
+          transcriptionOrder = { ...before, first: provider };
+          report(true);
+        } catch { report(false); }
+        finally { busy = false; }
+        return;
+      }
       if (message.action === "saveStartupAgents") {
         const report = (startupResult: string, missing?: AgentHost[]) => {
           void panel.webview.postMessage({startupResult, startupHostIds:missing?.map(host => agentHosts[host].providerId)});

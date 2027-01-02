@@ -22,6 +22,7 @@ import { renderedMcpResult, renderedToolArguments, type RenderedSourcePage } fro
 
 import { reviewSubmissionArguments } from "../tools/sourceReviewRequest.js";
 import { assertSupportedSchema, validateToolArguments } from "./argumentValidation.js";
+import { transcriptionProviderChoice } from "../shared/transcriptionChoice.js";
 import { taggedProperties, tagListProperties } from "../shared/taggingQuery.js";
 
 const officePathSchema = { type: "string", minLength: 6, maxLength: 1000, description: "Project-relative DOCX, XLSX or PPTX path inside work/, for example work/brief.docx." };
@@ -74,11 +75,13 @@ const bridge = new LocalExtensionBridgeClient(path.resolve(bridgePath), agentHos
 const editorLmClientVersion = clientVersion();
 const supportApproval = new IssueApproval(send, summary => bridge.confirmIssueReport(defaultProjectRoot, summary));
 const reportRequests = new Map<string | number, AbortController>();
+const transcriptionRequests = new Map<string | number, AbortController>();
 let reports: IssueReports | undefined;
 const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 
 input.on("close", () => {
   for (const pending of reportRequests.values()) pending.abort();
+  for (const pending of transcriptionRequests.values()) pending.abort();
   supportApproval.cancel();
   reports?.clear();
 });
@@ -96,21 +99,26 @@ async function handleLine(line: string): Promise<void> {
     return;
   }
   if (request.method === "notifications/cancelled") {
-    const pending = reportRequests.get((request.params as { requestId: string | number } | undefined)?.requestId ?? "");
+    const id = (request.params as { requestId: string | number } | undefined)?.requestId ?? "";
+    transcriptionRequests.get(id)?.abort();
+    const pending = reportRequests.get(id);
     if (pending) { pending.abort(); supportApproval.cancel(); }
     return;
   }
   if (request.id === undefined || request.id === null) return;
   try {
-    if (request.method === "tools/call" && (request.params as ToolCall | undefined)?.name === "editorlm_submit_issue_report") {
-      if (reportRequests.size) throw Error("issue_report_busy");
+    const name = request.method === "tools/call" ? (request.params as ToolCall | undefined)?.name : undefined;
+    if (name === "editorlm_submit_issue_report" || name === "editorlm_transcribe_source") {
+      if (name === "editorlm_submit_issue_report" && reportRequests.size) throw Error("issue_report_busy");
+      const requests = name === "editorlm_submit_issue_report" ? reportRequests : transcriptionRequests;
+      if (transcriptionRequests.has(request.id) || reportRequests.has(request.id)) throw Error("duplicate_request");
       const control = new AbortController();
-      reportRequests.set(request.id, control);
+      requests.set(request.id, control);
       try {
         const result = await callTool(request.params as ToolCall, control.signal);
         send({ jsonrpc: "2.0", id: request.id, result });
         return;
-      } finally { reportRequests.delete(request.id); }
+      } finally { requests.delete(request.id); }
     }
     const result = await dispatch(request.method ?? "", request.params);
     send({ jsonrpc: "2.0", id: request.id, result });
@@ -338,9 +346,16 @@ async function callTool(call: ToolCall, signal?: AbortSignal): Promise<unknown> 
         result = await bridge.managedTool(projectRoot, "set_transcription_provider", { provider: requiredString(args.provider, "provider") });
         break;
       case "editorlm_transcribe_source":
-        result = await bridge.managedTool(projectRoot, "transcribe_source", { source: requiredString(args.source, "source"),
-          ...(args.provider === undefined ? {} : { provider: args.provider }), ...(args.purpose === undefined ? {} : { purpose: args.purpose }),
-          ...(args.confirm_cost === undefined ? {} : { confirm_cost: args.confirm_cost }), ...(args.language === undefined ? {} : { language: args.language }) });
+        // An older bridge would upload with its default if provider were omitted. Ask locally instead.
+        if (args.cancel !== undefined && args.resume_id === undefined) throw Error("invalid_tool_arguments");
+        if (args.provider === undefined) {
+          result = await transcriptionProviderChoice(projectRoot);
+          break;
+        }
+        // Older bridges cannot interpret a continuation as a fresh transcription.
+        result = await bridge.managedTool(projectRoot, args.resume_id === undefined ? "transcribe_source" : "continue_transcription",
+          { source: requiredString(args.source, "source"), provider: args.provider, purpose: args.purpose,
+            confirm_cost: args.confirm_cost, language: args.language, resume_id: args.resume_id, cancel: args.cancel }, signal);
         break;
       case "editorlm_select_active_transcript":
         result = await bridge.managedTool(projectRoot, "select_active_transcript", { source: requiredString(args.source, "source"), provider: requiredString(args.provider, "provider") });
@@ -581,15 +596,17 @@ const tools = [
     }, description: "Optional notebook text-output limits; re-extracts unchanged notebooks with these limits. Defaults: 2000 lines and 256000 UTF-8 bytes per output, 2000000 bytes total. Truncation is marked and does not waive visual review." },
   }, ["source"]),
   tool("editorlm_transcription_status", "Show the project's default transcription provider and which providers can be used. Read-only.", {}, []),
-  tool("editorlm_set_transcription_provider", "Set the project's default transcription provider for new recordings, only when the user asks. Existing transcripts are not redone.", {
+  tool("editorlm_set_transcription_provider", "Set the project's default transcription provider for new recordings, only when the user asks. This orders the options. Still ask on each new request unless a provider was named. Never change the preference to select a provider for one file.", {
     provider: { type: "string", enum: ["openai", "azure"] },
   }, ["provider"]),
-  tool("editorlm_transcribe_source", "Transcribe one registered audio or video source (audio track only). Default purpose active uses the source's active provider and publishes the searchable transcript; the visible transcript is in work/transcripts/. Purpose comparison uses another provider into work/transcripts/compare/, which is never searched or cited: the first call returns confirmation_required with an estimate; show it to the user and repeat with confirm_cost true only after approval. Returns pending while work resumes; call again later without other changes.", {
+  tool("editorlm_transcribe_source", "Transcribe one registered audio or video source (audio track only). For each new transcription request, use the named provider for that file only. Otherwise omit provider to list choices locally (provider_required), then ask once in the user's language, project preference first. If an older extension rejects that choice, stop and suggest updating. Never omit it or change the preference to work around this. No ordinary price prompt. Never infer consent or switch providers. Do not transcribe for playback or reading. For pending, wait until retryAt, repeat identical arguments with resume_id from resumeId without asking again. On consent_required explain the user can allow the provider in their EditorLM account. Stop on refusal, cancellation, failed or busy. Never claim success or retry automatically. For comparison_required preserve the active transcript and corrections. Only on explicit request use purpose comparison, show confirmation_required estimate and repeat with confirm_cost true only after approval. Comparisons stay outside search and citations. Only for transcribed or partial results report the actual provider and any gaps. Offer the other provider only if alternativeProvider is returned. Never repeat a comparison.", {
     source: { type: "string", minLength: 1, maxLength: 1000 },
-    provider: { type: "string", enum: ["openai", "azure"], description: "Required for comparison; omit for the active provider." },
+    provider: { type: "string", enum: ["openai", "azure"], description: "The user's choice for this request. Omit only to show options without sending audio." },
     purpose: { type: "string", enum: ["active", "comparison"], default: "active" },
     confirm_cost: { type: "boolean", description: "Comparison only: true after the user approved the shown estimate." },
     language: { type: "string", pattern: "^[a-z]{2}$", description: "Optional spoken-language hint, for example he or en." },
+    resume_id: { type: "string", format: "uuid", description: "Copy resumeId unchanged to check an existing pending request." },
+    cancel: { type: "boolean", const: true, description: "With resume_id only. Stop future work on the user's request." },
   }, ["source"]),
   tool("editorlm_select_active_transcript", "Make another provider's finished comparison transcript the searched and cited one, only when the user chooses it. Nothing is sent again. Earlier corrections that cannot be carried exactly are returned for review.", {
     source: { type: "string", minLength: 1, maxLength: 1000 },

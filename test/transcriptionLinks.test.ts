@@ -70,7 +70,9 @@ test("citations get recording and transcript links; corrections keep them, repla
     await processExistingBasicTextSources(root);
     const source = "sources/meetings/committee.mp4";
     const service = new ManagedToolService(root, async () => {});
-    await service.transcribeSource(source, {});
+    await service.transcribeSource(source, { provider: "openai" });
+    // Link resolution, playback and reading saved text must stay available without a gateway.
+    configureTranscription(undefined);
     const { version } = await inspectCanonicalTextReadiness(root, source);
     const metadata = await getSourceLineMetadata(root, source, { version, line_ranges: [{ start: 2, end: 2 }] } as any) as any;
     const [location] = metadata.locations;
@@ -85,7 +87,9 @@ test("citations get recording and transcript links; corrections keep them, repla
     // A word correction republishes the transcript but leaves the recording version, so the link stays current.
     const file = path.join(root, "work/transcripts/meetings/committee.mp4.md");
     await fs.writeFile(file, transcript.replace("שלום 30.000", "שלום רב"));
-    await service.transcribeSource(source, {});
+    configureTranscription(gateway, new AudioExtractor(fakeFfmpeg(50)));
+    await service.transcribeSource(source, { provider: "openai" });
+    configureTranscription(undefined);
     assert.equal((await resolveMediaRangeLink(root, query)).status, "current");
 
     const record = (await readSourceRegistry(root)).sources[source]!;

@@ -1,0 +1,206 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import test from "node:test";
+import { desktopHelpHtml } from "../src/ui/desktopHelp.js";
+import { gettingStartedHtml } from "../src/ui/gettingStarted.js";
+import type { TranscriptionRates } from "../src/transcription/provider.js";
+import type { TranscriptionGatewayClient } from "../src/gateway/transcriptionGatewayClient.js";
+
+const tick = () => new Promise<void>(resolve => setImmediate(resolve));
+
+function prices(read: (signal: AbortSignal) => Promise<TranscriptionRates>) {
+  let open!: (language?: unknown) => void, changed!: () => void;
+  const account = { displaySessionRevision: 0, onDidChangeAccount(fn: () => void) { changed = fn; return { dispose() {} }; } };
+  const timers = new Set<() => void>();
+  function createWebviewPanel(id: string, title: string, _where: number, options: import("vscode").WebviewOptions) {
+    assert.equal(id, "editorlm.creditPrices");
+    assert.equal(options.enableCommandUris, false);
+    assert.equal(options.localResourceRoots?.length, 0);
+    const page = { title, visible: true, reveals: 0, reveal() { this.reveals++; },
+      webview: { html: "", onDidReceiveMessage(cb: (message: unknown) => void) { page.message = cb; } },
+      message(_message: unknown) {}, dispose() {}, onDidDispose(cb: () => void) { page.dispose = cb; } };
+    pages.push(page);
+    return page;
+  }
+  const pages: Array<{ title: string; visible: boolean; reveals: number; message(m: unknown): void;
+    dispose(): void; webview: { html: string } }> = [];
+  const vscode = { window: { createWebviewPanel }, ViewColumn: { Active: 1 }, commands: {
+    registerCommand(name: string, action: typeof open) {
+      assert.equal(name, "editorlm.creditPrices"); open = action; return { dispose() {} };
+    }
+  } };
+  const api = {} as typeof import("../src/ui/creditPrices.js");
+  runInNewContext(readFileSync(require.resolve("../src/ui/creditPrices.js"), "utf8"), {
+    exports: api, AbortController, require: (id: string) => id === "vscode" ? vscode : id === "./interfaceLocale.js"
+      ? { getInterfaceLocale: () => "en" } : id.startsWith("node:") ? require(id) : require("../src/ui/" + id),
+    setTimeout: (fn: () => void) => { timers.add(fn); return fn; }, clearTimeout: (fn: () => void) => timers.delete(fn),
+  });
+  api.registerCreditPrices({ subscriptions: [] }, account, read);
+  return { open, pages, changed, account, timers };
+}
+
+test("one bilingual command and both Help pages expose the transcription price list on demand", () => {
+  const manifest = JSON.parse(readFileSync("package.json", "utf8")).contributes;
+  const commands = manifest.commands.filter((c: { command: string }) => c.command.startsWith("editorlm.creditPrices"));
+  assert.equal(commands.length, 1);
+  assert.match(commands[0].title, /מחירון תמלול/);
+  assert.match(commands[0].title, /transcription credit price list/i);
+  assert.ok(!manifest.menus.commandPalette?.some((c: { command: string }) => c.command === commands[0].command));
+  for (const locale of ["en", "he"]) {
+    for (const page of [desktopHelpHtml(locale, []), gettingStartedHtml(locale)]) {
+      assert.equal(page.match(/data-command="credit-prices"/g)?.length, 1);
+      assert.match(page, locale === "he" ? />מחירון תמלול</ : />Transcription prices</);
+      assert.doesNotMatch(page, /microcreditsPerMinute|Credits per minute of audio|קרדיטים לדקת שמע/);
+      const button = { dataset: { command: "credit-prices" }, onclick() {} };
+      const actions: string[] = [];
+      runInNewContext(page.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)![1], {
+        acquireVsCodeApi: () => ({ getState() {}, postMessage: (m: { command: string }) => actions.push(m.command) }),
+        document: { querySelectorAll: (s: string) => s === "button[data-command]" ? [button] : [],
+          querySelector: () => null, getElementById: () => ({}) },
+      });
+      assert.deepEqual(actions, []);
+      button.onclick();
+      assert.deepEqual(actions, ["credit-prices"]);
+    }
+  }
+});
+
+test("registration is passive, prices are exact, reopening reuses one localized panel, disabled never means free", async () => {
+  const responses = [{ openai: "1", azure: "999999999999999999" }, { openai: null, azure: "1250000" },
+    { openai: "1000000", azure: null }, { openai: null, azure: null }];
+  const ui = prices(async () => responses.shift()!);
+  assert.equal(ui.pages.length, 0);
+  assert.equal(responses.length, 4);
+  ui.open("he");
+  const page = ui.pages[0];
+  assert.match(page.webview.html, /טוען/);
+  await tick();
+  const he = page.webview.html;
+  assert.match(he, /lang="he" dir="rtl"/);
+  assert.match(he, /קרדיטים לדקת שמע/);
+  assert.match(he, /OpenAI.*>0\.000001</);
+  assert.match(he, /Microsoft Azure.*>999999999999\.999999</);
+  const policy = /default-src 'none'; form-action 'none'; style-src 'nonce-([^']+)'; script-src 'nonce-\1';/.exec(he)!;
+  assert.ok(policy && he.includes('<script nonce="' + policy[1] + '">'));
+  assert.doesNotMatch(he, /fetch\(|https?:|command:|localStorage|<input|<form|embedding|OCR/);
+  ui.open("bad-locale");
+  await tick();
+  assert.equal(ui.pages.length, 1);
+  assert.equal(page.reveals, 1);
+  assert.equal(page.title, "Transcription credit prices");
+  assert.match(page.webview.html, /OpenAI.*>Unavailable</);
+  assert.match(page.webview.html, /Microsoft Azure.*>1\.25</);
+  assert.ok(!page.webview.html.includes(policy[1]));
+  const refresh = { onclick() {} };
+  runInNewContext(page.webview.html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)![1], {
+    acquireVsCodeApi: () => ({ postMessage: page.message }), document: { getElementById: () => refresh },
+  });
+  page.message({ command: "refresh" });
+  page.visible = false; refresh.onclick();
+  assert.equal(responses.length, 2);
+  page.visible = true; refresh.onclick(); refresh.onclick();
+  await tick();
+  assert.match(page.webview.html, /OpenAI.*>1</);
+  assert.match(page.webview.html, /Microsoft Azure.*>Unavailable</);
+  ui.open("he");
+  await tick();
+  assert.equal(page.webview.html.match(/>לא זמין</g)?.length, 2);
+  assert.doesNotMatch(page.webview.html, />0</);
+  assert.equal(ui.timers.size, 0);
+});
+
+test("account changes, stale responses, timeouts and closing never restore obsolete prices", async () => {
+  const pending: { signal: AbortSignal; finish: (rates: TranscriptionRates) => void }[] = [];
+  const ui = prices(signal => new Promise(finish => pending.push({ signal, finish })));
+  const rates = { openai: "3790000", azure: null };
+  ui.open();
+  const page = ui.pages[0];
+  ui.changed();
+  assert.ok(pending[0].signal.aborted);
+  assert.equal(ui.timers.size, 0);
+  assert.equal(pending.length, 1);
+  page.message("refresh");
+  ui.account.displaySessionRevision++;
+  pending[1].finish(rates); pending[0].finish(rates);
+  await tick();
+  assert.match(page.webview.html, /Account details changed/);
+  assert.doesNotMatch(page.webview.html, /3\.79/);
+  ui.open(); ui.open("he");
+  assert.ok(pending[2].signal.aborted);
+  pending[3].finish(rates); pending[2].finish({ openai: "1", azure: "2" });
+  await tick();
+  assert.match(page.webview.html, />3\.79</);
+  ui.changed();
+  assert.doesNotMatch(page.webview.html, /3\.79/);
+  ui.open();
+  for (const expire of ui.timers) expire();
+  assert.ok(pending[4].signal.aborted);
+  pending[4].finish(rates);
+  await tick();
+  assert.match(page.webview.html, /Try again/);
+  page.message("refresh");
+  page.dispose();
+  assert.ok(pending[5].signal.aborted);
+  ui.open();
+  page.message("refresh");
+  assert.equal(pending.length, 7);
+  pending[5].finish(rates);
+  await tick();
+  assert.match(ui.pages[1].webview.html, /Loading/);
+  ui.pages[1].dispose();
+  assert.equal(ui.timers.size, 0);
+});
+
+test("only validated numerical rates, never response metadata or errors, can reach the page", async () => {
+  const ui = prices(async () => ({ openai: "<b>private-fixture</b>", azure: "0", account: "private-fixture" }));
+  ui.open();
+  await tick();
+  assert.doesNotMatch(ui.pages[0].webview.html, /private-fixture|>0</);
+  const failed = prices(async () => { throw Error("server/private-fixture"); });
+  failed.open("he");
+  await tick();
+  assert.match(failed.pages[0].webview.html, /ניסיון חוזר/);
+  assert.doesNotMatch(failed.pages[0].webview.html, /private-fixture|server|<table/);
+});
+
+test("the real rate client performs a bounded status GET, renews credentials once and honors cancellation", async () => {
+  const api = {} as { TranscriptionGatewayClient: typeof TranscriptionGatewayClient };
+  runInNewContext(readFileSync(require.resolve("../src/gateway/transcriptionGatewayClient.js"), "utf8"), {
+    exports: api, AbortSignal, require: (id: string) => id === "./serviceDeployment.js" ? {
+      serviceDeployment: () => ({ name: "credits-new-azure", origins: { "account-web": "https://test.invalid" } }),
+    } : require("../src/gateway/" + id),
+  });
+  const refresh: boolean[] = [];
+  const session = { async getActiveAccessToken(force = false) { refresh.push(force); return "fixture"; } };
+  const gateway = new api.TranscriptionGatewayClient(session, async (url, options) => {
+    assert.equal(url, "https://test.invalid/editorlm-transcription/v1/status");
+    assert.equal(options?.method, "GET");
+    assert.equal(options.body, undefined);
+    assert.equal(options.redirect, "error");
+    if (refresh.length === 1) return new Response(null, { status: 401 });
+    return Response.json({ privateField: "private-fixture", balanceUnit: "microcredits", providers: {
+      openai: { enabled: true, microcreditsPerMinute: "1500000" }, azure: { enabled: false, microcreditsPerMinute: "202020" },
+    } });
+  });
+  const ui = prices(signal => gateway.creditRates(signal));
+  ui.open();
+  await tick();
+  assert.deepEqual(refresh, [false, true]);
+  assert.match(ui.pages[0].webview.html, /OpenAI.*>1\.5</);
+  assert.match(ui.pages[0].webview.html, /Microsoft Azure.*>Unavailable</);
+  assert.doesNotMatch(ui.pages[0].webview.html, /private-fixture|202020|microcredits/);
+  let signal!: AbortSignal;
+  const waiting = new api.TranscriptionGatewayClient(session, async (_, options) => {
+    signal = options!.signal!;
+    return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+  });
+  const late = prices(signal => waiting.creditRates(signal));
+  late.open();
+  await tick();
+  assert.ok(signal && !signal.aborted);
+  late.changed();
+  assert.ok(signal.aborted);
+  await tick();
+  assert.match(late.pages[0].webview.html, /Account details changed/);
+});

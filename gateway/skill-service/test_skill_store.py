@@ -215,6 +215,9 @@ class SkillStoreTests(unittest.TestCase):
                 self.assertEqual(workflow.sha256, hashlib.sha256(workflow.body.encode()).hexdigest())
                 self.assertIn(host, workflow.body)
                 self.assertEqual(workflow.body.count("**EditorLM failures.**"), 1)
+                self.assertEqual(workflow.body.count("**Recordings.**"), 1)
+                for phrase in ("editorlm-source-processing", "provider_required", "older tool", "update EditorLM"):
+                    self.assertIn(phrase, workflow.body)
                 for phrase in ("even without a user request", "after silence or refusal",
                                "closed `category` enum", "separate explicit native approval",
                                "show_details=true", "suggest updating EditorLM", "מידע טכני בלבד"):

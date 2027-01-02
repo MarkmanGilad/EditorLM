@@ -20,6 +20,8 @@ import { EditorLmEmbeddingGatewayClient, EditorLmEmbeddingGatewayHttpError } fro
 import { SkillGatewayClient } from "../gateway/skillGatewayClient.js";
 import { ProjectWorkflowGatewayClient } from "../gateway/projectWorkflowGatewayClient.js";
 import { secureSecretMatch } from "./bridgeSecurity.js";
+import { transcriptionAuthorization } from "../transcription/transcriptionTools.js";
+import type { RequestControl } from "../transcription/transcriptionRequests.js";
 import { ManagedToolService, type SourcePageOpener } from "../tools/managedToolService.js";
 import { dispatchRenderedRequest } from "../tools/renderedSourcePage.js";
 import { sameWorkspace } from "../shared/workspaceIdentity.js";
@@ -67,8 +69,13 @@ export async function startEditorLmBridge(
       if (end < 0) return;
       const line = buffer.slice(0, end);
       buffer = "";
-      void handleBridgeLine(line, secret, accountService, context, openSourcePage).then(
+      const caller = new AbortController();
+      const disconnect = () => caller.abort();
+      socket.once("close", disconnect);
+      void handleBridgeLine(line, secret, accountService, context, openSourcePage, caller.signal, () => !disposed).then(
         (result) => {
+          // A normal pending response ends the foreground wait, not the authorized operation.
+          socket.off("close", disconnect);
           // Closing a listener leaves existing pipe connections alive. A result
           // completed by a previous workspace must never leave the closed bridge.
           const reply = disposed
@@ -77,6 +84,7 @@ export async function startEditorLmBridge(
           socket.end(JSON.stringify(reply) + "\n");
         },
         async (error) => {
+          socket.off("close", disconnect);
           let phase: unknown;
           try { const request = JSON.parse(line); phase = request.params?.operation ?? request.method; } catch { /* malformed request */ }
           const diagnostic = fallbackErrorDiagnostic(error, "bridge_error", phase);
@@ -140,9 +148,13 @@ export async function pruneDeadBridgeDescriptors(registryPath: string): Promise<
   }
 }
 
-async function handleBridgeLine(line: string, secret: string, accountService: EditorLmAccountService, context: vscode.ExtensionContext, openSourcePage?: SourcePageOpener): Promise<unknown> {
+async function handleBridgeLine(line: string, secret: string, accountService: EditorLmAccountService, context: vscode.ExtensionContext,
+  openSourcePage: SourcePageOpener | undefined, signal: AbortSignal, connected: () => boolean): Promise<unknown> {
   const request = JSON.parse(line) as BridgeRequest;
   if (!secureSecretMatch(request.secret, secret)) throw codedError("bridge_unauthorized", "EditorLM bridge authentication failed.");
+  const transcription = request.method === "managed_tool" &&
+    (request.params?.operation === "transcribe_source" || request.params?.operation === "continue_transcription");
+  const sameAccount = transcription ? transcriptionAuthorization({ signal }) : undefined;
   const idle = cloudIdleSession(context);
   if (typeof request.method === "string" && request.method.startsWith("cloud_idle_")) {
     if (!idle || Object.keys(request).sort().join() !== "method,params,secret")
@@ -192,7 +204,15 @@ async function handleBridgeLine(line: string, secret: string, accountService: Ed
       catch { throw codedError("workspace_mismatch", "Check the original project before reading tags."); }
     }
     const operation = managedReadOperation(request.method);
-    const run = () => handleWorkspaceBridgeRequest(request, workspace, accountService, context, openSourcePage);
+    const host = request.host;
+    const authorization = sameAccount ? async () => {
+      if (!connected() || !await sameAccount() || !getLocalWorkspaceMatch(workspace) || !vscode.workspace.isTrusted) return false;
+      const selection = await readProjectCapabilities(workspace);
+      return selection.hosts.includes(host) && await hasUsageConsent() && connected() && await sameAccount()
+        && vscode.workspace.isTrusted && getLocalWorkspaceMatch(workspace);
+    } : undefined;
+    const run = () => handleWorkspaceBridgeRequest(request, workspace, accountService, context, openSourcePage,
+      authorization ? { signal, authorized: authorization } : undefined);
     try {
       const result = await (operation ? withManagedReadDeadline(operation, run) : run());
       // Source verification may outlive the host's selection or workspace grant.
@@ -229,7 +249,7 @@ async function checkTagReader(workspace: string, host: AgentHost, initial?: Proj
 }
 
 async function handleWorkspaceBridgeRequest(request: BridgeRequest, workspace: string, accountService: EditorLmAccountService,
-  context: vscode.ExtensionContext, openSourcePage?: SourcePageOpener): Promise<unknown> {
+  context: vscode.ExtensionContext, openSourcePage?: SourcePageOpener, control?: RequestControl): Promise<unknown> {
   if (request.method !== "account_snapshot") await assertProjectMigrationReady(workspace);
   if (request.method === "manage_capabilities") return (await capabilityService(context, accountService, workspace, path.join(editorLmApplicationDataRoot(), "EditorLM", "mcp-bridges"))).dispatch(request.params ?? {});
   if (request.method === "extract_law_provision") {
@@ -345,12 +365,12 @@ async function handleWorkspaceBridgeRequest(request: BridgeRequest, workspace: s
       return readTagQuery(workspace, params.operation, params.request, file => vscode.workspace.textDocuments
         .some(doc => doc.isDirty && doc.uri.scheme === "file" && path.relative(file, doc.uri.fsPath) === ""));
     }
-    return dispatchManagedTool(new ManagedToolService(workspace, openSourcePage), params);
+    return dispatchManagedTool(new ManagedToolService(workspace, openSourcePage), params, control);
   }
   throw codedError("unknown_bridge_method", "Unknown EditorLM bridge method.");
 }
 
-async function dispatchManagedTool(service: ManagedToolService, params: Record<string, unknown>): Promise<unknown> {
+async function dispatchManagedTool(service: ManagedToolService, params: Record<string, unknown>, control?: RequestControl): Promise<unknown> {
   const operation = requiredBridgeString(params.operation, "operation");
   switch (operation) {
     case "read_source_text": return service.readSourceText(requiredBridgeString(params.source, "source"), params);
@@ -362,8 +382,15 @@ async function dispatchManagedTool(service: ManagedToolService, params: Record<s
     case "extract_source": return service.extractSource(requiredBridgeString(params.source, "source"), params.notebook_output_limits);
     case "transcription_status": return service.transcriptionStatus();
     case "set_transcription_provider": return service.setTranscriptionProvider(params.provider);
-    case "transcribe_source": return service.transcribeSource(requiredBridgeString(params.source, "source"),
-      { provider: params.provider, purpose: params.purpose, confirmCost: params.confirm_cost, language: params.language });
+    case "transcribe_source":
+    case "continue_transcription": {
+      if (!control || (operation === "continue_transcription") !== (typeof params.resume_id === "string")
+          || (params.cancel !== undefined && operation !== "continue_transcription"))
+        throw codedError("invalid_tool_request", "Invalid transcription request.");
+      return service.transcribeSource(requiredBridgeString(params.source, "source"),
+        { ...control, provider: params.provider, purpose: params.purpose, confirmCost: params.confirm_cost,
+          language: params.language, resumeId: params.resume_id, cancel: params.cancel });
+    }
     case "select_active_transcript": return service.selectActiveTranscript(requiredBridgeString(params.source, "source"), params.provider);
     case "start_source_ocr": return service.startSourceOcr(
       requiredBridgeString(params.source, "source"),

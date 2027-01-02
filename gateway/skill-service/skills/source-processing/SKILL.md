@@ -22,6 +22,7 @@ Use `editorlm-corpus` for saved state. Processing and review tools publish their
 
 ## Special cases
 
+- **Recordings.** For every transcription request use the named provider for this file only or ask once, preference first (“לתמלל עם OpenAI או Azure?” / “Use OpenAI or Azure?”). Keep the `editorlm_transcribe_source` choice through consent and retries. Never transcribe for playback or reading. Only with a transcript, report provider and gaps. Offer `alternativeProvider` if returned (“תמללתי עם OpenAI. לנסות גם עם Azure?” / “Transcribed with OpenAI. Try Azure too?”). Comparisons require estimate approval.
 - **Optional non-PDF visual review:** before proposing it, check whether a decision already exists.
 - **Handwriting:** load `handwriting.transcription` before completing it or leaving it unresolved.
 - **OCR review images:** use `editorlm_get_rendered_source_page` with the queue `viewRequest`, or `review` mode with the matching source, physical page and source hash. It returns an actual image from stored evidence or draws the unchanged original on demand. No separate image preparation or repeat OCR is needed. For `review_page_normalized` low-confidence regions, pass the returned crop together with the review rotation. Missing expected evidence is a technical gap; do not switch to a newer original.

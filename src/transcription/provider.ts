@@ -25,8 +25,8 @@ export type TranscriptionRates = Record<TranscriptionProviderId, string | null>;
 
 export interface TranscriptionGateway {
   /** Enabled rates from the account gateway, in integer microcredits per audio minute. */
-  creditRates?(): Promise<TranscriptionRates>;
-  submit(request: TranscriptionRequest, signal?: AbortSignal): Promise<TranscriptionResponse>;
+  creditRates?(signal?: AbortSignal): Promise<TranscriptionRates>;
+  submit(request: TranscriptionRequest, signal?: AbortSignal, beforeUpload?: () => Promise<void>): Promise<TranscriptionResponse>;
   /** Recovers a result the gateway still retains, without sending audio again. */
   poll(jobId: string, signal?: AbortSignal): Promise<TranscriptionResponse>;
   acknowledge(jobId: string, resultSha256: string, signal?: AbortSignal): Promise<{ status: "acknowledged" }>;

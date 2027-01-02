@@ -242,8 +242,13 @@ test("desktop guidance preserves approval boundaries, shared revisions and logic
   assert.match(instructions![0], /even without a user request.*continue safe work.*silence or refusal/);
   assert.match(instructions![0], /closed `category` enum.*show_details=true.*explicit native approval.*older tools/);
   assert.equal(catalog.projectWorkflow.minimumClientVersion, "2.6.14");
-  assert.equal(catalog.projectWorkflow.version, "1.0.45");
-  assert.equal(createHash("sha256").update(workflow.replace(instructions![0], "")).digest("hex"),
+  const recordings = workflow.match(/^- \*\*Recordings\.\*\* .+\n/gm);
+  assert.equal(recordings?.length, 1);
+  assert.match(recordings![0], /editorlm-source-processing.*provider_required.*older tool.*update EditorLM/);
+  assert.equal(catalog.skillCatalogRevision, "195");
+  assert.equal(catalog.skills["editorlm-source-processing"].version, "1.0.124");
+  assert.equal(catalog.projectWorkflow.version, "1.0.46");
+  assert.equal(createHash("sha256").update(workflow.replace(instructions![0], "").replace(recordings![0], "")).digest("hex"),
     "b021d794a4148bd562011c7c22f861f1f4337a0033f615c0e97a3ddfa92ae436");
   const skillFiles = (Object.values(catalog.skills) as {directory:string}[]).map(row => `skills/${row.directory}/SKILL.md`);
   const references = (Object.values(catalog.references) as {file:string}[]).map(row => row.file);
@@ -267,6 +272,11 @@ test("desktop guidance preserves approval boundaries, shared revisions and logic
   assert.match(processing, /one named existing source[\s\S]*that file only[\s\S]*External acquisition needs separate authorization/);
   assert.match(processing, /every OCR-queued physical page[\s\S]*independent mandatory visual item/);
   assert.equal(processing.split("source.resolve-unclear").length, 2);
+  assert.match(processing, /every transcription request.*named provider.*ask once.*preference first/);
+  assert.match(processing, /לתמלל עם OpenAI או Azure.*Use OpenAI or Azure.*editorlm_transcribe_source.*consent and retries/);
+  assert.match(processing, /Only with a transcript, report provider and gaps.*Offer `alternativeProvider` if returned/);
+  assert.match(processing, /תמללתי עם OpenAI.*גם עם Azure.*Transcribed with OpenAI.*Try Azure too.*estimate approval/);
+  assert.match(recordings![0], /missing consent.*EditorLM account.*Do not retry automatically.*Never claim success/);
   assert.match(await core("embedding"), /Installation consent covers EditorLM embedding and semantic queries/);
   for (const file of files) {
     assert.doesNotMatch(await read(file), /Apply embedding only to an already selected|support a selected embedding scope/, file);

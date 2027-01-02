@@ -22,6 +22,7 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
     hidden = false; disabled = false; checked = false; value = ""; type = ""; textContent = "";
     onclick?: () => void;
     oninput?: () => void;
+    onchange?: (event: {stopPropagation(): void}) => void;
     children: unknown[] = [];
     constructor(public id = "") {}
     focus() {}
@@ -51,6 +52,9 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
   let receive!: (event: any) => void;
   let stored = saved;
   const html = capabilitySetupHtml(catalog, error, locale, defaults, platform);
+  if (html.includes('id="transcription-order"')) {
+    for (const id of ["transcription-first", "save-transcription-order", "transcription-note"]) elements.set(id, new Element(id));
+  }
   if (html.includes('id="startup-mode"')) {
     elements.set("startup-mode", new Element("startup-mode"));
     elements.set("startup-note", new Element("startup-note"));
@@ -860,5 +864,59 @@ test("shared project settings explain unavailable saved assistants and block App
     }
   } finally {
     if (saved === undefined) delete process.env.EDITORLM_DESKTOP_SESSION_FILE; else process.env.EDITORLM_DESKTOP_SESSION_FILE = saved;
+  }
+});
+
+test("Desktop transcription order is an independent explicit save, confined to existing project settings", () => {
+  const original = process.env.EDITORLM_DESKTOP_SESSION_FILE;
+  const defaults = { maintenance: true, revision: "r", transcriptionFirst: "openai" as const };
+  try {
+    delete process.env.EDITORLM_DESKTOP_SESSION_FILE;
+    assert.doesNotMatch(capabilitySetupHtml([], "", "en", defaults), /saveTranscriptionOrder|id="transcription-order"/);
+    process.env.EDITORLM_DESKTOP_SESSION_FILE = "fixture";
+    for (const variant of [{ maintenance: false }, { preProject: true }, { incompleteSetup: true },
+      { saveUserDefaults: true }, { reviewToken: "other" }, { revision: undefined }, { transcriptionFirst: undefined }]) {
+      assert.doesNotMatch(capabilitySetupHtml([], "", "en", { ...defaults, ...variant }), /saveTranscriptionOrder|id="transcription-order"/);
+    }
+    for (const locale of ["en", "he"]) for (const platform of ["win32", "darwin"]) {
+      const page = render(defaults, undefined, locale, "", [], platform);
+      const first = page.elements.get("transcription-first")!, save = page.elements.get("save-transcription-order")!;
+      assert.match(page.html, /<button type="button" id="save-transcription-order"/);
+      assert.match(page.html, /OpenAI<\/option><option value="azure">Microsoft Azure Speech/);
+      assert.match(page.html, locale === "he" ? /בכל בקשת תמלול בוחרים ספק/ : /Choose a provider for each request/);
+      assert.equal(first.value, "openai");
+      assert.equal(save.disabled, true);
+      const originalState = JSON.stringify(page.saved());
+      first.value = "azure";
+      let stopped = false;
+      first.onchange!({ stopPropagation: () => { stopped = true; } });
+      assert.equal(stopped, true);
+      assert.equal(save.disabled, false);
+      assert.deepEqual(page.messages.map(item => item.action), ["ready"]);
+      assert.equal(JSON.stringify(page.saved()), originalState);
+      save.onclick!();
+      page.submit();
+      save.onclick!();
+      assert.deepEqual(JSON.parse(JSON.stringify(page.messages)), [
+        { action: "ready" },
+        { action: "saveTranscriptionOrder", revision: "r", previous: "openai", provider: "azure" },
+      ]);
+      page.receive({ transcriptionSaved: false });
+      assert.equal(save.disabled, false);
+      save.onclick!();
+      page.receive({ transcriptionSaved: true });
+      assert.equal(save.disabled, true);
+      assert.equal(first.disabled, false);
+      assert.equal(page.elements.get("transcription-note")!.textContent, locale === "he" ? "הסדר נשמר." : "Order saved.");
+      assert.equal(JSON.stringify(page.saved()), originalState);
+      page.change("conversation");
+      page.submit();
+      assert.equal(page.messages.filter(message => message.action === "saveTranscriptionOrder").length, 2);
+      assert(!Object.hasOwn(page.messages.at(-1), "provider"));
+      assert(!Object.hasOwn(page.messages.at(-1), "transcriptionFirst"));
+    }
+  } finally {
+    if (original === undefined) delete process.env.EDITORLM_DESKTOP_SESSION_FILE;
+    else process.env.EDITORLM_DESKTOP_SESSION_FILE = original;
   }
 });

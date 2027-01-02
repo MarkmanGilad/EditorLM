@@ -1,10 +1,13 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { AudioExtractor, ffmpegRunner } from "./audioExtraction.js";
-import type { TranscriptionGateway } from "./provider.js";
-import { isTranscriptionProvider, type TranscriptionProviderId } from "./transcriptModel.js";
-import { activeTranscriptionProvider, readTranscriptionSettings, setActiveTranscriptionProvider, setDefaultTranscriptionProvider } from "./transcriptionSettings.js";
-import { MediaNotTranscribable, TranscriptionDeferred, TranscriptionWorker, type TranscriptionJob, type TranscriptionOutcome } from "./transcriptionWork.js";
+import { readSourceRegistry, safeProjectFile, fileSha256 } from "../sources/sourceRegistry.js";
+import { cancelPendingTranscriptions as cancelRequests, runTranscriptionRequest, pinTranscriptionAccess, withRecordingLock, type RequestControl, type RequestDecisions, type TranscriptionHooks } from "./transcriptionRequests.js";
+export type { TranscriptionHooks } from "./transcriptionRequests.js";
+import { TranscriptionGatewayError, type TranscriptionGateway } from "./provider.js";
+import { isTranscriptionProvider, type Transcript, type TranscriptionProviderId } from "./transcriptModel.js";
+import { activeTranscriptionProvider, transcriptionProviderChoice, readTranscriptionSettings, setActiveTranscriptionProvider, setDefaultTranscriptionProvider } from "./transcriptionSettings.js";
+import { MediaNotTranscribable, TranscriptionDeferred, TranscriptionWorker, recordingId, transcriptionDirectory, type TranscriptionJob, type TranscriptionOutcome } from "./transcriptionWork.js";
 import type { TranscriptLocale } from "./visibleTranscript.js";
 
 export const providerNames: Record<TranscriptionProviderId, string> = { openai: "OpenAI", azure: "Microsoft Azure" };
@@ -21,10 +24,27 @@ export interface TranscriptionSource {
   locale: TranscriptLocale;
 }
 
+/** Capture the account before any asynchronous source registration or project validation. */
+export function transcriptionAuthorization(control: RequestControl) {
+  return pinTranscriptionAccess(hooks, control);
+}
+
+export async function isCurrentTranscriptionSource(request: Pick<TranscriptionSource, "projectRoot" | "sourcePath" | "sourceId" | "mediaSha256">): Promise<boolean> {
+  try {
+    const { projectRoot, sourcePath } = request;
+    const current = (await readSourceRegistry(projectRoot)).sources[sourcePath];
+    return current?.sourceId === request.sourceId && current.sourceSha256 === request.mediaSha256
+      && await fileSha256(await safeProjectFile(projectRoot, sourcePath)) === request.mediaSha256;
+  } catch { return false; }
+}
+
+let hooks: TranscriptionHooks = {};
 let gateway: TranscriptionGateway | undefined;
 let extractorOverride: AudioExtractor | undefined;
 /** Set by the extension host; undefined means transcription is not available in this session. */
-export function configureTranscription(value: TranscriptionGateway | undefined, extractor?: AudioExtractor): void {
+export function configureTranscription(value: TranscriptionGateway | undefined, extractor?: AudioExtractor, session: TranscriptionHooks = {}): void {
+  cancelPendingTranscriptions();
+  hooks = session;
   gateway = value;
   extractorOverride = extractor;
 }
@@ -94,20 +114,9 @@ function summary(outcome: TranscriptionOutcome) {
   };
 }
 
-async function run(selectedJob: TranscriptionJob) {
-  const work = await worker();
-  try { return { status: "transcribed", ...summary(await work.advance(selectedJob)) }; }
-  catch (error) {
-    if (error instanceof TranscriptionDeferred) return { status: "pending", retryAt: new Date(error.retryAt).toISOString() };
-    if (error instanceof MediaNotTranscribable) throw new TranscriptionToolError(`media_${error.reason}`,
-      error.reason === "no_audio_track" ? "This file has no audio track to transcribe." : "EditorLM could not read this recording.");
-    throw error;
-  }
-}
-
 export async function setDefaultProvider(projectRoot: string, value: unknown) {
   const settings = await setDefaultTranscriptionProvider(projectRoot, provider(value));
-  return { defaultProvider: settings.defaultProvider, providerName: providerNames[settings.defaultProvider], note: "Applies to new recordings; existing transcripts are not redone." };
+  return { defaultProvider: settings.defaultProvider, providerName: providerNames[settings.defaultProvider], note: "Suggested first for new requests. The user chooses each time. Existing transcripts stay unchanged." };
 }
 
 export async function transcriptionStatus(projectRoot: string) {
@@ -117,42 +126,177 @@ export async function transcriptionStatus(projectRoot: string) {
     id, name, microcreditsPerMinute: rates?.[id as TranscriptionProviderId] ?? null, priced: rates?.[id as TranscriptionProviderId] != null })) };
 }
 
-/**
- * Transcribes with the active provider, or (purpose comparison) with another provider into a separate,
- * unsearched file. A comparison is sent only after the estimate was shown and confirmed.
- */
-export async function transcribeSource(source: TranscriptionSource, options: { provider?: unknown; purpose?: unknown; confirmCost?: unknown; language?: string }) {
+/** A saved selection alone is not a transcript. Older clients saved it before admission. */
+async function recordedProvider(source: TranscriptionSource): Promise<TranscriptionProviderId | undefined> {
+  const { projectRoot, sourcePath } = source;
+  const record = (await readSourceRegistry(projectRoot)).sources[sourcePath];
+  const published = record?.lastProcessed;
+  if (published?.sourceSha256 === source.mediaSha256 && published.transcription) return published.transcription.provider;
+  const pinned = (await readTranscriptionSettings(projectRoot)).activeBySource[sourcePath];
+  return pinned && await hasSavedRecording(source, pinned) ? pinned : undefined;
+}
+
+async function hasSavedRecording(source: TranscriptionSource, provider: TranscriptionProviderId): Promise<boolean> {
+  const directory = transcriptionDirectory(source.projectRoot, recordingId({ ...source, provider }));
+  const saved = await fs.readFile(path.join(directory, "transcript.json"), "utf8").catch(error => {
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  });
+  if (!saved) return false;
+  const transcript = JSON.parse(saved) as Transcript;
+  if (transcript.sourceId !== source.sourceId || transcript.mediaSha256 !== source.mediaSha256 || transcript.provider !== provider)
+    throw new TranscriptionToolError("transcription_request_invalid", "The saved recording does not match this source.");
+  return transcript.pieces.some(p => p.status !== "pending" && p.status !== "failed")
+    || (await fs.readdir(directory)).some(name => /^piece-\d{5}\.json$/.test(name));
+}
+
+const estimates = new Map<string, { key: string; expires: number }>();
+
+export function cancelPendingTranscriptions(): void {
+  estimates.clear();
+  cancelRequests();
+}
+
+async function comparisonQuote(request: TranscriptionJob, gateway: TranscriptionGateway, confirmed: boolean, signal: AbortSignal, decisions: RequestDecisions) {
+  const rate = (await gateway.creditRates?.())?.[request.provider];
+  if (!rate && confirmed) throw new TranscriptionToolError("transcription_provider_unpriced", "No price is set for this provider yet.");
+  const slot = path.resolve(request.projectRoot, request.sourcePath);
+  const key = JSON.stringify([recordingId(request), request.language, rate, hooks.accountRevision?.()]);
+  const prior = estimates.get(slot);
+  if (confirmed && decisions.approvedQuote === key) return;
+  if (confirmed && prior?.key === key && prior.expires > Date.now()) {
+    estimates.delete(slot);
+    decisions.approvedQuote = key;
+    return;
+  }
+  const probe = await (await extractor()).probe(slot, signal).catch(() => {
+    throw new TranscriptionToolError("media_unreadable_media", "EditorLM could not read this recording.");
+  });
+  signal.throwIfAborted();
+  if (!probe.hasAudio) throw new TranscriptionToolError("media_no_audio_track", "This file has no audio track to transcribe.");
+  const estimated = rate ? estimatedCredits(rate, probe.durationMs) : null;
+  if (rate) estimates.set(slot, { key, expires: Date.now() + 10 * 60_000 });
+  return { status: "confirmation_required", provider: request.provider, providerName: providerNames[request.provider],
+    durationMs: probe.durationMs, estimatedTokens: null, estimatedCredits: estimated,
+    note: !rate ? "No price is set for this provider yet; it cannot be used." : "Show this estimate to the user and repeat with confirm_cost true only after approval." };
+}
+
+type TranscriptionReply = Record<string, unknown>;
+type TranscriptionOptions = RequestControl & { provider?: unknown; purpose?: unknown; confirmCost?: unknown; language?: string };
+
+/** One workspace, immutable recording and provider. No switch or comparison is implicit. */
+export async function transcribeSource(source: TranscriptionSource, options: TranscriptionOptions,
+  publish?: (result: TranscriptionReply) => Promise<TranscriptionReply>): Promise<TranscriptionReply> {
   const purpose = options.purpose === undefined ? "active" : options.purpose;
   if (purpose !== "active" && purpose !== "comparison") throw new TranscriptionToolError("invalid_transcription_purpose", "Use active or comparison.");
-  const active = await activeTranscriptionProvider(source.projectRoot, source.sourcePath);
-  const selected = options.provider === undefined ? active : provider(options.provider);
-  if (purpose === "active" && selected !== active) {
-    throw new TranscriptionToolError("transcription_provider_not_active", "Transcribe with another provider as a comparison, then select it as active if the user prefers it.");
-  }
-  if (purpose === "comparison" && selected === active) {
-    throw new TranscriptionToolError("transcription_comparison_same_provider", "A comparison needs a provider other than the active one.");
-  }
-  const rate = purpose === "comparison" ? (await gateway?.creditRates?.())?.[selected] : undefined;
-  if (purpose === "comparison" && options.confirmCost !== true) {
-    const probe = await (await extractor()).probe(path.resolve(source.projectRoot, ...source.sourcePath.split("/"))).catch(() => {
-      throw new TranscriptionToolError("media_unreadable_media", "EditorLM could not read this recording.");
-    });
-    if (!probe.hasAudio) throw new TranscriptionToolError("media_no_audio_track", "This file has no audio track to transcribe.");
-    return { status: "confirmation_required", provider: selected, providerName: providerNames[selected], durationMs: probe.durationMs,
-      estimatedTokens: null, estimatedCredits: rate ? estimatedCredits(rate, probe.durationMs) : null,
-      note: !rate ? "No price is set for this provider yet; it cannot be used." : "Show this estimate to the user and repeat with confirm_cost true after approval." };
-  }
-  if (purpose === "comparison" && !rate) {
-    throw new TranscriptionToolError("transcription_provider_unpriced", `No price is set for ${providerNames[selected]} transcription yet.`);
-  }
-  if (purpose === "active") await setActiveTranscriptionProvider(source.projectRoot, source.sourcePath, selected);
-  return run(job(source, selected, purpose, options.language));
+  if (options.confirmCost !== undefined && (typeof options.confirmCost !== "boolean" || purpose !== "comparison"))
+    throw new TranscriptionToolError("invalid_transcription_confirmation", "Only a comparison takes an explicit cost confirmation.");
+  if (options.provider === undefined) return transcriptionProviderChoice(source.projectRoot);
+  const selected = provider(options.provider);
+  const request = job(source, selected, purpose, options.language);
+  const session = gateway;
+  if (!session) throw new TranscriptionToolError("transcription_unavailable", "Sign in to EditorLM and retry.");
+  const permissions = hooks;
+  const confirmed = options.confirmCost === true;
+  return runTranscriptionRequest(request, confirmed, options, permissions, async (signal, check, decisions) => {
+    const cancelled = { status: "cancelled", complete: false };
+    const current = async () => {
+      await check();
+      if (!await isCurrentTranscriptionSource(source)) return false;
+      await check();
+      return true;
+    };
+    const pinned = await recordedProvider(source);
+    if (purpose === "active" && pinned && selected !== pinned) {
+      return { status: "comparison_required", activeProvider: pinned, provider: selected, providerName: providerNames[selected],
+        note: "Keep the active transcript. If the user wants this alternative, request a comparison estimate first." };
+    }
+    if (purpose === "comparison" && (!pinned || selected === pinned))
+      throw new TranscriptionToolError("transcription_comparison_same_provider", "A comparison needs an existing active transcript from another provider.");
+    const original = await safeProjectFile(source.projectRoot, source.sourcePath);
+    const before = await fs.stat(original);
+    if (!await current()) return cancelled;
+    if (purpose === "comparison") {
+      const quote = await comparisonQuote(request, session, confirmed, signal, decisions);
+      if (quote) return quote;
+    }
+    const beforeUpload = async () => {
+      const now = await fs.stat(original);
+      if (before.size !== now.size || before.mtimeMs !== now.mtimeMs || before.ctimeMs !== now.ctimeMs || before.ino !== now.ino)
+        throw new TranscriptionToolError("transcription_source_changed", "Check the recording before retrying.");
+      await check();
+    };
+    const guarded: TranscriptionGateway = {
+      poll: async id => { await check(); return session.poll(id, signal); },
+      acknowledge: async (id, digest) => { await check(); return session.acknowledge(id, digest, signal); },
+      submit: async piece => {
+        await beforeUpload();
+        try { return await session.submit(piece, signal, beforeUpload); }
+        catch (error) {
+          if (!(error instanceof TranscriptionGatewayError) || error.code !== "transcription_consent_required"
+              || decisions.askedForConsent || !permissions.requestConsent) throw error;
+          decisions.askedForConsent = true;
+          await check();
+          const { projectRoot, sourcePath, sourceId, mediaSha256 } = source;
+          const consentSignal = AbortSignal.any([signal, AbortSignal.timeout(10 * 60_000)]);
+          const authorized = async () => {
+            try { await check(); return !consentSignal.aborted; } catch { return false; }
+          };
+          const granted = await permissions.requestConsent({ projectRoot, sourcePath, sourceId, mediaSha256,
+            provider: selected, signal: consentSignal, authorized }).catch(() => false);
+          await check();
+          if (granted !== true || consentSignal.aborted) throw error;
+          if (!await current()) throw new TranscriptionToolError("transcription_source_changed", "Check the recording before retrying.");
+          // The UI cannot admit audio. Repeat the normal server admission with this exact job and provider.
+          return session.submit(piece, signal, beforeUpload);
+        }
+      },
+    };
+    try {
+      const onFirstSaved = purpose === "active" && !pinned ? async () => {
+        await check();
+        await setActiveTranscriptionProvider(source.projectRoot, source.sourcePath, selected);
+      } : undefined;
+      const outcome = await new TranscriptionWorker(guarded, await extractor()).advance(request, signal, onFirstSaved);
+      await check();
+      const firstFailure = outcome.transcript.pieces.find(p => p.status === "failed");
+      const hasText = outcome.transcript.segments.length > 0;
+      const status = !hasText ? (firstFailure ? "failed" : "no_speech") : outcome.complete ? "transcribed" : "partial";
+      const result = { status, ...summary(outcome), ...(firstFailure ? { code: firstFailure.failureReason } : {}) };
+      if (purpose === "comparison" || !hasText) return result;
+      const other = selected === "openai" ? "azure" : "openai";
+      // Only suggest a genuinely new alternative. An unreadable history is not evidence of absence.
+      const alreadyTried = await hasSavedRecording(source, other).catch(() => true);
+      await check();
+      await setActiveTranscriptionProvider(source.projectRoot, source.sourcePath, selected);
+      await check();
+      return { ...result, ...(!alreadyTried ? { alternativeProvider: other } : {}), ...await publish?.(result) };
+    } catch (error) {
+      await check();
+      if (error instanceof TranscriptionDeferred) {
+        if (purpose === "active") await setActiveTranscriptionProvider(source.projectRoot, source.sourcePath, selected);
+        return { status: "pending", retryAt: new Date(error.retryAt).toISOString() };
+      }
+      if (error instanceof TranscriptionGatewayError && error.code === "transcription_consent_required") {
+        return { status: "consent_required", code: error.code, provider: selected, providerName: providerNames[selected],
+          source: source.sourcePath, complete: false, note: "Only the user can allow this provider in the EditorLM account. Do not retry or switch automatically." };
+      }
+      if (error instanceof TranscriptionToolError && error.code === "transcription_source_changed") return cancelled;
+      if (error instanceof MediaNotTranscribable) throw new TranscriptionToolError("media_" + error.reason,
+        error.reason === "no_audio_track" ? "This file has no audio track to transcribe." : "EditorLM could not read this recording.");
+      throw error;
+    }
+  });
 }
 
 /** Makes a finished comparison transcript the searched and cited one. Nothing is sent again. */
 export async function selectActiveTranscript(source: TranscriptionSource, value: unknown) {
-  const selected = provider(value);
-  const previous = await activeTranscriptionProvider(source.projectRoot, source.sourcePath);
+  return withRecordingLock(source, () => promoteTranscript(source, provider(value)));
+}
+
+async function promoteTranscript(source: TranscriptionSource, selected: TranscriptionProviderId) {
+  const previous = await recordedProvider(source);
+  if (!previous) throw new TranscriptionToolError("transcription_not_available", "Create a comparison transcript with this provider first.");
   if (selected === previous) return { status: "unchanged", provider: selected, providerName: providerNames[selected] };
   const work = await worker();
   let outcome;

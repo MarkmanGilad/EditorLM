@@ -1,9 +1,10 @@
 import { agentHosts, agentHostIds, hostAvailableOnPlatform, copilotAgentHost } from "../core/agentHosts.js";
+import type { TranscriptionProviderId } from "../transcription/transcriptModel.js";
 import { randomBytes } from "node:crypto";
 import { setupFolderTreeCss, setupFolderTreeHtml, mountSetupFolderTree, displaySetupLocation } from "./setupFolderTree.js";
 import { capabilityLabel, compareVersions, type CapabilityRelease } from "../capabilities/contracts.js";
 
-export function capabilitySetupHtml(catalog: CapabilityRelease[], error = "", locale = "en", defaults: { ids?: string[]; startupAgentIds?: string[]; conversation?: string; artifact?: string; maintenance?: boolean; revision?: string; preProject?: boolean; projectLocation?: string; documentsRoot?: string; existingLocation?: string; reviewToken?: string; selectionUnavailable?: boolean; incompleteSetup?: boolean; includedOcrAvailable?: boolean; preinstalledAgents?: boolean; saveUserDefaults?: boolean; userDefaultsRevision?: string } = {}, platform: string = process.platform): string {
+export function capabilitySetupHtml(catalog: CapabilityRelease[], error = "", locale = "en", defaults: { ids?: string[]; startupAgentIds?: string[]; transcriptionFirst?: TranscriptionProviderId; conversation?: string; artifact?: string; maintenance?: boolean; revision?: string; preProject?: boolean; projectLocation?: string; documentsRoot?: string; existingLocation?: string; reviewToken?: string; selectionUnavailable?: boolean; incompleteSetup?: boolean; includedOcrAvailable?: boolean; preinstalledAgents?: boolean; saveUserDefaults?: boolean; userDefaultsRevision?: string } = {}, platform: string = process.platform): string {
   const unified = defaults.preinstalledAgents === true && !defaults.maintenance;
   // Settings of an existing desktop project. Only the presentation changes; the selection logic is the same.
   const desktop = Boolean(defaults.maintenance) && Boolean(process.env.EDITORLM_DESKTOP_SESSION_FILE);
@@ -17,6 +18,8 @@ export function capabilitySetupHtml(catalog: CapabilityRelease[], error = "", lo
   const nonce = randomBytes(16).toString("base64");
   const he = locale === "he";
   const t = (en: string, hebrew: string) => he ? hebrew : en;
+  const transcription = desktop && !error && !defaults.saveUserDefaults && !defaults.preProject && !defaults.incompleteSetup &&
+    !defaults.reviewToken && defaults.revision && (defaults.transcriptionFirst === "openai" || defaults.transcriptionFirst === "azure");
   const startupChoice = desktop && platform === "darwin" && !preinstalled && !sharedChoicesUnavailable && !error &&
     defaults.startupAgentIds?.length && defaults.startupAgentIds.every(id => catalog.some(r => r.category === "provider" && r.id === id))
     ? `<label class="startup-switch"><input type="checkbox" id="startup-mode" aria-describedby="startup-note">${t("Choose which assistants to prepare on this Mac", "בחירת הסוכנים שיוכנו במק הזה")}</label><p class="hint" id="startup-note" role="status" aria-live="polite"></p>` : "";
@@ -59,7 +62,14 @@ export function capabilitySetupHtml(catalog: CapabilityRelease[], error = "", lo
   <form><fieldset id="choices">${unified && defaults.preProject ? `<section class="choice" id="project-choice"><h2>${t("Project folder", "תיקיית הפרויקט")}</h2><div class="fields"><label>${t("Open or create", "סוג הפרויקט")}<select id="folder-mode"><option value="new">${t("New project", "פרויקט חדש")}</option><option value="existing">${t("Existing folder", "תיקייה קיימת")}</option></select></label><label id="name-field">${t("Project name", "שם הפרויקט")}<input id="project-name" maxlength="200" required></label></div><p><strong>${t("Location", "מיקום")}</strong>: <bdi id="selected-location">${escape(displaySetupLocation(defaults.projectLocation ?? "", defaults.documentsRoot ?? ""))}</bdi></p><button class="secondary" id="choose-location" type="button">${t("Choose folder…", "בחירת תיקייה…")}</button>${setupFolderTreeHtml(he)}<p class="hint">${t("Choose a folder in Documents or create a subfolder.", "בחר תיקייה בתוך Documents או צור תת־תיקייה.")}</p><p id="destination" class="hint"></p></section>` : ""}<section class="choice"><h2>${t("Your languages", "השפות שלך")}</h2><div class="fields">${fields.map(([id, label]) => `<label>${label}<select id="${id}"><option value="English">English</option><option value="Hebrew">עברית</option>${id === "interface" ? "" : '<option value="French">Français</option>'}</select></label>`).join("")}</div>
   ${cards("ocr-language") ? `<details id="ocr-options"><summary>${t("Scans in another language?", "יש סריקות בשפה נוספת?")}</summary><small>${t("Add a language only for scans you need to read. Writing in another language does not require this.", "הוסף שפה רק עבור סריקות שצריך לקרוא. כתיבה בשפה אחרת אינה מחייבת זאת.")}</small><div class="cards">${cards("ocr-language")}</div></details>` : ""}</section>
   ${preinstalled ? "" : `<section class="choice" id="assistants"><h2>${desktop ? t("Assistants", "הסוכנים") : t("Choose your AI assistant", "בחר את סוכן ה־AI שלך")}</h2>${startupChoice}<p class="hint">${selective ? t("Select assistants to use in this project. Saving downloads any missing extensions. Other projects keep their settings.", "סמנו את הסוכנים לפרויקט הזה. השמירה תוריד תוספים שחסרים במחשב. הבחירות בפרויקטים אחרים יישמרו.") : desktop ? t("The assistants below are installed with EditorLM. EditorLM tools are set up for the selected assistants. Sign in to your provider account in the assistant’s own panel; EditorLM does not check that account.", "הסוכנים שלהלן מותקנים יחד עם EditorLM. כלי EditorLM מוגדרים לסוכנים המסומנים. אפשר להתחבר לכל סוכן בחלון השיחה שלו. החשבון אצל ספק הסוכן נפרד מחשבון EditorLM.") : t("Select the agents you want to connect. You can also continue without an agent.", "בחר את הסוכנים שברצונך לחבר. אפשר להמשיך גם ללא סוכן.")}</p><div class="cards">${cards("provider")}</div>${desktop ? desktopOpenAgents : ""}<p id="selection-hint" class="hint">${t("You can connect an agent later in Settings.", "אפשר לחבר סוכן בהמשך דרך ההגדרות.")}</p></section>`}${desktopSections}
-  ${cards("expertise") ? `<section class="choice"><h2>${t("Specialist add-ons", "תוספות מקצועיות")}<span class="optional">${t("Optional", "לא חובה")}</span></h2><p class="hint">${t("Only choose what you need for your work.", "בחר רק את מה שנחוץ לעבודה שלך.")}</p><div class="cards">${cards("expertise")}</div></section>` : ""}</fieldset>
+  ${cards("expertise") ? `<section class="choice"><h2>${t("Specialist add-ons", "תוספות מקצועיות")}<span class="optional">${t("Optional", "לא חובה")}</span></h2><p class="hint">${t("Only choose what you need for your work.", "בחר רק את מה שנחוץ לעבודה שלך.")}</p><div class="cards">${cards("expertise")}</div></section>` : ""}${transcription ? `
+  <section class="choice" id="transcription-order"><h2>${t("Transcription", "תמלול")}</h2>
+    <p class="hint">${t("Choose a provider for each request. This only changes which provider the agent suggests first in this project.", "בכל בקשת תמלול בוחרים ספק. כאן משנים רק את הספק שהסוכן יציע ראשון בפרויקט הזה.")}</p>
+    <div class="fields"><label>${t("Suggest first", "להציע תחילה")}<select id="transcription-first" dir="ltr">
+      <option value="openai">OpenAI</option><option value="azure">Microsoft Azure Speech</option></select></label>
+      <button type="button" id="save-transcription-order" disabled>${t("Save order", "שמירת הסדר")}</button></div>
+    <p role="status" aria-live="polite" id="transcription-note" class="hint"></p>
+  </section>` : ""}</fieldset>
   <p id="setup-note" class="hint privacy">${unified ? t("This button approves creation of sources and work, downloads the selected EditorLM packages, and configures their tools for Codex, Claude Code and GitHub Copilot. Sign in through an assistant’s extension whenever you want to use it. You can continue without signing in to any assistant; no model is chosen for you.", "הכפתור מאשר יצירת sources ו־work, הורדת חבילות EditorLM שנבחרו והגדרת כליהן עבור Codex, Claude Code ו־GitHub Copilot. התחבר דרך תוסף הסוכן כשתרצה להשתמש בו. אפשר להמשיך בלי להתחבר לאף סוכן; לא ייבחר עבורך מודל.") : defaults.preProject ? t("Next: choose a project folder. Nothing is downloaded until you confirm.", "השלב הבא: בחירת תיקייה לפרויקט. שום דבר לא יורד לפני אישורך.") : desktop ? t("Your documents stay in the project folder on this computer. You’ll review your choices before they are applied.", "המסמכים שלך נשמרים בתיקיית הפרויקט במחשב הזה. תוכל לבדוק את הבחירות לפני שיוחלו.") : t("Your documents stay in this workspace’s file storage. You’ll review your choices before installing.", "המסמכים שלך נשמרים באחסון הקבצים של סביבת העבודה. תוכל לבדוק את הבחירות לפני ההתקנה.")}</p><p id="download-summary" class="hint"></p><p id="initial-error" class="error" role="alert" dir="ltr" lang="en">${escape(error)}</p>
   <section id="project-folder-step" hidden aria-labelledby="project-folder-title"><h2 id="project-folder-title" tabindex="-1">${t("A folder for your project", "תיקייה לפרויקט שלך")}</h2>
   <p>${platform === "linux" ? t("Choose project folder opens Projects in the Explorer sidebar. Double-click a folder, or use + to create a project. After it opens, review the summary and confirm setup. Your choices are saved.", "לחיצה על בחירת תיקיית פרויקט מציגה את ״פרויקטים״ בסייר הצדדי. לחץ פעמיים על תיקייה, או על + ליצירת פרויקט. לאחר פתיחתו, בדוק את הסיכום ואשר את ההגדרה. הבחירות שלך נשמרו.") : t("Use the standard VS Code folder dialog to select an existing folder or create a new one. After the folder opens, review the short summary and confirm installation. Your choices are saved and existing files stay in place.", "בחלונית התיקיות הרגילה של VS Code אפשר לבחור תיקייה קיימת או ליצור חדשה. לאחר פתיחת התיקייה יוצג סיכום קצר לאישורך לפני ההתקנה. הבחירות שלך יישמרו וקבצים קיימים לא יועברו.")}</p>
@@ -103,6 +113,20 @@ const startupText=${JSON.stringify({
   })};
 let startupIds=defaults.startupAgentIds,projectIds=[],startupSaving;
 if(startup) startup.checked=false;
+${transcription ? `const first=el('transcription-first'),save=el('save-transcription-order'),note=el('transcription-note');
+let suggested=defaults.transcriptionFirst,savingOrder=false;
+first.value=suggested;
+save.disabled=true;
+first.onchange=event=>{
+  event.stopPropagation();
+  save.disabled=savingOrder||first.value===suggested;
+  note.textContent='';
+};
+save.onclick=()=>{
+  if(savingOrder||running||startup?.checked||save.disabled||first.value===suggested)return;
+  savingOrder=save.disabled=first.disabled=true;
+  api.postMessage({action:'saveTranscriptionOrder',revision:defaults.revision,previous:suggested,provider:first.value});
+};` : ""}
 const selectedProviders=()=>[...form.querySelectorAll('input[name=provider]:checked')].map(input=>input.value);
 function updateStartup(){
   const empty=!selectedProviders().length;
@@ -129,7 +153,7 @@ form.addEventListener('change',event=>{
   if(startup && event.target===startup){changeMode();return;}
   if(startup?.checked){updateStartup();return;}
   update();if(!sharedChoicesUnavailable&&(defaults.preProject||defaults.saveUserDefaults))api.postMessage({action:'saveDraft',...selection(),userDefaultsRevision:defaults.userDefaultsRevision,locale:el('interface').value==='Hebrew'?'he':'en'});else if(event.target.id==='interface')api.postMessage({action:'locale',locale:el('interface').value==='Hebrew'?'he':'en'});});update();
-form.addEventListener('submit',event=>{event.preventDefault();if(running||startupSaving||el('install').disabled)return;
+form.addEventListener('submit',event=>{event.preventDefault();if(running||startupSaving||${transcription ? 'savingOrder||' : ''}el('install').disabled)return;
   if(startup?.checked){
     const selected=selectedProviders();
     if(!selected.length)return;
@@ -156,6 +180,14 @@ for(const button of document.querySelectorAll('[data-action]')){button.disabled=
 for(const id of ['confirm','cancel'])el(id).onclick=()=>{api.postMessage({action:'confirmSetup',confirmationId,accepted:id==='confirm'});el('confirm').disabled=true;el('cancel').disabled=true;};
 const states=${JSON.stringify(he ? {awaiting_confirmation:"בודק את הבחירות שלך…",downloading:"מוריד את מה שבחרת…",verifying:"בודק שההורדה תקינה…",applying:preinstalled ? "מחיל הגדרות ומכין את כלי הסוכנים…" : "מכין את הפרויקט שלך…",checking_setup:preinstalled ? "בודק את הכלים והחיבור לסוכנים…" : "בודק את הכלים והגדרות ה־MCP במחשב…",awaiting_host_reload:"בדיקת ההגדרה לא הושלמה. הפרטים מופיעים למטה.",completed:preinstalled ? "ההגדרה הושלמה. הכלים והחיבור לסוכנים נבדקו." : "ההתקנה הושלמה. הכלים והגדרות ה־MCP נבדקו.",cancelled:"לא בוצעה התקנה. אפשר לשנות את הבחירות.",failed:"EditorLM setup could not finish. See the error and named-agent details below."} : {awaiting_confirmation:"Checking your choices…",downloading:"Downloading your selections…",verifying:"Checking the download…",applying:preinstalled ? "Applying settings and preparing assistant tools…" : "Preparing your project…",checking_setup:"Checking local tools and MCP settings…",awaiting_host_reload:"Setup verification did not finish. See the details below.",completed:preinstalled ? "Setup complete. Local tools and MCP settings verified." : "Installation complete. Local tools and MCP settings verified.",cancelled:"Nothing was installed. You can change your choices.",failed:"EditorLM setup could not finish. See the error and named-agent details below."})};
 window.addEventListener('message',event=>{const data=event.data;
+${transcription ? `if(typeof data?.transcriptionSaved==='boolean'){
+  if(!savingOrder)return;
+  if(data.transcriptionSaved)suggested=first.value;
+  savingOrder=first.disabled=false;
+  save.disabled=first.value===suggested;
+  note.textContent=data.transcriptionSaved?${JSON.stringify(t("Order saved.", "הסדר נשמר."))}:startupText.changed;
+  return;
+}` : ""}
 if(startup && data.startupResult && startupSaving){
   const savedHosts=startupSaving;
   startupSaving=undefined;

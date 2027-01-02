@@ -8,7 +8,8 @@ import { desktopSession, desktopSessionFile, desktopUpdateStatus, desktopCheckFo
 import { desktopAgentExtension, desktopAgentInstallation, monitorDesktopAgents, onDesktopAgentAdded, prepareDesktopAgents } from "./ui/desktopAgents.js";
 import { requiredDesktopAgentsReady } from "./ui/agentInstallation.js";
 import { MediaRangePlayer, transcriptRangeLinks, watchTranscriptEdits } from "./integrations/mediaRangePlayer.js";
-import { configureTranscription } from "./transcription/transcriptionTools.js";
+import { desktopTranscriptionConsent } from "./ui/transcriptionConsent.js";
+import { cancelPendingTranscriptions, configureTranscription } from "./transcription/transcriptionTools.js";
 import { TranscriptionGatewayClient } from "./gateway/transcriptionGatewayClient.js";
 import { AccountConnectionNotice } from "./ui/accountConnectionNotice.js";
 import { registerOfficeCommands } from "./ui/officeCommands.js";
@@ -96,6 +97,7 @@ import type { SourceFeedbackSummary } from "./sources/sourceReadinessFeedback.js
 import { capabilityMessage } from "./ui/capabilityMessages.js";
 import { getWelcomeHtml, shouldShowWelcome, welcomeStartupDelayMs } from "./ui/welcome.js";
 import { initializationWaitHtml } from "./ui/initializationWait.js";
+import { registerCreditPrices } from "./ui/creditPrices.js";
 import { gettingStartedHtml } from "./ui/gettingStarted.js";
 import { registerAgentNavigation, selectedProjectAgents, focusSelectedAgent } from "./integrations/agentNavigation.js";
 import { accountPageHtml } from "./ui/accountPage.js";
@@ -165,12 +167,23 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(pdfViewerProvider.register(),
     vscode.commands.registerCommand("editorlm.openPreviewPdfPage", (uri: vscode.Uri) => pdfViewerProvider.openPreviewPage(uri)));
   context.subscriptions.push(registerHtmlPreview());
-  const accountService = new EditorLmAccountService(context.secrets);
+  const accountService = new EditorLmAccountService(context.secrets, cancelPendingTranscriptions);
   configureAzureOcr(new OcrGatewayClient(accountService));
   context.subscriptions.push(new vscode.Disposable(() => configureAzureOcr(undefined)));
   // Consent and allowance are enforced by the gateway admission before any audio is sent.
-  configureTranscription(new TranscriptionGatewayClient(accountService));
-  context.subscriptions.push({ dispose: () => configureTranscription(undefined) });
+  const transcriptionGateway = new TranscriptionGatewayClient({
+    getActiveAccessToken: refresh => accountService.getTranscriptionAccessToken(refresh),
+  });
+  configureTranscription(transcriptionGateway, undefined, {
+    accountRevision: () => accountService.transcriptionAccountRevision,
+    ...(desktopSessionFile() && { requestConsent: desktopTranscriptionConsent(accountService) }),
+  });
+  context.subscriptions.push({ dispose: () => configureTranscription(undefined) },
+    vscode.workspace.onDidChangeWorkspaceFolders(() => cancelPendingTranscriptions()),
+    vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration("editorlm")) cancelPendingTranscriptions();
+    }));
+  registerCreditPrices(context, accountService, signal => transcriptionGateway.creditRates(signal));
   const openManagedSourcePage: SourcePageOpener = async (projectRoot, sourcePath, page) => {
     const query = new URLSearchParams({ path: sourcePath, page: String(page) }).toString();
     await openPdfAtPage(resolvePdfPageTarget(projectRoot, query), pdfViewerProvider);
@@ -893,6 +906,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         }
         else if (message?.command === "openExplorer") await vscode.commands.executeCommand("workbench.view.explorer");
         else if (message?.command === "open-setup") await provider.startSetup();
+        else if (message?.command === "credit-prices") await vscode.commands.executeCommand("editorlm.creditPrices", helpLanguage ?? getInterfaceLocale());
         else if (message?.command === "focus-agent") await vscode.commands.executeCommand("editorlm.focusAgent", message?.host);
         else await handleEditorGuideCommand(message?.command);
       });

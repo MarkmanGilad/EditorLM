@@ -136,6 +136,11 @@
         "title": "EditorLM: Getting Started"
       },
       {
+        "command": "editorlm.creditPrices",
+        "title": "\u202bמחירון תמלול בקרדיטים · Transcription Credit Price List\u202c",
+        "category": "EditorLM"
+      },
+      {
         "command": "editorlm.signOut",
         "title": "EditorLM: Sign Out"
       },

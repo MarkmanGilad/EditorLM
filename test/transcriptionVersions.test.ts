@@ -136,7 +136,7 @@ test("saving the transcript publishes the correction for search; playback from a
     await processExistingBasicTextSources(root);
     const source = "sources/meetings/committee.mp4";
     const service = new ManagedToolService(root, async () => {});
-    await service.transcribeSource(source, {});
+    await service.transcribeSource(source, { provider: "openai" });
     const canonical = async () => {
       const record = (await readSourceRegistry(root)).sources[source]!;
       return { text: await fs.readFile(path.join(root, ...String(record.lastProcessed!.parsedTextPath).split("/")), "utf8"), path: record.lastProcessed!.parsedTextPath };

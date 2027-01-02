@@ -59,7 +59,11 @@ test("a recording is transcribed, published with time locations, and a compariso
     const service = new ManagedToolService(root, async () => {});
     await assert.rejects(service.extractSource(source), /editorlm_transcribe_source/);
 
-    const active = await service.transcribeSource(source, {}) as any;
+    const choice = await service.transcribeSource(source, {}) as any;
+    assert.equal(choice.status, "provider_required");
+    assert.deepEqual(choice.providers, ["openai", "azure"]);
+    assert.equal(gateway.submits.length, 0);
+    const active = await service.transcribeSource(source, { provider: "openai" }) as any;
     assert.equal(active.status, "transcribed");
     assert.equal(active.provider, "openai");
     assert.equal(active.publication.complete, true);

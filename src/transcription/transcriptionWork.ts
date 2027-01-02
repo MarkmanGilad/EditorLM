@@ -116,7 +116,7 @@ export class TranscriptionWorker {
    * One bounded advance per wake: plan the recording, send every missing piece, save each
    * result durably before acknowledging it, then publish the transcript. Re-entrant after any crash.
    */
-  async advance(job: TranscriptionJob, signal?: AbortSignal): Promise<TranscriptionOutcome> {
+  async advance(job: TranscriptionJob, signal?: AbortSignal, onFirstSaved?: () => Promise<void>): Promise<TranscriptionOutcome> {
     const recording = recordingId(job);
     const directory = transcriptionDirectory(job.projectRoot, recording);
     const media = inside(job.projectRoot, job.sourcePath);
@@ -163,8 +163,17 @@ export class TranscriptionWorker {
         const maxVolumeDb = saved.maxVolumeDb === null ? -Infinity : saved.maxVolumeDb;
         transcript = withPieceResult(transcript, piece.index, { result: saved.result, level: { maxVolumeDb }, silenceThresholdDb });
         await atomicWrite(transcriptFile, JSON.stringify(transcript));
+        // A later piece may hit revoked consent. Keep the first saved result tied to this provider.
+        await onFirstSaved?.();
+        onFirstSaved = undefined;
       } catch (error) {
         if (!(error instanceof TranscriptionGatewayError)) throw error;
+        signal?.throwIfAborted();
+        if (error.code === "transcription_consent_required") {
+          // No admission. Do not start another piece or publish a failed placeholder as user text.
+          await this.settle(directory, signal);
+          throw error;
+        }
         if (!error.retryable) {
           transcript = withPieceResult(transcript, piece.index, { failure: error.code });
           await atomicWrite(transcriptFile, JSON.stringify(transcript));
@@ -223,8 +232,8 @@ export class TranscriptionWorker {
     piece: { index: number; startMs: number; endMs: number }, directory: string, signal?: AbortSignal) {
     // A result retained after a lost answer is recovered without sending audio again.
     try {
-      const retained = await this.gateway.poll(jobId, signal);
-      if (retained.status === "succeeded") return retained;
+      // A running job already owns the upload. Only an explicit recoverable absence permits another submit.
+      return await this.gateway.poll(jobId, signal);
     } catch (error) {
       if (!(error instanceof TranscriptionGatewayError)) throw error;
       if (!["transcription_request_not_found", "transcription_result_expired", "transcription_submission_unknown"].includes(error.code)) throw error;
@@ -339,7 +348,9 @@ export class TranscriptionWorker {
     if (next.purpose !== "active") throw new Error("transcription_request_invalid");
     const nextDirectory = transcriptionDirectory(next.projectRoot, recordingId(next));
     const nextTranscript = await readJson<Transcript>(path.join(nextDirectory, "transcript.json"));
-    if (!nextTranscript) throw new Error("transcription_not_available");
+    if (!nextTranscript || nextTranscript.mediaSha256 !== next.mediaSha256 || nextTranscript.sourceId !== next.sourceId
+      || nextTranscript.provider !== next.provider || piecesToSend(nextTranscript).length || !nextTranscript.segments.length)
+      throw new Error("transcription_not_available");
     let review: CorrectionForReview[] = [];
     const visiblePath = visibleTranscriptPath(next.sourcePath);
     if (previous && previous.provider !== next.provider) {
