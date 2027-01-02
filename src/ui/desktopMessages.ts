@@ -61,6 +61,20 @@ export const desktopMessages = {
     ar: "لديك أحدث إصدار من EditorLM.",
     he: "EditorLM מעודכן. אין כרגע עדכון חדש.",
   },
+  downloadDeferred: {
+    en: "The download hasn’t started. When your workspace is ready, select “{action}” again in the EditorLM panel.",
+    fr: "Le téléchargement n’a pas démarré. Une fois l’espace de travail prêt, cliquez à nouveau sur « {action} » dans le volet EditorLM.",
+    es: "La descarga no ha comenzado. Cuando el espacio de trabajo esté listo, vuelva a elegir «{action}» en el panel de EditorLM.",
+    ar: "لم يبدأ التنزيل. بعد اكتمال إعداد مساحة العمل، اختر «{action}» مرة أخرى في لوحة EditorLM.",
+    he: "ההורדה לא התחילה. בסיום הכנת סביבת העבודה יש ללחוץ שוב על ״{action}״ בפאנל EditorLM.",
+  },
+  installerOpenDeferred: {
+    en: "The installer didn’t open. When your workspace is ready, select “{action}” again in the EditorLM panel.",
+    fr: "Le programme d’installation ne s’est pas ouvert. Une fois l’espace de travail prêt, cliquez à nouveau sur « {action} » dans le volet EditorLM.",
+    es: "El instalador no se ha abierto. Cuando el espacio de trabajo esté listo, vuelva a elegir «{action}» en el panel de EditorLM.",
+    ar: "لم يُفتح ملف التثبيت. بعد اكتمال إعداد مساحة العمل، اختر «{action}» مرة أخرى في لوحة EditorLM.",
+    he: "המתקין לא נפתח. בסיום הכנת סביבת העבודה יש ללחוץ שוב על ״{action}״ בפאנל EditorLM.",
+  },
   updateBusy: {
     en: "Wait for workspace preparation or the active update to finish.",
     fr: "Attendez la fin de la préparation de l’espace de travail ou de la mise à jour en cours.",

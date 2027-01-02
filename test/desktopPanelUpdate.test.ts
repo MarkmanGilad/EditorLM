@@ -152,11 +152,11 @@ function downloadActions(source: string) {
   return source.slice(start, end);
 }
 
-async function downloadFixture(locale: string) {
+async function downloadFixture(locale: string, installerReady = false) {
   const source = await readFile("out/src/extension.js", "utf8");
   const session = await readFile("out/src/gateway/desktopSession.js", "utf8");
   const api: Record<string, unknown> = {}, calls: string[] = [], notices: string[] = [], warnings: string[] = [];
-  const status = {currentVersion:"2.8.3", availableVersion:"2.8.60003", busy:false};
+  const status = {currentVersion:"2.8.3", availableVersion:"2.8.60003", busy:false, installerReady};
   let reply: unknown = {...status, state:"preparing"};
   let dismiss!: () => void, receive!: (message: unknown) => Promise<void>;
   const local = {getInterfaceLocale: () => locale};
@@ -187,7 +187,7 @@ async function downloadFixture(locale: string) {
       showWarningMessage(message:string) { warnings.push(message); }
     }}
   });
-  Object.assign(panel, {refresh() {}, interfaceLocale:local.getInterfaceLocale});
+  Object.assign(panel, {desktopUpdateState:status, refresh() {}, interfaceLocale:local.getInterfaceLocale});
   panel.resolveWebviewView({visible:true, show() {}, onDidDispose() {}, onDidChangeVisibility() {},
     webview:{onDidReceiveMessage: (callback: typeof receive) => {receive = callback;}}});
   return {offer, click:() => receive({command:"download-desktop-update"}), dismiss:() => dismiss(),
@@ -199,20 +199,49 @@ test("a blocked download uses local feedback from either entry point and retries
     const f = await downloadFixture(locale);
     const wait = desktopMessages.desktopText(locale,"updateBusy");
     await f.offer();
-    assert.deepEqual(f.notices,[wait]);
+    const [deferred] = f.notices;
+    assert.ok(deferred && deferred !== wait);
     assert.equal(f.calls.length,1);
     f.reply({state:"busy",currentVersion:"2.8.3",busy:true});
     await f.click();
-    assert.deepEqual(f.notices,[wait], "do not stack a second notice");
+    assert.deepEqual(f.notices,[deferred], "do not stack a second notice");
     f.dismiss();
     await f.click();
-    assert.deepEqual(f.notices,[wait,wait]);
+    assert.deepEqual(f.notices,[deferred,wait]);
     assert.equal(f.calls.length,3);
     f.reply({state:"downloading",currentVersion:"2.8.3",busy:true});
     await f.click();
     assert.deepEqual(f.calls,Array(4).fill("http://127.0.0.1:12345/download-update"));
-    assert.deepEqual(f.notices,[wait,wait], "an actual transfer owns its progress UI");
+    assert.deepEqual(f.notices,[deferred,wait], "an actual transfer owns its progress UI");
     assert.deepEqual(f.warnings,[]);
+  }
+});
+
+test("preparing names the local action and requests another click only after workspace readiness", async () => {
+  const wording = {
+    en:["The download hasn’t started.", "The installer didn’t open.", "again"],
+    fr:["Le téléchargement n’a pas démarré.", "Le programme d’installation ne s’est pas ouvert.", "à nouveau"],
+    es:["La descarga no ha comenzado.", "El instalador no se ha abierto.", "vuelva a"],
+    ar:["لم يبدأ التنزيل.", "لم يُفتح ملف التثبيت.", "مرة أخرى"],
+    he:["ההורדה לא התחילה.", "המתקין לא נפתח.", "שוב"],
+  };
+  for (const [locale, [download,open,retry]] of Object.entries(wording)) {
+    for (const saved of [false,true]) {
+      const f = await downloadFixture(locale,saved);
+      f.reply({state:"preparing",currentVersion:"2.8.3",busy:false,
+        installerReady:!saved,message:"untrusted",action:"untrusted"});
+      await f.offer();
+      const [message] = f.notices;
+      assert.ok(message.startsWith(saved ? open : download));
+      assert.ok(message.includes(retry) && message.includes("EditorLM"));
+      assert.ok(message.includes(desktopMessages.desktopText(locale,saved ? "openInstaller" : "download")));
+      assert.ok(!message.includes(desktopMessages.desktopText(locale,saved ? "download" : "openInstaller")));
+      assert.doesNotMatch(message,/untrusted|[{}]/);
+      f.dismiss();
+      await f.click();
+      assert.deepEqual(f.notices,[message,message]);
+      assert.equal(f.calls.length,2);
+    }
   }
 });
 
@@ -229,7 +258,7 @@ test("simultaneous panel and notification clicks share one handoff, including wh
   f.reply({state:"preparing",currentVersion:"2.7.65",busy:false});
   await f.click();
   assert.equal(f.calls.length,2);
-  assert.deepEqual(f.notices,[desktopMessages.desktopText("fr","updateBusy")]);
+  assert.match(f.notices[0], /Le téléchargement n’a pas démarré/);
 });
 
 test("old acknowledgements, unrelated states and invalid metadata do not claim a blocked download", async () => {
@@ -352,5 +381,9 @@ test("checking reports a result without offering installation or calling downloa
   answer={state:"available",availableVersion:"2.7.11"};await check();assert.match(messages.at(-1)!,/Download update in the EditorLM panel/);
   answer={state:"current"};await check();assert.match(messages.at(-1)!,/up to date/);
   answer={state:"unavailable"};await check();assert.match(messages.at(-1)!,/could not be checked/);
-  assert.equal(checks,3);
+  for (const state of ["busy", "preparing"]) {
+    answer = {state}; await check();
+    assert.equal(messages.at(-1), desktopMessages.desktopText("en","updateBusy"));
+  }
+  assert.equal(checks,5);
 });

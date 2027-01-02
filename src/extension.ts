@@ -1231,19 +1231,23 @@ async function offerDesktopUpdate(): Promise<void> {
   if (!status?.availableVersion || status.busy || status.componentReady) return;
   const { title, action, later } = updateOffer(getInterfaceLocale(),
     { ...status, availableVersion: status.availableVersion }, process.platform);
-  if (await vscode.window.showInformationMessage(title, action, later) === action) await requestDesktopDownload();
+  if (await vscode.window.showInformationMessage(title, action, later) === action) await requestDesktopDownload(status.installerReady);
 }
 
 // The startup prompt and Home can overlap. Share only the current handoff,
 // so an explicit retry can proceed while the previous notice is still visible.
 let downloadRequest: Promise<void> | undefined;
 let downloadNoticeOpen = false;
-function requestDesktopDownload(): Promise<void> {
+function requestDesktopDownload(installerReady = false): Promise<void> {
   return downloadRequest ??= desktopSession("download-update").then(state => {
     if ((state !== "preparing" && state !== "busy") || downloadNoticeOpen) return;
     downloadNoticeOpen = true;
     const clear = () => { downloadNoticeOpen = false; };
-    void vscode.window.showInformationMessage(desktopText(getInterfaceLocale(), "updateBusy")).then(clear, clear);
+    const locale = getInterfaceLocale();
+    const message = state === "busy" ? desktopText(locale, "updateBusy")
+      : desktopText(locale, installerReady ? "installerOpenDeferred" : "downloadDeferred",
+        {action: desktopText(locale, installerReady ? "openInstaller" : "download")});
+    void vscode.window.showInformationMessage(message).then(clear, clear);
   }, () => {
     void vscode.window.showWarningMessage(desktopText(getInterfaceLocale(), "openUpdateFailed"));
   }).finally(() => { downloadRequest = undefined; });
@@ -2095,7 +2099,7 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
           if (!desktopSessionFile()) return;
           if (message.command === "check-desktop-update") await this.checkDesktopUpdates();
           else if (message.command === "show-desktop-update") await desktopSession("show-update");
-          else await requestDesktopDownload();
+          else await requestDesktopDownload(this.desktopUpdateState?.installerReady);
         } catch {
           void vscode.window.showWarningMessage(desktopText(this.interfaceLocale(), "reopen"));
         } finally {
