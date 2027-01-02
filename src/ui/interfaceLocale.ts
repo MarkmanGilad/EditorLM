@@ -1,6 +1,6 @@
 import runtime from "../core/languageRuntime.js";
-import { isLocale, preferredLocale, type InterfaceLocale } from "../core/languages.js";
-export { direction, isLocale, locales, nativeNames, preferredLocale, type InterfaceLocale } from "../core/languages.js";
+import { isLocale, type InterfaceLocale } from "../core/languages.js";
+export { direction, isLocale, locales, nativeNames, type InterfaceLocale } from "../core/languages.js";
 
 export type MessageTable = Readonly<Record<string, Readonly<Record<InterfaceLocale, string>>>>;
 export const message: <T extends MessageTable>(table: T, locale: string, key: keyof T & string,
@@ -10,10 +10,10 @@ export const plural: (forms: Partial<Record<Intl.LDMLPluralRule, string>> & {oth
 export const interfaceLocaleKey = "editorlm.interfaceLocale";
 export const initialInterfaceLocaleKey = "editorlm.initialInterfaceLocale";
 
-/** Electron has the ordered list of display languages, independent of date/number region. */
-export function entryLocale(hostLanguage?: string): InterfaceLocale {
+/** The launcher supplies the explicit opening choice, if any. */
+export function entryLocale(): InterfaceLocale {
   const opening = process.env.EDITORLM_DESKTOP_LOCALE;
-  return isLocale(opening) ? opening : preferredLocale([hostLanguage]);
+  return isLocale(opening) ? opening : "en";
 }
 
 /** The account website only accepts its existing language contract. */

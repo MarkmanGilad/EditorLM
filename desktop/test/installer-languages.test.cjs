@@ -12,9 +12,10 @@ const setup = read('installer.iss');
 test('all five setup languages share one Ready page and the same required progress values', () => {
   const resources = [...setup.matchAll(/^Name: "([a-z]+)"; MessagesFile: "([^"]+)"/gm)];
   assert.equal(resources[0][1],'en');
-  assert.deepEqual(resources.map(row=>row[1]).sort(),locales);
+  assert.deepEqual(resources.map(row=>row[1]),['en','fr','es','ar','he']);
+  assert.deepEqual(resources.map(row=>row[1]),locales);
   assert.match(setup,/^ShowLanguageDialog=no$/m);
-  assert.match(setup,/^LanguageDetectionMethod=uilanguage$/m);
+  assert.match(setup,/^LanguageDetectionMethod=none$/m);
   assert.doesNotMatch(setup,/CreateCustomPage|transcri|speech/i);
   const entries = locale => Object.fromEntries([...(locale==='he' ? read('installer-he.isl') : setup)
     .matchAll(new RegExp('^'+ (locale==='he' ? '' : locale+'\\.') + '(\\w+)=(.+)$','gm'))]

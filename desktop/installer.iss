@@ -15,7 +15,7 @@ DisableReadyMemo=yes
 DisableStartupPrompt=yes
 DisableFinishedPage=yes
 ShowLanguageDialog=no
-LanguageDetectionMethod=uilanguage
+LanguageDetectionMethod=none
 UsePreviousLanguage=no
 OutputDir={#Output}
 OutputBaseFilename=EditorLM-Setup-{#Version}
@@ -30,9 +30,9 @@ ChangesAssociations=yes
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
-Name: "ar"; MessagesFile: "compiler:Languages\Arabic.isl"
-Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
+Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
+Name: "ar"; MessagesFile: "compiler:Languages\Arabic.isl"
 Name: "he"; MessagesFile: "compiler:Languages\Hebrew.isl,installer-he.isl"
 
 [Messages]

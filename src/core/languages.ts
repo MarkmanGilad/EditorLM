@@ -5,7 +5,6 @@ export const locales = runtime.locales as readonly InterfaceLocale[];
 export const { nativeNames, projectNames } = runtime;
 export const isLocale: (value: unknown) => value is InterfaceLocale = runtime.isLocale;
 export const direction: (locale: unknown) => "ltr" | "rtl" = runtime.direction;
-export const preferredLocale: (preferences: readonly unknown[]) => InterfaceLocale = runtime.preferredLocale;
 
 export type ProjectLanguage = typeof projectNames[InterfaceLocale];
 export const languageChoices = Object.freeze(locales.map(locale => projectNames[locale]));

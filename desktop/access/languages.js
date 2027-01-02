@@ -5,24 +5,14 @@
 // No file, environment, application, account or provider access in this module.
 // Refresh the launcher's standalone copy with scripts/sync-languages.cjs.
 const editorLmLanguages = (() => {
-  const nativeNames = Object.freeze({ar: "العربية", en: "English", es: "Español", fr: "Français", he: "עברית"});
-  const projectNames = Object.freeze({ar: "Arabic", en: "English", es: "Spanish", fr: "French", he: "Hebrew"});
+  // Picker order is fixed in both directions. The operating system and host
+  // language have no bearing on the initial English display.
+  const nativeNames = Object.freeze({en: "English", fr: "Français", es: "Español", ar: "العربية", he: "עברית"});
+  const projectNames = Object.freeze({en: "English", fr: "French", es: "Spanish", ar: "Arabic", he: "Hebrew"});
   const locales = Object.freeze(Object.keys(nativeNames));
   /** @param {unknown} value @returns {value is keyof typeof nativeNames} */
   const isLocale = value => typeof value === "string" && Object.hasOwn(nativeNames, value);
   const direction = locale => locale === "ar" || locale === "he" ? "rtl" : "ltr";
-
-  // Only normalize machine suggestions. Invalid saved project data must be surfaced.
-  function preferredLocale(preferences) {
-    for (const value of Array.isArray(preferences) ? preferences : []) {
-      if (typeof value !== "string" || !value || value.length > 100) continue;
-      try {
-        const code = new Intl.Locale(value.replaceAll("_", "-")).language;
-        if (isLocale(code)) return code; // Includes the historical iw → he alias.
-      } catch { /* Skip a malformed system entry, keeping the user's order. */ }
-    }
-    return "en";
-  }
 
   const token = /\{([A-Za-z][A-Za-z0-9_]*)\}/g;
   const slots = value => (value.match(token) ?? []).sort().join("");
@@ -60,7 +50,7 @@ const editorLmLanguages = (() => {
     return variants[new Intl.PluralRules(code).select(count)] ?? other;
   }
 
-  return Object.freeze({locales, nativeNames, projectNames, isLocale, direction, preferredLocale, message, plural});
+  return Object.freeze({locales, nativeNames, projectNames, isLocale, direction, message, plural});
 })();
 
 if (typeof module === "object" && module.exports) module.exports = editorLmLanguages;

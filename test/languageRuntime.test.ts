@@ -4,7 +4,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { languageLocales, ocrLanguageCodes, projectLanguage, projectNames, validateOcrLanguages } from "../src/core/languages.js";
 import { buildProjectSettingsMarkdown, parseProjectSettingsMarkdown, updateProjectLanguageSettings } from "../src/core/projectSettings.js";
-import { getInterfaceLocale, isLocale, locales, message, nativeNames, preferredLocale, plural, direction,
+import { getInterfaceLocale, isLocale, locales, message, nativeNames, plural, direction,
   setInterfaceLocale, websiteLocale, type MessageTable } from "../src/ui/interfaceLocale.js";
 import { languageSelector, languageOptions } from "../src/ui/languageSelector.js";
 import { azureOcrLocales } from "../src/gateway/ocrGatewayClient.js";
@@ -17,7 +17,9 @@ test("the standalone launcher, extension, project tools and OCR aliases agree", 
   assert.equal(standalone.slice(standalone.indexOf("\n") + 1), read("src/core/languageRuntime.js"));
   const browser: any = {};
   runInNewContext(standalone, browser);
-  assert.deepEqual([...browser.EditorLmLanguages.locales], ["ar", "en", "es", "fr", "he"]);
+  const order = ["en", "fr", "es", "ar", "he"];
+  assert.deepEqual([...browser.EditorLmLanguages.locales], order);
+  assert.deepEqual(locales, order);
   const py = read("resources/project-shell/tools/project_layout.py");
   const aliases = read("resources/project-shell/tools/azure_ocr.py");
   assert.deepEqual(Object.keys(ocrLanguageCodes).sort(), [...azureOcrLocales].sort());
@@ -33,6 +35,7 @@ test("the standalone launcher, extension, project tools and OCR aliases agree", 
     assert.equal(languageLocales[projectNames[code]], code);
     assert.equal(websiteLocale(code), code === "he" ? "he" : "en");
     const html = languageSelector(code);
+    assert.deepEqual(Array.from(html.matchAll(/<option value="(\w+)"/g), m => m[1]), order);
     assert.equal(html.match(/<option /g)?.length, 5);
     assert.equal(html.match(/ selected/g)?.length, 1);
     assert.ok(html.includes(`lang="${code}" dir="${direction(code)}" selected>${nativeNames[code]}</option>`));
@@ -42,12 +45,8 @@ test("the standalone launcher, extension, project tools and OCR aliases agree", 
   assert.throws(() => validateOcrLanguages(["auto", "ara"]), /ocr_languages_invalid/);
 });
 
-test("only machine preferences use regional tags, legacy aliases and ordered fallback", () => {
-  for (const [tags, result] of [
-    [["de-DE", "fr-CA", "ar-SA"], "fr"], [["xx", "es_MX"], "es"], [["ar-EG", "en-GB"], "ar"],
-    [["iw-IL"], "he"], [["en-IL", "he-IL"], "en"], [[null, "", {}, "bad_tag_###", "FR"], "fr"],
-    [["zh-Hans", "en-US"], "en"], [["pt-BR"], "en"], [[], "en"],
-  ] as const) assert.equal(preferredLocale(tags), result);
+test("invalid choices fall back to English for display and are rejected in project settings", () => {
+  assert.match(languageSelector("ar-EG"), /<option value="en" lang="en" dir="ltr" selected>English/);
   for (const unknown of ["__proto__", "ar-EG", "iw", "toString", "he ", ""]) {
     assert.equal(isLocale(unknown), false);
     assert.throws(() => projectLanguage(unknown), /project_language_unsupported/);
