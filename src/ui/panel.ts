@@ -23,7 +23,7 @@ export interface EditorLmPanelState {
   initialized: boolean;
   usageConsentAccepted?: boolean;
   reviewUsageInPlace?: boolean;
-  retryAccountInPlace?: boolean;
+  retryAccountInPlace?: boolean | "initial-session";
   accountState?: EditorLmAccountState;
   accountStatusError?: string;
   accountDisplay?: EditorLmAccountDisplay;
@@ -170,8 +170,10 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
   const review = state.reviewUsageInPlace && state.usageConsentAccepted === false && state.accountState === "active"
     && !state.initialized && !state.migration;
   const installing = state.desktopInstallation?.some(row => row.phase !== "ready");
-  const retry = state.retryAccountInPlace && accountState === "unavailable" && !state.initialized && !state.migration;
-  const status = getAccountStatusHtml(accountState, state.accountStatusError, he);
+  const retry = !state.initialized && !state.migration &&
+    ((state.retryAccountInPlace === true && accountState === "unavailable") ||
+      (state.retryAccountInPlace === "initial-session" && accountState === "signed-out"));
+  const status = getAccountStatusHtml(retry ? "unavailable" : accountState, state.accountStatusError, he);
   const action = review || retry ? "" : !usageConsentAccepted
     ? `<button class="primary" data-command="open-welcome">${t("Review Usage Terms", "עיון בתנאי השימוש")}</button>`
     : state.primaryAction && setupAllowed
@@ -254,7 +256,7 @@ export function getEditorLmPanelHtml(state: EditorLmPanelState, documentId = 0):
   <main>
     ${review ? usageReviewHtml(he) : ""}
     <header class="panel-head"><p class="status">${t("Project", "פרויקט")}: ${state.initialized ? t("initialized", "מוגדר") : t("not initialized", "טרם הוגדר")}</p>
-    ${retry ? `<div id="account-retry" tabindex="-1" role="alert">${status}${getAccountAction(accountState, {}, state.interfaceLocale)}</div>` : status}</header>
+    ${retry ? `<div id="account-retry" tabindex="-1" role="alert">${status}${getAccountAction("unavailable", {}, state.interfaceLocale)}</div>` : status}</header>
     ${getDesktopUpdateHtml(state, he)}
     ${state.school?.version && state.school.needsUpdate && !state.school.conflict ? `<button type="button" data-command="install-school">${t("Update the School add-on", "עדכון תוסף המורה")}</button>` : ""}
     ${state.school?.version && !state.school.conflict && !state.school.needsUpdate ? `<p>${t("Fictional data only. Do not connect school systems or work accounts.","לנתונים בדויים בלבד. אין לחבר מערכות בית ספר או חשבונות ארגוניים.")}</p><button type="button" data-command="connect-classroom">${t("Classroom, practice or grade import", "פתיחת תרגול, Classroom או ייבוא ציונים")}</button>` : ""}

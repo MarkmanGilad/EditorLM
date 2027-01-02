@@ -2567,7 +2567,7 @@ test("no-folder startup opens EditorLM immediately and logout returns to registr
   assert.doesNotMatch(registration, /await accountService|await .*catalog/);
   const logout = source.slice(source.indexOf('registerCommand("editorlm.signOut"'), source.indexOf('registerCommand("editorlm.testEmbeddingGateway"'));
   assert.match(logout, /createSignOutAction\(/);
-  assert.match(logout, /signOut: \(\) => accountService.signOut\(\)/);
+  assert.match(logout, /signOut: \(\) => \{\s*provider\.beginDesktopSignOut\(\);\s*return accountService\.signOut\(\);/);
   assert.match(logout, /closeCapabilitySetup\(\)/);
   assert.match(logout, /pendingCapabilitySetup", undefined/);
   assert.match(logout, /else await openWelcome\(accountService, provider\)/);

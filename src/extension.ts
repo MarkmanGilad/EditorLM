@@ -901,7 +901,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       await render();
     }),
     vscode.commands.registerCommand("editorlm.signOut", createSignOutAction({
-      signOut: () => accountService.signOut(),
+      signOut: () => {
+        provider.beginDesktopSignOut();
+        return accountService.signOut();
+      },
       resetViews: async () => {
         closeCapabilitySetup();
         if (!cloudDocumentsRoot(process.platform, true, homedir())) setInterfaceLocale("en");
@@ -1445,6 +1448,13 @@ async function showProjectUpgradeIfNeeded(provider: EditorLmPanelProvider): Prom
 async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provider: EditorLmPanelProvider,
   source?: "startup"): Promise<void> {
   const root = getWorkspaceRoot();
+  // A valid offline lease may admit the editor before the broker can renew
+  // its first access token. Keep this display decision bound to that launch.
+  const firstStartup = source === "startup" && !root && accountService.displaySessionRevision === 0
+    ? provider.desktopStartup : undefined;
+  const firstSession = firstStartup && desktopSessionFile();
+  const firstTab = firstSession && hasVisibleDesktopDocument() ? vscode.window.tabGroups.activeTabGroup.activeTab : undefined;
+  const firstWelcome = firstSession && welcomeRenderRevision;
   const [{ initialized }, accountState, usageConsentAccepted] = await Promise.all([
     getInitializationSnapshot(root), accountService.state(), hasUsageConsent(),
   ]);
@@ -1453,20 +1463,28 @@ async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provi
     // must be visible, either in Home or in the original setup tab.
     // A valid desktop session can outlive an interruption to the separate
     // billing check. Show the problem in Home, never as an approval.
-    let unavailable = accountState === "unavailable" && Boolean(desktopSessionFile());
+    const initialRetry = accountState === "signed-out" && Boolean(firstSession) &&
+      accountService.displaySessionRevision === 0;
+    const unavailable = (accountState === "unavailable" && Boolean(desktopSessionFile())) || initialRetry;
     const restored = source === "startup" && !root && (accountState === "active" || unavailable) && provider.desktopStartup
       ? () => (provider.desktopStartup?.stage === "ready" || provider.desktopStartup?.stage === "preparing")
         && hasVisibleDesktopDocument()
       : undefined;
     const review = (!usageConsentAccepted || unavailable) && !initialized ? restored : undefined;
     const startup = provider.desktopStartup, presentation = startup?.pendingPresentation;
-    if ((presentation || provider.desktopActivation) && review?.() &&
-        !provider.desktopInstallation?.some(row => row.phase === "failed")) {
+    const eligible = review?.() && !provider.desktopInstallation?.some(row => row.phase === "failed");
+    // Restoration can finish during the lookup. A closed document leaves
+    // normal empty-window setup intact. Never replace a newer user action.
+    if (eligible && initialRetry && (provider.desktopSignOutRequested || startup !== firstStartup ||
+        desktopSessionFile() !== firstSession || firstWelcome !== welcomeRenderRevision || activeWelcomePanel ||
+        pendingInitializationPanel || (firstTab && vscode.window.tabGroups.activeTabGroup.activeTab !== firstTab))) return;
+    if ((presentation || provider.desktopActivation) && eligible && review) {
       // Home can share the assistant's sidebar. Resolving it during activation
       // also waits on this extension. Let both startup signals leave first.
       const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
       const session = desktopSessionFile(), revision = welcomeRenderRevision;
       const current = () => provider.desktopStartup === startup && startup?.stage === "ready"
+        && (!initialRetry || (!provider.desktopSignOutRequested && accountService.displaySessionRevision <= 1))
         && desktopSessionFile() === session && !activeWelcomePanel && !pendingInitializationPanel
         && welcomeRenderRevision === revision && (!tab || vscode.window.tabGroups.activeTabGroup.activeTab === tab)
         && review();
@@ -1475,8 +1493,15 @@ async function openWelcomeIfNeeded(accountService: EditorLmAccountService, provi
       // A session refresh, sign-out or another review can occur during the wait.
       const [account, accepted] = await Promise.all([accountService.state(), hasUsageConsent()]);
       if (!current()) return;
-      unavailable = account === "unavailable" && Boolean(session);
-      if (!unavailable && (account !== "active" || accepted)) return;
+      const retry = (account === "unavailable" && Boolean(session)) ||
+        (initialRetry && account === "signed-out" && accountService.displaySessionRevision === 0);
+      if (!retry && account !== "active") {
+        // A first verified restriction still needs the regular setup screen.
+        if (initialRetry) await openWelcome(accountService, provider);
+        return;
+      }
+      if (!retry && accepted) return;
+      return openWelcome(accountService, provider, undefined, review, retry);
     }
     await openWelcome(accountService, provider, usageConsentAccepted && !unavailable ? restored : undefined, review, unavailable);
   } else pendingInitializationPanel?.dispose();
@@ -1684,6 +1709,7 @@ async function refreshWelcomePanel(accountService: EditorLmAccountService, provi
 
 class EditorLmPanelProvider implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
+  desktopSignOutRequested = false;
   private homeReview?: {
     current(): boolean;
     finish(handled: boolean): void;
@@ -2097,6 +2123,14 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     this.refresh();
   }
 
+  beginDesktopSignOut(): void {
+    if (!this.desktopStartup || this.accountService.displaySessionRevision !== 0) return;
+    // Before the first snapshot there is no account revision to invalidate.
+    // Retire the notice immediately, even if signing out later fails.
+    this.desktopSignOutRequested = true;
+    if (this.homeReview?.unavailable) this.endUsageReview(true);
+  }
+
   // A successful focus command or panel-ready alone is insufficient. Require
   // the current document to confirm the terms or the separate retry message.
   showStartupUsageReview(restored: () => boolean, unavailable = false):
@@ -2247,7 +2281,10 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     this.panelLoadTimer = undefined;
     const review = this.homeReview;
     if (review) {
-      const unavailable = accountState === "unavailable";
+      const unavailable = accountState === "unavailable" ||
+        (accountState === "signed-out" && review.unavailable && review.sessionRevision === 0 &&
+          this.accountService.displaySessionRevision === 0 && !this.desktopSignOutRequested &&
+          Boolean(this.desktopStartup && desktopSessionFile()));
       // Revision zero has never had a billing snapshot or a consent form.
       // Bind only the first verified session to a fresh Home document. All
       // later identity changes retire the request, even after an outage.
@@ -2260,7 +2297,8 @@ class EditorLmPanelProvider implements vscode.WebviewViewProvider {
     }
     const state: Parameters<typeof getEditorLmPanelHtml>[0] = {
       reviewUsageInPlace: Boolean(this.homeReview && !this.homeReview.unavailable),
-      retryAccountInPlace: this.homeReview?.unavailable,
+      retryAccountInPlace: this.homeReview?.unavailable && accountState === "signed-out"
+        ? "initial-session" : this.homeReview?.unavailable,
       desktopUpdate,
       school: accountState==="active" && usageConsentAccepted ? school : undefined,
       checkingDesktopUpdate: this.checkingDesktopUpdate,

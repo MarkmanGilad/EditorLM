@@ -20,11 +20,13 @@ async function launch(options: {
   locale?: string;
   installed?: boolean;
   secondaryInstalling?: boolean;
+  desktop?: boolean;
   local?: boolean;
   account?: string;
   session?: string;
   epoch?: number;
   displayDelay?: Promise<void>;
+  initialRead?: Promise<void>;
   stage?: string;
   accepted?: boolean;
   sharedBar?: "waiting" | "presenting";
@@ -54,7 +56,7 @@ async function launch(options: {
     },
   };
   const data = {local: options.local !== false, accepted: Boolean(options.accepted), saves: 0, used: 1, percent: 2,
-    account: options.account ?? "active", epoch: options.epoch ?? 1, read: async () => {}, failWrite: false,
+    account: options.account ?? "active", epoch: options.epoch ?? 1, read: async () => options.initialRead, failWrite: false,
     tab: {}, session: options.session ?? "session", project: false, chatVisible: false, presented: false,
     busy: true, available: "", check: async () => {}};
   let answer!: (ready: boolean) => void, present!: () => void, activate!: () => void, failPreparation!: () => void;
@@ -129,7 +131,7 @@ async function launch(options: {
   Object.assign(provider, {
     accountService, renderRevision: 0, panelDocument: 0, signInForm: {state: {}, renderRevision: 0},
     hasSavedSetup: async () => false, locale: options.locale ?? "en", interfaceLocale: () => options.locale ?? "en",
-    desktopStartup: {stage: options.stage ?? "ready", ownsCurrent: async () => false},
+    desktopStartup: options.desktop === false ? undefined : {stage: options.stage ?? "ready", ownsCurrent: async () => false},
     desktopInstallation: [{name: "Codex", primary:true, phase: options.installed === false ? "failed" : "ready"},
       ...(options.secondaryInstalling ? [{name:"Claude Code", phase:"queued"}] : [])],
     onStateChanged: () => void refresh(),
@@ -184,7 +186,10 @@ async function launch(options: {
   const id = () => provider.panelDocument;
   const ready = (documentId = id()) => receive({command: "usage-review-visible", documentId});
   const deadline = () => [...timers.values()].find(timer => timer.delay === 4_000);
-  return {actions, home, setup, posted, data, done, provider, id, ready, deadline, explicit, refresh,
+  const failSignOut = () => runInNewContext("({" + section("signOut: () =>", "resetViews: async") + "}).signOut()", {
+    provider, accountService: {signOut: async () => {throw Error("sign out failed");}},
+  });
+  return {actions, home, setup, posted, data, done, provider, id, ready, deadline, explicit, refresh, failSignOut,
     get receive() {return receive;}, center: (m: unknown) => center(m), present, activate, failPreparation,
     answer: () => answer(data.chatVisible), unavailable: () => answer(false),
     hide() {view.visible = false; visibility();}, dispose: () => dispose()};
@@ -531,6 +536,175 @@ test("a restored desktop document shows an unavailable account in Home without a
   }
 });
 
+test("a missing first Desktop session read preserves restored work and offers Retry until verified", async () => {
+  for (const locale of ["en", "he"]) for (const accepted of [false, true]) {
+    const f = await launch({account:"signed-out", epoch:0, accepted, locale, sharedBar:"waiting", lateActivation:true});
+    assert.equal(f.setup.length + f.home.length, 0);
+    f.answer(); f.present(); await tick();
+    assert.equal(f.actions.includes("editorlm.home.focus"), false);
+    f.activate(); await tick();
+    const html = f.home.at(-1)!;
+    assert.match(html, /id="account-retry"[^>]*role="alert"/);
+    assert.match(html, locale === "he" ? /לא הצליח לבדוק את מצב החשבון/ : /could not verify your account status/);
+    assert.match(html, locale === "he" ? /נסה להתחבר שוב/ : /Retry connection/);
+    assert.match(html, /data-command="refresh-account"/);
+    assert.doesNotMatch(html, /data-sign-in-command=|id="usage-review"|data-command="(open-setup|accept-usage-consent|open-welcome)"/);
+    const old = f.id();
+    await f.receive({command:"account-retry-visible", documentId:old + 1});
+    await f.ready(); await f.receive(submit(old));
+    assert.ok(f.deadline());
+    await f.receive({command:"account-retry-visible", documentId:old}); await f.done;
+    await f.receive({command:"refresh-account"}); await tick();
+    assert.match(f.home.at(-1)!, /id="account-retry"/);
+    assert.equal(f.data.account, "signed-out");
+    f.data.account = "active"; f.data.epoch++;
+    await f.receive({command:"refresh-account"}); await tick();
+    assert.notEqual(f.id(), old);
+    assert.doesNotMatch(f.home.at(-1)!, /id="account-retry"|data-sign-in-command=/);
+    await f.receive({command:"account-retry-visible", documentId:old});
+    await f.ready(old); await f.receive(submit(old)); await f.receive(submit(f.id()));
+    assert.equal(f.setup.length + f.data.saves, 0);
+    assert.equal(f.data.accepted, accepted);
+    if (accepted) assert.doesNotMatch(f.home.at(-1)!, /id="usage-review"/);
+    else {
+      assert.match(f.home.at(-1)!, /data-command="accept-usage-consent" disabled/);
+      assert.equal((f.home.at(-1)!.match(/type="checkbox"/g) ?? []).length, 2);
+      assert.doesNotMatch(f.home.at(-1)!, /<input[^>]*\bchecked\b/);
+      await f.ready(); await f.receive(submit(f.id())); await tick();
+      assert.equal(f.data.saves, 1);
+    }
+  }
+});
+
+test("a signed-out startup retry retires on sign-out or a changed session, even without a billing snapshot", async () => {
+  for (const cause of ["sign-out", "replacement", "revoked", "prior-snapshot"]) {
+    const f = await launch({account:"signed-out", epoch:0, accepted:true});
+    const old = f.id();
+    assert.match(f.home.at(-1)!, /id="account-retry"/);
+    if (cause === "sign-out") await assert.rejects(f.failSignOut(), /sign out failed/);
+    if (cause === "replacement") f.data.session = "other";
+    if (cause === "revoked") f.data.account = "suspended";
+    if (cause === "prior-snapshot") f.data.epoch = 2;
+    if (cause !== "sign-out") f.provider.refresh();
+    await tick(); await f.done;
+    assert.notEqual(f.id(), old, cause);
+    assert.doesNotMatch(f.home.at(-1)!, /id="(account-retry|usage-review)"/, cause);
+    if (cause !== "revoked") assert.match(f.home.at(-1)!, /data-sign-in-command="start-sign-in"/);
+    await f.receive({command:"account-retry-visible", documentId:old}); await f.receive(submit(old));
+    assert.equal(f.setup.length + f.data.saves, 0);
+  }
+  const pending = await launch({account:"signed-out", epoch:0, sharedBar:"presenting"});
+  await assert.rejects(pending.failSignOut(), /sign out failed/);
+  pending.present(); await pending.done;
+  assert.equal(pending.home.length + pending.setup.length + pending.data.saves, 0);
+});
+
+test("the initial account read uses the restored document at decision time without suppressing required setup", async () => {
+  for (const transition of ["arrives", "closes", "active-empty", "active-tab", "active-replaced", "failed", "revoked",
+    "sign-out", "session", "tab", "explicit"]) {
+    let finish!: () => void;
+    const initialRead = new Promise<void>(resolve => {finish = resolve;});
+    const f = await launch({account:"signed-out", epoch:0, local:transition !== "arrives", initialRead});
+    if (transition === "arrives") f.data.local = true;
+    if (["closes", "active-empty", "failed", "revoked"].includes(transition)) f.data.local = false;
+    if (transition.startsWith("active-")) {
+      f.data.account = "active"; f.data.epoch = transition === "active-replaced" ? 2 : 1; f.data.tab = {};
+    }
+    if (transition === "failed") f.provider.desktopInstallation[0].phase = "failed";
+    if (transition === "revoked") f.data.account = "suspended";
+    if (transition === "sign-out") await assert.rejects(f.failSignOut(), /sign out failed/);
+    if (transition === "session") f.data.session = "other";
+    if (transition === "tab") f.data.tab = {};
+    if (transition === "explicit") { f.data.read = async () => {}; await f.explicit(); }
+    const count = f.actions.length;
+    finish(); await tick();
+    if (transition === "arrives") {
+      assert.match(f.home.at(-1)!, /id="account-retry"/);
+      await f.receive({command:"account-retry-visible", documentId:f.id()});
+    } else if (transition === "active-tab" || transition === "active-replaced") {
+      assert.match(f.home.at(-1)!, /id="usage-review"/);
+      await f.ready();
+    } else if (["session", "sign-out", "tab", "explicit"].includes(transition)) assert.equal(f.actions.length, count, transition);
+    else assert.equal(f.setup.length, 1, transition);
+    await f.done;
+    assert.equal(f.data.saves, 0);
+  }
+});
+
+test("the second account read discards a late answer for an obsolete window or session", async () => {
+  for (const cause of ["tab", "session", "sign-out", "another-account", "explicit"]) {
+    const f = await launch({account:"signed-out", epoch:0, sharedBar:"presenting"});
+    let finish!: () => void;
+    const read = new Promise<void>(resolve => {finish = resolve;});
+    f.data.read = () => read;
+    f.present(); await tick();
+    if (cause === "session") f.data.session = "other";
+    if (cause === "tab") f.data.tab = {};
+    if (cause === "another-account") {f.data.account = "active"; f.data.epoch = 2;}
+    if (cause === "sign-out") await assert.rejects(f.failSignOut(), /sign out failed/);
+    if (cause === "explicit") {f.data.read = async () => {}; await f.explicit();}
+    const count = f.actions.length;
+    finish(); await tick();
+    assert.equal(f.actions.length, count, cause);
+    await f.done;
+    assert.equal(f.setup.length, cause === "explicit" ? 1 : 0);
+    assert.equal(f.data.saves, 0);
+  }
+});
+
+test("a first verified restriction during presentation still shows regular account setup", async () => {
+  // The CSP nonces are fresh on every render. Compare the complete visible markup.
+  const main = (html: string) => {
+    const content = html.match(/<main>[\s\S]*?<\/main>/)?.[0];
+    assert.ok(content);
+    return content;
+  };
+  for (const account of ["suspended", "invited", "closing", "deleted", "missing", "unconfigured"]) {
+    const f = await launch({account:"signed-out", epoch:0, sharedBar:"presenting", accepted:true});
+    f.data.account = account;
+    if (!["missing", "unconfigured"].includes(account)) f.data.epoch = 1;
+    f.present(); await f.done;
+    const direct = await launch({account, epoch:f.data.epoch, accepted:true});
+    await direct.done;
+    assert.equal(f.setup.length, 1, account);
+    assert.equal(f.home.length, 1, account);
+    assert.equal(main(f.home[0]), main(direct.home[0]), account);
+    assert.equal(main(f.setup[0]), main(direct.setup[0]), account);
+    assert.doesNotMatch(f.home[0], /id="(account-retry|usage-review)"/);
+    assert.equal(f.data.saves, 0, account);
+  }
+});
+
+test("a first verified recovery uses only the latest terms decision", async () => {
+  for (const account of ["signed-out", "unavailable"]) for (const accepted of [false, true]) {
+    const f = await launch({account, epoch:0, sharedBar:"presenting", accepted:!accepted});
+    f.data.account = "active"; f.data.epoch = 1; f.data.accepted = accepted;
+    f.present(); await tick();
+    if (accepted) assert.equal(f.home.length, 0);
+    else {
+      assert.match(f.home.at(-1)!, /data-command="accept-usage-consent" disabled/);
+      assert.doesNotMatch(f.home.at(-1)!, /<input[^>]*\bchecked\b/);
+      await f.ready();
+    }
+    await f.done;
+    assert.equal(f.setup.length + f.data.saves, 0);
+  }
+});
+
+test("a changed layout requires the new retry notice to be visible even when the account state is unchanged", async () => {
+  const f = await launch({account:"signed-out", epoch:0});
+  const old = f.id();
+  f.data.available = "2.8.1";
+  await f.receive({command:"refresh-account"}); await tick();
+  assert.notEqual(f.id(), old);
+  assert.match(f.home.at(-1)!, /id="account-retry"/);
+  await f.receive({command:"account-retry-visible", documentId:old});
+  await f.ready(); await f.receive(submit(old)); await f.receive(submit(f.id()));
+  assert.ok(f.deadline());
+  await f.receive({command:"account-retry-visible", documentId:f.id()}); await f.done;
+  assert.equal(f.setup.length + f.data.saves, 0);
+});
+
 test("the first billing snapshot replaces only the notice, in Home, without accepting terms", async () => {
   for (const acknowledged of [false, true]) {
     const f = await launch({account:"unavailable", epoch:0});
@@ -644,8 +818,8 @@ test("a service interruption during presentation cannot cover the restored docum
 });
 
 test("an unconfirmed account warning falls back to a notification without covering the source", async () => {
-  for (const focus of ["reject", "hang", "no-view", "render-error", "silence"] as const) {
-    const f = await launch({account:"unavailable", focus:focus === "silence" ? undefined : focus});
+  for (const account of ["unavailable", "signed-out"]) for (const focus of ["reject", "hang", "no-view", "render-error", "silence"] as const) {
+    const f = await launch({account, epoch:account === "signed-out" ? 0 : 1, focus:focus === "silence" ? undefined : focus});
     f.deadline()?.run(); await f.done; await tick();
     assert.equal(f.actions.filter(x => x === "warning").length, 1, focus);
     assert.equal(f.setup.length + f.data.saves, 0);
@@ -653,9 +827,9 @@ test("an unconfirmed account warning falls back to a notification without coveri
 });
 
 test("offline account handling is exclusive to automatic, trusted, restored documents", async () => {
-  for (const options of [{route:"explicit"}, {route:"installer"}, {local:false}, {installed:false},
+  for (const account of ["unavailable", "signed-out"]) for (const options of [{route:"explicit"}, {route:"installer"}, {local:false}, {installed:false}, {desktop:false},
     {stage:"trust"}, {stage:"consent"}, {stage:"failed"}, {session:""}] as const) {
-    const f = await launch({account:"unavailable", ...options});
+    const f = await launch({account, epoch:account === "signed-out" ? 0 : 1, ...options});
     await f.done;
     assert.equal(f.setup.length, 1, JSON.stringify(options));
     assert.equal(f.home.some(html => html.includes('id="account-retry"')), false);
