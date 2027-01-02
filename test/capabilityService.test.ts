@@ -80,8 +80,15 @@ test("incompatible signed core is refused before setup changes and retries with 
         assert.equal(await fs.readFile(join(project, "user-note.txt"), "utf8"), "Preserve my project");
       }
       core = current.releases.find(release => release.id === "editorlm.core")!;
-      await service.dispatch({ action: "resume", operation_id: operation.operationId });
+      let reviews = 0;
+      await service.resumeSetup(operation.operationId, async (_plan, setup) => {
+        reviews++;
+        assert.deepEqual(setup?.hosts, ["codex"]);
+        assert.equal(setup?.settings.conversation, "Hebrew");
+        return true;
+      });
       const recovered = await settle(service, operation.operationId);
+      assert.deepEqual([reviews, confirmations], [1, 0]);
       assert.equal(recovered.state, "awaiting_host_reload", recovered.error);
       assert.equal(installs, 1);
       assert.equal(rollbacks, 0);
@@ -294,8 +301,10 @@ test("chronological setup of signed current packages verifies each host after re
         gateway: { catalog: async () => releases, resolve: async () => ({ releases, envelopes, totalBytes: 0 }), authorize: async () => { authorizationCalls++; }, asset: async () => { throw Error("No core/provider assets expected"); } },
       };
       let service = new CapabilityService(options);
-      service.setSetupConfirmation(async () => true);
-      const operation = await service.installSetup(ids, { hosts: [...hosts], settings: { conversation: "Hebrew", artifact: "Hebrew" } }, "actual-core");
+      const operation = await service.installSetup(ids, { hosts: [...hosts], settings: { conversation: "Hebrew", artifact: "Hebrew" } }, "actual-core", false, async (_plan, setup) => {
+        assert.deepEqual(setup?.hosts, [...hosts]);
+        return true;
+      });
       const result = await settle(service, operation.operationId);
       assert.equal(result.state, "awaiting_host_reload", result.error);
       assert.deepEqual(installed, hosts);
@@ -441,17 +450,65 @@ test("language changes reject customized managed rules rather than overwriting t
   assert.throws(() => updateProjectLanguageSettings(edited, { conversation: "English", artifact: "Hebrew" }), /language_rule_conflict/);
 });
 
-test("cloud OCR languages are available without a local cache, network or confirmation", { skip: process.platform !== "linux" }, async () => {
+test("cloud OCR languages on the desktop and Linux require no local cache, network or confirmation", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "editorlm-cloud-language-"));
+  const session = process.env.EDITORLM_DESKTOP_SESSION_FILE;
   const unexpected = async (): Promise<never> => { throw Error("Network or confirmation called for cloud OCR"); };
   const service = new CapabilityService({ root, project: join(root, "project"), scope: "cloud", keys: new Map(), tessdata: join(root, "tessdata"), confirm: unexpected, confirmChange: unexpected, installHost: unexpected,
     gateway: { catalog: unexpected, resolve: unexpected, authorize: unexpected, asset: unexpected } });
   try {
-    assert.deepEqual(await service.dispatch({ action: "add_ocr_language", language: "fr" }), { status: "available_in_cloud", language: "fra", downloadRequired: false });
+    if (process.platform !== "linux") process.env.EDITORLM_DESKTOP_SESSION_FILE = join(root, "mock-session");
+    for (const [language, expected] of Object.entries({
+      ar:"ara", en:"eng", es:"spa", fr:"fra", he:"heb", ru:"rus", de:"deu", it:"ita", pt:"por", uk:"ukr", pl:"pol",
+      nl:"nld", tr:"tur", el:"ell", hi:"hin", ja:"jpn", ko:"kor", "zh-Hans":"chi_sim", "zh-Hant":"chi_tra",
+    })) {
+      assert.deepEqual(await service.dispatch({ action: "add_ocr_language", language }), { status: "available_in_cloud", language: expected, downloadRequired: false });
+    }
     assert.deepEqual(await fs.readdir(root), []);
-    await assert.rejects(service.dispatch({ action: "add_ocr_language", language: "unsupported" }), /ocr_language_unsupported/);
+    for (const language of ["unsupported", "constructor", "__proto__", ["fr"], null]) {
+      await assert.rejects(service.dispatch({ action: "add_ocr_language", language }), /ocr_language_unsupported/);
+    }
     await assert.rejects(service.dispatch({ action: "install", ids: [base.id], confirmed: true }), /capability_request_invalid/);
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally {
+    if (session === undefined) delete process.env.EDITORLM_DESKTOP_SESSION_FILE;
+    else process.env.EDITORLM_DESKTOP_SESSION_FILE = session;
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("managed desktop setup without an OCR selection keeps a prior source hint or chooses automatic recognition", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "editorlm-setup-source-hint-"));
+  const session = process.env.EDITORLM_DESKTOP_SESSION_FILE;
+  try {
+    process.env.EDITORLM_DESKTOP_SESSION_FILE = join(root, "mock-session");
+    for (const hint of [undefined, ["ara"], ["eng", "heb"]]) {
+      const scope = hint?.join("-") ?? "fresh";
+      const project = join(root, scope);
+      if (hint) {
+        await writeProjectCapabilities(project, { schemaVersion: 1, hosts: [], enabled: {}, pendingReload: false });
+        await fs.writeFile(join(project, ".editorlm", "PROJECT_SETTINGS.md"), buildProjectSettingsMarkdown({
+          conversation: "Spanish", artifact: "Arabic", ocrLanguages: hint, layoutVersion: 2,
+        }));
+      }
+      const unexpected = async (): Promise<never> => assert.fail("unexpected install, network call or approval");
+      const service = new CapabilityService({
+        project, scope, root: join(root, "cache"), keys: new Map(), tessdata: join(root, "tessdata"),
+        confirm: unexpected, confirmChange: unexpected, installHost: unexpected,
+        gateway: { catalog: unexpected, authorize: unexpected, asset: unexpected,
+          resolve: async () => { throw new CapabilityContractError("capability_catalog_unavailable"); } },
+      });
+      const operation = await service.installSetup(["editorlm.core"], {
+        hosts: [], settings: { conversation: "French", artifact: "Hebrew" },
+      }, "setup-source-hint", Boolean(hint));
+      await assert.rejects(service.verifySetupWhenSettled(operation.operationId));
+      assert.deepEqual(operation.setup?.settings.ocrLanguages, hint ?? ["auto"]);
+      assert.deepEqual((await readProjectSettings(project))?.ocrLanguages, hint);
+    }
+  } finally {
+    if (session === undefined) delete process.env.EDITORLM_DESKTOP_SESSION_FILE;
+    else process.env.EDITORLM_DESKTOP_SESSION_FILE = session;
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });
 
 test("provider deactivation permits no selected hosts and never removes installed extensions", async () => {

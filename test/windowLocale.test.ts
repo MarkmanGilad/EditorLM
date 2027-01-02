@@ -80,7 +80,10 @@ test("unidentified windows never share a personal default and explicit choices c
     assert.deepEqual(globalState.writes, []);
     identity = "first";
     display.accountChanged();
-    assert.equal(getInterfaceLocale(), "es");
+    assert.equal(getInterfaceLocale(), "ar", "first sign-in retains a local choice without writing it to the new account");
+    display.restore();
+    assert.equal(getInterfaceLocale(), "ar");
+    assert.deepEqual(globalState.writes, []);
     await display.choose("fr");
     identity = "second";
     display.accountChanged();
@@ -94,6 +97,15 @@ test("unidentified windows never share a personal default and explicit choices c
     assert.equal(getInterfaceLocale(), "fr");
     assert.deepEqual(globalState.writes, [userSetupKey("first") + ".display",userSetupKey("second") + ".display"]);
     assert.deepEqual(workspaceState.writes, []);
+    identity = undefined;
+    const fresh = await windowLocale({workspaceState,globalState}, undefined, "es", true, () => identity);
+    await fresh.choose("he");
+    identity = "first";
+    fresh.accountChanged();
+    assert.equal(getInterfaceLocale(), "fr", "the saved account preference wins");
+    identity = "third";
+    fresh.accountChanged();
+    assert.equal(getInterfaceLocale(), "es", "temporary choice cannot follow a user switch");
     await windowLocale({workspaceState,globalState}, undefined, "es", false, () => assert.fail("no desktop identity lookup"));
     assert.equal(getInterfaceLocale(), "en");
   } finally { setInterfaceLocale("en"); }

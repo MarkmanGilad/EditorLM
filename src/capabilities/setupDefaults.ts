@@ -3,9 +3,21 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { readProjectSettings, type EditorLmProjectSettings } from "../core/projectSettings.js";
+import { setupOcrLanguages, validateOcrLanguages } from "../core/languages.js";
 import { readProjectCapabilitiesOptional, type ProjectCapabilities } from "./projectState.js";
 import { CapabilityContractError, type CapabilityRelease } from "./contracts.js";
 import { readPartialSetup } from "./partialSetup.js";
+
+/** The managed desktop and cloud editions both use Azure OCR. */
+export function usesCloudOcr(): boolean {
+  return process.platform === "linux" || Boolean(process.env.EDITORLM_DESKTOP_SESSION_FILE);
+}
+
+/** Saving unrelated settings never changes source-language hints. */
+export function setupRecognitionLanguages(existing: string[] | undefined, selected: string[]): string[] {
+  if (existing) return validateOcrLanguages(existing);
+  return process.env.EDITORLM_DESKTOP_SESSION_FILE ? ["auto"] : setupOcrLanguages(undefined, selected);
+}
 
 export interface CapabilitySetupDefaults {
   ids: string[];
@@ -47,7 +59,10 @@ export async function readCapabilitySetupDefaults(project: string, accountSubjec
     }
     state = loadedState;
     settings = loadedSettings;
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && ["project_language_unsupported", "ocr_languages_invalid", "project_settings_invalid"].includes(error.message)) {
+      throw new CapabilityContractError(error.message);
+    }
     throw new CapabilityContractError("capability_state_repair_required");
   }
   const revision = createHash("sha256")
@@ -74,7 +89,7 @@ export async function loadCapabilitySetupModel(
 ): Promise<{ defaults: CapabilitySetupDefaults; catalog: CapabilityRelease[] }> {
   const defaults = await readCapabilitySetupDefaults(project, accountSubject);
   onLocalDefaults?.(defaults);
-  const catalog = (await loadCatalog()).filter(release => process.platform !== "linux" || release.category !== "ocr-language");
+  const catalog = (await loadCatalog()).filter(release => !usesCloudOcr() || release.category !== "ocr-language");
   defaults.ids = [...new Set([...defaults.ids, ...catalog.filter(release => release.category === "ocr-language"
     && release.components.some(component => defaults.ocrLanguages?.includes(component.config?.language ?? ""))).map(release => release.id)])];
   if (!catalog.some(release => release.category === "provider")) {

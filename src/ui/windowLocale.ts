@@ -26,10 +26,15 @@ export async function windowLocale(stores: WindowStores, folder: string | undefi
     ? await hasExistingEditorLmProject(folder).catch(() => true) : false;
   const fallback = !desktop || existing ? "en" : opening;
   let subject: string | undefined;
+  // A pre-sign-in choice belongs to this window. It can cover the initial
+  // sign-in, but must neither overwrite an account default nor follow a switch.
+  let openingChoice: InterfaceLocale | undefined;
   function restore() {
-    subject = desktop ? currentAccount() : undefined;
+    const next = desktop ? currentAccount() : undefined;
+    if (subject && subject !== next) openingChoice = undefined;
+    subject = next;
     const preference = localChoice() ?? (!existing && subject ? readAccountLocale(stores.globalState, subject) : undefined);
-    setInterfaceLocale(preference ?? fallback);
+    setInterfaceLocale(preference ?? openingChoice ?? fallback);
   }
   restore();
   return {
@@ -40,6 +45,7 @@ export async function windowLocale(stores: WindowStores, folder: string | undefi
     async choose(locale: InterfaceLocale) {
       if (!isLocale(locale)) return;
       const owner = desktop && currentAccount();
+      if (desktop && !folder && !owner) openingChoice = locale;
       // Retire the old document and its approval controls synchronously.
       setInterfaceLocale(locale);
       if (folder) await stores.workspaceState.update(interfaceLocaleKey, locale);

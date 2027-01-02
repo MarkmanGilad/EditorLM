@@ -21,6 +21,7 @@ export interface CapabilitySetupSelection {
   partialSettingsSha256?: string;
 }
 
+export type SetupConfirmation = (plan: ResolvedCapabilities, setup?: CapabilitySetupSelection) => Promise<boolean>;
 export type OperationState = "awaiting_confirmation" | "downloading" | "verifying" | "applying" | "awaiting_host_reload" | "completed" | "cancelled" | "failed";
 export interface CapabilityOperation {
   schemaVersion: 1;
@@ -76,7 +77,7 @@ export class CapabilityManager {
   }) {}
 
   async install(requested: { id: string; version?: string }[], idempotencyKey: string, setup?: CapabilitySetupSelection, mode?: "repair" | "disable", retryOf?: string,
-    confirmSetup?: (plan: ResolvedCapabilities) => Promise<boolean>, recoverInterrupted = false): Promise<CapabilityOperation> {
+    confirmSetup?: SetupConfirmation, recoverInterrupted = false): Promise<CapabilityOperation> {
     requireContract(/^[a-zA-Z0-9_-]{8,128}$/.test(idempotencyKey), "capability_request_invalid");
     requireContract(requested.length > 0 && requested.length <= 100 && requested.every(item => isCapabilityId(item.id)), "capability_request_invalid");
     const safe = requested.map(({ id, version }) => ({ id, ...(version ? { version } : {}) }));
@@ -112,6 +113,21 @@ export class CapabilityManager {
     requireContract(operation.replacementOperationId === undefined || /^[a-f0-9]{64}$/.test(operation.replacementOperationId) && operation.replacementOperationId !== operationId, "capability_operation_invalid");
     requireContract(operation.requestDigest === digest({ requested: operation.requested, setup: operation.setup, mode: operation.mode, retryOf: operation.retryOf }), "capability_operation_invalid");
     return operation;
+  }
+
+  /** Recover only the original language defaults of a matching failed or interrupted first setup.
+   * install() still compares the full request and verifies the plan separately. */
+  async failedSetupSettings(operationId: string, idempotencyKey: string, ids: string[],
+    hosts: AgentHost[]): Promise<CapabilitySetupSelection["settings"] | undefined> {
+    if (operationId !== digest({ scope: this.options.scope, idempotencyKey })) return;
+    const operation = await this.status(operationId);
+    const setup = operation.setup;
+    if (!["failed", "awaiting_confirmation", "downloading", "verifying", "applying"].includes(operation.state)
+        || !setup || setup.replace || setup.partialSettingsSha256 || operation.mode ||
+        operation.pendingProviders?.length || operation.replacementOperationId || operation.retryOf ||
+        operation.requested.length !== ids.length || operation.requested.some((item, i) => item.id !== ids[i] || item.version) ||
+        setup.hosts.length !== hosts.length || setup.hosts.some((host, i) => host !== hosts[i])) return;
+    return structuredClone(setup.settings);
   }
 
   async settled(operationId: string): Promise<CapabilityOperation> {
@@ -157,7 +173,7 @@ export class CapabilityManager {
     } finally { await rm(lock, { recursive: true, force: true }); }
   }
 
-  async resume(operationId: string, confirmSetup?: (plan: ResolvedCapabilities) => Promise<boolean>): Promise<CapabilityOperation> {
+  async resume(operationId: string, confirmSetup?: SetupConfirmation): Promise<CapabilityOperation> {
     const operation = await this.status(operationId);
     if (operation.replacementOperationId) return this.resume(operation.replacementOperationId, confirmSetup);
     const active = this.running.get(operationId);
@@ -254,7 +270,7 @@ export class CapabilityManager {
     } finally { await rm(lock, { recursive: true, force: true }); }
   }
 
-  private async execute(original: CapabilityOperation, onStarted?: () => void, confirmSetup?: (plan: ResolvedCapabilities) => Promise<boolean>): Promise<void> {
+  private async execute(original: CapabilityOperation, onStarted?: () => void, confirmSetup?: SetupConfirmation): Promise<void> {
     // One exclusive profile lock across windows/processes. A crash leaves it intact;
     // recovery must inspect ownership rather than silently steal an active lock.
     const operation = { ...original };

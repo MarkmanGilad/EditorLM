@@ -9,22 +9,25 @@ import { writeProjectCapabilities } from "../src/capabilities/projectState.js";
 import type { CapabilityRelease } from "../src/capabilities/contracts.js";
 import { readSetupProgress } from "../src/capabilities/setupProgress.js";
 import { capabilitySetupHtml } from "../src/ui/capabilitySetup.js";
+import { setupText } from "../src/ui/setupMessages.js";
 import { capabilityMessage, capabilityEffectMessage, hostConsentText, setupConfirmationText, assistantProgressText } from "../src/ui/capabilityMessages.js";
 import { buildProjectSettingsMarkdown } from "../src/core/projectSettings.js";
 import { getWelcomeHtml } from "../src/ui/welcome.js";
 import { refreshManagedProjectShell } from "../src/project/projectInitializer.js";
 import { CapabilityManager } from "../src/capabilities/manager.js";
+import { direction, languageChoices, locales, nativeNames, projectLanguage } from "../src/core/languages.js";
 
 // Execute the real webview script against a minimal DOM. No VS Code, downloads
 // or browser installation; these assertions cover behavior, not visual layout.
 function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unknown, locale = "en", error = "", catalog: CapabilityRelease[] = [], platform: string = process.platform) {
   class Element {
-    hidden = false; disabled = false; checked = false; value = ""; type = ""; textContent = "";
+    hidden = false; disabled = false; checked = false; value = ""; type = ""; textContent = ""; dir = "";
     onclick?: () => void;
     oninput?: () => void;
     children: unknown[] = [];
     constructor(public id = "") {}
-    focus() {}
+    focused = false;
+    focus() { this.focused = true; }
     replaceChildren() { this.children = []; }
     append(...items: unknown[]) { this.children.push(...items); }
   }
@@ -63,8 +66,22 @@ function render(defaults: Parameters<typeof capabilitySetupHtml>[3], saved?: unk
     window: { addEventListener: (_name: string, callback: typeof receive) => { receive = callback; } },
   });
   return { html, inputs, elements, messages, repair, saved: () => stored, change: (id: string) => listeners.change({ target: elements.get(id) }),
+    focus: (id: string) => listeners.focusin({ target: elements.get(id) }),
     submit: () => listeners.submit({ preventDefault() {} }), receive: (data: unknown) => receive({ data }) };
 }
+
+test("only live messages carry the setup document identity, never restored selection state", () => {
+  const panel = render({ revision:"1", documentId:"current", maintenance:true, ids:[] });
+  panel.elements.get("interface")!.value = "fr";
+  panel.change("interface");
+  panel.submit();
+  assert.deepEqual(panel.messages.map(m => m.action),["ready","locale","install"]);
+  assert.ok(panel.messages.every(m => m.documentId === "current"));
+  assert.equal(Object.hasOwn(panel.saved() as object,"documentId"),false);
+  const after = render({ revision:"1", documentId:"new", localeRefresh:true }, panel.saved(),"fr");
+  assert.equal(after.messages[0].documentId,"new");
+  assert.equal(after.messages[0].action,"localeReady");
+});
 
 test("no selected agents can continue and completion shows no connection warnings", () => {
   const page = render({});
@@ -77,6 +94,114 @@ test("no selected agents can continue and completion shows no connection warning
   assert.equal(page.elements.get("host-status")!.hidden, true);
   assert.equal(page.elements.get("connection-help")!.hidden, true);
   assert.equal(page.elements.get("failure-banner")!.hidden, true);
+});
+
+test("every direction keeps the requested ISO display order and named project options in the rendered HTML", () => {
+  const codes = ["en", "fr", "es", "ar", "he"];
+  for (const locale of codes) {
+    const page = render({}, undefined, locale);
+    for (const id of ["interface", "conversation", "artifact"]) {
+      const select = page.html.match(new RegExp('<select id="' + id + '"[^>]*>(.*?)</select>'))?.[1];
+      assert.ok(select);
+      const options = [...select.matchAll(/<option value="([^"]+)" lang="([^"]+)" dir="([^"]+)"( selected)?>([^<]+)<\/option>/g)];
+      assert.deepEqual(options.map(option => option[1]), id === "interface" ? codes : codes.map(projectLanguage));
+      assert.deepEqual(options.map(option => option[2]), codes);
+      assert.deepEqual(options.map(option => option[3]), codes.map(direction));
+      assert.deepEqual(options.filter(option => option[4]).map(option => option[2]), [locale]);
+      assert.deepEqual(options.map(option => option[5]), codes.map(code => nativeNames[code as keyof typeof nativeNames]));
+    }
+  }
+});
+
+test("all 125 display, conversation and document combinations survive a direction change and folder handoff", () => {
+  let tested = 0;
+  for (const locale of locales) for (const conversation of languageChoices) for (const artifact of languageChoices) {
+    const defaults = { preProject: true, revision: "session", conversation, artifact, ids: ["provider.codex"] };
+    const page = render(defaults, undefined, locale);
+    assert.ok(page.html.includes(`<html lang="${locale}" dir="${direction(locale)}">`));
+    for (const code of locales) {
+      const entry = `<option value="${projectLanguage(code)}" lang="${code}" dir="${direction(code)}"`;
+      assert.equal(page.html.split(entry).length - 1, 2);
+      assert.ok(page.html.includes(`>${nativeNames[code]}</option>`));
+    }
+    const next = direction(locale) === "rtl" ? "es" : "ar";
+    page.elements.get("interface")!.value = next;
+    page.change("interface");
+    const submitted = page.messages.at(-1);
+    assert.equal(submitted.action, "saveDraft");
+    assert.equal(submitted.displayChanged, true);
+    assert.equal(submitted.locale, next);
+    assert.equal(submitted.interface, projectLanguage(next));
+    assert.equal(submitted.approved, false);
+    assert.equal(submitted.conversation, conversation);
+    assert.equal(submitted.artifact, artifact);
+    assert.equal("approved" in (page.saved() as object), false);
+    const resumed = render({ ...defaults, localeRefresh: true, focusLanguage: true }, page.saved(), next);
+    assert.ok(resumed.elements.get("interface")!.focused);
+    assert.equal(resumed.elements.get("conversation")!.value, conversation);
+    assert.equal(resumed.elements.get("artifact")!.value, artifact);
+    assert.equal(resumed.elements.get("interface")!.dir, direction(next));
+    assert.equal(resumed.elements.get("conversation")!.dir, ["Arabic", "Hebrew"].includes(conversation) ? "rtl" : "ltr");
+    assert.equal(resumed.elements.get("artifact")!.dir, ["Arabic", "Hebrew"].includes(artifact) ? "rtl" : "ltr");
+    assert.equal(resumed.messages.at(-1).action, "localeReady");
+    resumed.submit();
+    resumed.elements.get("open-project")!.onclick!();
+    assert.equal(resumed.messages.at(-1).action, "chooseProject");
+    assert.deepEqual(Array.from(resumed.messages.at(-1).hosts), ["provider.codex"]);
+    assert.equal(resumed.messages.at(-1).conversation, conversation);
+    assert.equal(resumed.messages.at(-1).artifact, artifact);
+    assert.equal(resumed.messages.at(-1).approved, false);
+    tested++;
+  }
+  assert.equal(tested, 125);
+});
+
+test("external display changes preserve the active field, project name and agent selection without reusing an approval", () => {
+  const defaults = { preinstalledAgents: true, preProject: true, revision: "account", projectLocation: "/Documents" };
+  const initial = render(defaults, undefined, "ar");
+  initial.elements.get("project-name")!.value = "مشروع 42 — Paris";
+  initial.elements.get("project-name")!.oninput!();
+  initial.focus("project-name");
+  initial.elements.get("artifact")!.value = "Hebrew";
+  initial.change("artifact");
+  assert.equal(initial.messages.at(-1).approved, false);
+  const restored = render({ ...defaults, localeRefresh: true }, initial.saved(), "fr");
+  assert.equal(restored.elements.get("project-name")!.value, "مشروع 42 — Paris");
+  assert.equal(restored.elements.get("project-name")!.focused, true);
+  assert.equal(restored.elements.get("artifact")!.value, "Hebrew");
+  assert.equal(restored.elements.get("artifact")!.dir, "rtl");
+  assert.equal("approved" in (restored.saved() as object), false);
+  assert.deepEqual(restored.messages.map(message => message.action), ["localeReady"]);
+});
+
+test("settings in every language show cloud OCR guidance, independent language choices and safe mixed text", () => {
+  const session = process.env.EDITORLM_DESKTOP_SESSION_FILE;
+  try {
+    process.env.EDITORLM_DESKTOP_SESSION_FILE = "fixture";
+    const common = {
+      schemaVersion: 1 as const, keyId: "test", minimumClientVersion: "1.0.0", defaultLocale: "en",
+      assets: [], targets: [], dependencies: [], components: [],
+    };
+    const catalog: CapabilityRelease[] = [
+      { ...common, id: "provider.codex", category: "provider", version: "2.8.2", locales: { en: { title: "Codex", description: "Codex" } } },
+      { ...common, id: "ocr.fra", category: "ocr-language", version: "1.4.0", locales: { en: { title: "French package", description: "Unneeded" } } },
+    ];
+    for (const locale of locales) {
+      const page = render({ maintenance: true, ids: ["provider.codex"], ocrLanguages: ["ara"] }, undefined, locale, "<b>test</b>", catalog);
+      const visible = page.html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/g, "").replace(/<option\b[^>]*>[^<]*<\/option>/g, "");
+      if (locale !== "he") assert.doesNotMatch(visible, /[\u0590-\u05ff]/u);
+      assert.doesNotMatch(visible, /ocr\.fra|French package|<b>test<\/b>|id="ocr-options"/);
+      assert.match(visible, /&lt;b&gt;test&lt;\/b&gt;/);
+      assert.ok(visible.includes(new Intl.DisplayNames(locale, { type: "language" }).of("ar")!));
+      assert.equal(page.elements.get("conversation")!.value, projectLanguage(locale));
+      assert.equal(page.elements.get("artifact")!.value, projectLanguage(locale));
+      assert.equal(page.elements.get("install")!.disabled, true);
+      assert.match(page.html, /default-src 'none'; style-src 'nonce-[^']+'; script-src 'nonce-[^']+'/);
+    }
+  } finally {
+    if (session === undefined) delete process.env.EDITORLM_DESKTOP_SESSION_FILE;
+    else process.env.EDITORLM_DESKTOP_SESSION_FILE = session;
+  }
 });
 
 test("unified project setup keeps the name across language renders and separates existing/new locations", () => {
@@ -92,7 +217,7 @@ test("unified project setup keeps the name across language renders and separates
   page.elements.get("folder-mode")!.value = "new";
   page.change("folder-mode");
   assert.equal(page.elements.get("selected-location")!.textContent, "Documents / Math / Year 3");
-  page.elements.get("interface")!.value = "Hebrew";
+  page.elements.get("interface")!.value = "he";
   page.change("interface");
   const restored = render({...defaults, projectLocation: "/personal/Documents/Math/Year 3", existingLocation: "/personal/Documents/Existing"}, page.saved(), "he");
   assert.equal(restored.elements.get("project-name")!.value, "Algebra");
@@ -395,10 +520,43 @@ test("confirmation separates package identities from consent and reports assista
   assert.match(setupConfirmationText({ releases: [release], totalBytes: 0 }, "project", [], "en").summary, /additional data/);
 });
 
+test("French, Spanish and Arabic reviews mark the full English approval as a separate LTR block", () => {
+  const hosts = ["codex", "claude-code"] as const;
+  const approved = hostConsentText([...hosts], "en");
+  for (const locale of locales) {
+    const page = render({ revision: "review" }, undefined, locale);
+    const plan = { releases: [], totalBytes: 0 };
+    const review = setupConfirmationText(plan, "C:/דוגמה/مشروع 42/<script>", [...hosts], locale);
+    page.receive({ confirmationId: "review", ...review });
+    const summary = page.elements.get("summary")!;
+    assert.equal(page.elements.get("confirmation")!.hidden, false);
+    assert.equal(page.messages.some(message => message.action === "confirmSetup"), false);
+    if (locale === "en" || locale === "he") {
+      assert.equal(review.englishApprovalFrom, undefined);
+      assert.ok(summary.textContent.endsWith(hostConsentText([...hosts], locale)));
+      assert.equal(summary.children.length, 0);
+    } else {
+      assert.ok(review.summary.endsWith(approved), "the plain-text fallback must contain the complete approval");
+      assert.ok(summary.textContent.trimEnd().endsWith(setupText(locale, "approvalInEnglish")));
+      assert.equal(summary.children.length, 1);
+      const block = summary.children[0] as { lang: string; dir: string; textContent: string };
+      assert.equal(block.lang, "en");
+      assert.equal(block.dir, "ltr");
+      assert.equal(block.textContent, approved);
+      assert.doesNotMatch(block.textContent, /GitHub|Copilot|<script>/);
+      assert.equal(summary.textContent + block.textContent, review.summary);
+    }
+    page.receive({ confirmationId: "review-2", ...setupConfirmationText(plan, "project", [], locale) });
+    assert.equal(summary.children.length, 0);
+    assert.doesNotMatch(summary.textContent, /ChatGPT|Claude/);
+    assert.ok(!summary.textContent.includes(setupText(locale, "approvalInEnglish")));
+  }
+});
+
 test("wizard preserves same-revision drafts but canonical state wins after install or account change", () => {
   const first = render({ revision: "account-project-state-1", ids: ["provider.codex"] });
   first.inputs[1].checked = true;
-  first.elements.get("interface")!.value = "Hebrew";
+  first.elements.get("interface")!.value = "he";
   first.change("interface");
   const localized = render({ revision: "account-project-state-1", ids: ["provider.codex"] }, first.saved(), "he");
   assert.equal(localized.inputs[1].checked, true);
@@ -574,7 +732,7 @@ test("first-run choices are sent for durable storage on edit, without installing
   const page = render({ preProject: true, revision: "owner-scope", ids: [] });
   assert.ok(!page.messages.some(message => message.action === "saveDraft"));
   for (const input of page.inputs) input.checked = true;
-  page.elements.get("interface")!.value = "Hebrew";
+  page.elements.get("interface")!.value = "he";
   page.elements.get("conversation")!.value = "Hebrew";
   page.elements.get("artifact")!.value = "French";
   page.change("interface");
@@ -586,7 +744,7 @@ test("first-run choices are sent for durable storage on edit, without installing
   const reopened = render({ preProject: true, revision: saved.revision, ids: saved.ids,
     conversation: saved.conversation, artifact: saved.artifact }, undefined, saved.locale);
   assert.deepEqual(reopened.inputs.map(input => input.checked), [true, true, true]);
-  assert.equal(reopened.elements.get("interface")!.value, "Hebrew");
+  assert.equal(reopened.elements.get("interface")!.value, "he");
   assert.equal(reopened.elements.get("artifact")!.value, "French");
   for (const input of reopened.inputs) input.checked = false;
   reopened.change("artifact");
@@ -736,7 +894,7 @@ test("desktop project settings show installed assistants, open each one and link
     for (const locale of ["en", "he"]) {
       const html = capabilitySetupHtml(providers, "", locale, { maintenance: true }, "win32");
       assert.match(html, locale === "he" ? /החל הגדרות/ : /Apply settings/);
-      assert.match(html, locale === "he" ? /גרסה 1\.4\.0/ : /Version 1\.4\.0/);
+      assert.match(html, locale === "he" ? /גרסה <bdi dir="ltr">1\.4\.0<\/bdi>/ : /Version 1\.4\.0/);
       assert.match(html, locale === "he" ? /<h2>הסוכנים<\/h2>/ : /<h2>Assistants<\/h2>/);
       assert.match(html, locale === "he" ? /מותקן\. ההתחברות לחשבון [^<]+ בחלון השיחה/ : /Installed\. Sign in to your/);
       assert.match(html, /data-focus-host="codex"/);

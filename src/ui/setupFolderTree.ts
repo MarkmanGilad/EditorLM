@@ -1,3 +1,5 @@
+import { setupText, type SetupMessageKey } from "./setupMessages.js";
+
 /** Display only the Documents-relative path; actual selections retain absolute paths. */
 export function displaySetupLocation(value: string, documentsRoot: string): string {
   if (!value || !documentsRoot) return "";
@@ -21,20 +23,26 @@ export const setupFolderTreeCss = `
  .folder-picker .folder-status{margin:0;padding:8px 12px;font-size:13px}.folder-picker .folder-status:empty{display:none}
 `;
 
-export function setupFolderTreeHtml(he: boolean): string {
-  const t = (en: string, hebrew: string) => he ? hebrew : en;
+export function setupFolderTreeHtml(locale: string): string {
+  const t = (key: SetupMessageKey) => setupText(locale, key);
   return `<div id="folder-picker" class="folder-picker" hidden>
-  <div class="folder-picker-bar"><button type="button" class="secondary" id="folder-create">＋ ${t("New folder", "תיקייה חדשה")}</button><button type="button" class="secondary" id="folder-delete" title="${t("Delete an empty folder", "מחיקת תיקייה ריקה")}">${t("Delete folder", "מחק תיקייה")}</button><button type="button" class="secondary close-tree" id="folder-close">${t("Close", "סגור")}</button></div>
-  <div id="folder-tree" class="folder-tree" aria-label="${t("Choose a folder", "בחירת תיקייה")}"></div>
-  <div id="folder-create-row" class="folder-create" hidden><input id="folder-new-name" maxlength="200" aria-label="${t("New folder name", "שם התיקייה החדשה")}" placeholder="${t("New folder name", "שם התיקייה החדשה")}"><button type="button" id="folder-create-save">${t("Create", "צור")}</button><button type="button" class="secondary" id="folder-create-cancel">${t("Cancel", "ביטול")}</button></div>
+  <div class="folder-picker-bar"><button type="button" class="secondary" id="folder-create">＋ ${t("newFolder")}</button><button type="button" class="secondary" id="folder-delete" title="${t("deleteEmpty")}">${t("deleteFolder")}</button><button type="button" class="secondary close-tree" id="folder-close">${t("close")}</button></div>
+  <div id="folder-tree" class="folder-tree" aria-label="${t("pickFolder")}"></div>
+  <div id="folder-create-row" class="folder-create" hidden><input id="folder-new-name" dir="auto" maxlength="200" aria-label="${t("newFolderName")}" placeholder="${t("newFolderName")}"><button type="button" id="folder-create-save">${t("create")}</button><button type="button" class="secondary" id="folder-create-cancel">${t("cancel")}</button></div>
   <p id="folder-tree-status" class="folder-status" role="status" aria-live="polite"></p></div>`;
 }
 
+export function folderTreeText(locale: string) {
+  return {
+    loading: setupText(locale, "loading"), selectAvailable: setupText(locale, "selectAvailable"),
+    folderSelected: setupText(locale, "folderSelected"), selectForProject: setupText(locale, "selectForProject"),
+  };
+}
+
 /** Serialized into the existing nonce-protected setup webview. Folder names are text only. */
-export function mountSetupFolderTree(doc: any, win: any, post: (message: any) => void, he: boolean): void {
+export function mountSetupFolderTree(doc: any, win: any, post: (message: any) => void, rtl: boolean, labels: ReturnType<typeof folderTreeText>): void {
   const el = (id: string) => doc.getElementById(id);
   const host = el("folder-picker"); if (!host) return;
-  const t = (en: string, hebrew: string) => he ? hebrew : en;
   const tree = el("folder-tree"), status = el("folder-tree-status"), branches = new Map<string, any>(), expanded = new Set<string>();
   let selected = "", root = "", pending = false, request = 0;
   const mode = () => el("folder-mode").value;
@@ -48,7 +56,7 @@ export function mountSetupFolderTree(doc: any, win: any, post: (message: any) =>
   };
   const send = (action: string, path?: string, name?: string) => {
     if (pending) return;
-    pending = true; status.textContent = t("Loading…", "טוען…"); controls();
+    pending = true; status.textContent = labels.loading; controls();
     post({ action, path, name, folderMode: mode(), requestId: ++request });
   };
   const draw = () => {
@@ -60,7 +68,7 @@ export function mountSetupFolderTree(doc: any, win: any, post: (message: any) =>
       row.setAttribute("role", "treeitem");row.setAttribute("aria-level", String(level));row.setAttribute("aria-selected", String(item.path === selected));
       row.tabIndex = item.path === selected ? 0 : -1;
       if (!known || known.children.length) row.setAttribute("aria-expanded", String(open));
-      const arrow = doc.createElement("span");arrow.className = "folder-arrow";arrow.textContent = !known || known.children.length ? open ? "▾" : he ? "◂" : "▸" : "";
+      const arrow = doc.createElement("span");arrow.className = "folder-arrow";arrow.textContent = !known || known.children.length ? open ? "▾" : rtl ? "◂" : "▸" : "";
       arrow.setAttribute("aria-hidden", "true");row.appendChild(arrow);
       const label = doc.createElement("span");label.className = "folder-label";label.textContent = "📁 " + (item.path === root ? "Documents" : item.name);label.dir = "auto";row.appendChild(label);
       row.onclick = () => { if (!pending) { expanded.add(item.path); send("selectSetupLocation", item.path); } };
@@ -69,8 +77,8 @@ export function mountSetupFolderTree(doc: any, win: any, post: (message: any) =>
         if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
           event.preventDefault(); const rows = [...tree.querySelectorAll(".folder-row")];const index = rows.indexOf(row);
           rows[event.key === "Home" ? 0 : event.key === "End" ? rows.length - 1 : Math.max(0, Math.min(rows.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)))]?.focus();
-        } else if (event.key === (he ? "ArrowLeft" : "ArrowRight") && !open) { event.preventDefault();arrow.onclick(event); }
-        else if (event.key === (he ? "ArrowRight" : "ArrowLeft") && open) { event.preventDefault();arrow.onclick(event); }
+        } else if (event.key === (rtl ? "ArrowLeft" : "ArrowRight") && !open) { event.preventDefault();arrow.onclick(event); }
+        else if (event.key === (rtl ? "ArrowRight" : "ArrowLeft") && open) { event.preventDefault();arrow.onclick(event); }
       };
       li.appendChild(row);
       if (open && known?.children.length) { const group = doc.createElement("ul");group.setAttribute("role", "group");li.appendChild(group);for (const child of known.children) add(group, child, level + 1); }
@@ -87,7 +95,7 @@ export function mountSetupFolderTree(doc: any, win: any, post: (message: any) =>
   el("folder-new-name").addEventListener("keydown", (event: any) => { if (event.key === "Enter") { event.preventDefault();event.stopPropagation();el("folder-create-save").onclick(); } });
   el("folder-delete").onclick = () => { if (branches.get(selected)?.canDelete) send("deleteSetupLocation", selected); };
   doc.querySelector("form").addEventListener("submit", (event: any) => {
-    if (pending || selected && !branches.get(selected)?.canSelect) { event.preventDefault();event.stopImmediatePropagation();host.hidden = false;status.textContent = t("Choose an available folder first.", "יש לבחור תחילה תיקייה מתאימה."); }
+    if (pending || selected && !branches.get(selected)?.canSelect) { event.preventDefault();event.stopImmediatePropagation();host.hidden = false;status.textContent = labels.selectAvailable; }
   }, true);
   win.addEventListener("message", (event: any) => {
     const data = event.data.folderTree;if (!data || data.requestId !== request) return;
@@ -98,7 +106,7 @@ export function mountSetupFolderTree(doc: any, win: any, post: (message: any) =>
     for (const branch of data.branches) branches.set(branch.path, branch);
     root = data.branches[0].path;selected = data.selected;for (const branch of data.branches) expanded.add(branch.path);
     el("folder-create-row").hidden = true;
-    status.textContent = branches.get(selected)?.canSelect ? t("Folder selected. Only empty folders can be deleted.", "התיקייה נבחרה. ניתן למחוק רק תיקיות ריקות.") : t("Choose a folder for the project.", "בחר תיקייה לפרויקט.");
+    status.textContent = branches.get(selected)?.canSelect ? labels.folderSelected : labels.selectForProject;
     draw();
   });
 }

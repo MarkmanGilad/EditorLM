@@ -66,7 +66,81 @@ export function installationFailure(error: unknown, phase: string): Installation
   };
 }
 
-export function installationFailureMessage(failure: InstallationFailure): string {
+const stepMessages = {
+  "github-copilot.extension": { en: installationSteps["github-copilot.extension"],
+    fr: "GitHub Copilot — vérification de la disponibilité dans VS Code",
+    es: "GitHub Copilot — comprobar disponibilidad en VS Code",
+    ar: "GitHub Copilot — التحقق من التوفر في VS Code",
+    he: "GitHub Copilot — בדיקת זמינות ב־VS Code" },
+  "github-copilot.registration": { en: installationSteps["github-copilot.registration"],
+    fr: "GitHub Copilot — enregistrement des outils locaux",
+    es: "GitHub Copilot — registrar herramientas locales",
+    ar: "GitHub Copilot — تسجيل الأدوات المحلية",
+    he: "GitHub Copilot — רישום כלים מקומיים" },
+  "codex.extension": { en: installationSteps["codex.extension"],
+    fr: "Codex — installation de l’extension VS Code",
+    es: "Codex — instalar la extensión de VS Code",
+    ar: "Codex — تثبيت ملحق VS Code",
+    he: "Codex — התקנת התוסף של VS Code" },
+  "codex.runtime": { en: installationSteps["codex.runtime"],
+    fr: "Codex — préparation des fichiers des outils locaux",
+    es: "Codex — preparar archivos de las herramientas locales",
+    ar: "Codex — إعداد ملفات الأدوات المحلية",
+    he: "Codex — הכנת הקבצים של הכלים המקומיים" },
+  "codex.node": { en: installationSteps["codex.node"],
+    fr: "Codex — recherche d’un environnement Node.js compatible avec SQLite",
+    es: "Codex — buscar un entorno Node.js compatible con SQLite",
+    ar: "Codex — البحث عن بيئة Node.js تدعم SQLite",
+    he: "Codex — איתור סביבת Node.js שתומכת ב־SQLite" },
+  "codex.project": { en: installationSteps["codex.project"],
+    fr: "Codex — lecture de la configuration du projet",
+    es: "Codex — leer la configuración del proyecto",
+    ar: "Codex — قراءة إعدادات المشروع",
+    he: "Codex — קריאת הגדרות הפרויקט" },
+  "codex.registration": { en: installationSteps["codex.registration"],
+    fr: "Codex — enregistrement de la configuration des outils",
+    es: "Codex — guardar la configuración de herramientas",
+    ar: "Codex — حفظ إعدادات الأدوات",
+    he: "Codex — שמירת הגדרות הכלים" },
+  "codex.verification": { en: installationSteps["codex.verification"],
+    fr: "Codex — vérification de la configuration enregistrée",
+    es: "Codex — verificar la configuración guardada",
+    ar: "Codex — التحقق من الإعدادات المحفوظة",
+    he: "Codex — בדיקת ההגדרות שנשמרו" },
+  "codex.state": { en: installationSteps["codex.state"],
+    fr: "Codex — enregistrement de l’état de l’installation",
+    es: "Codex — guardar el estado de instalación",
+    ar: "Codex — حفظ حالة التثبيت",
+    he: "Codex — שמירת מצב ההתקנה" },
+  "claude-code.extension": { en: installationSteps["claude-code.extension"],
+    fr: "Claude Code — installation de l’extension VS Code",
+    es: "Claude Code — instalar la extensión de VS Code",
+    ar: "Claude Code — تثبيت ملحق VS Code",
+    he: "Claude Code — התקנת התוסף של VS Code" },
+  "claude-code.registration": { en: installationSteps["claude-code.registration"],
+    fr: "Claude Code — enregistrement de la configuration des outils",
+    es: "Claude Code — guardar la configuración de herramientas",
+    ar: "Claude Code — حفظ إعدادات الأدوات",
+    he: "Claude Code — שמירת הגדרות הכלים" },
+} satisfies Record<InstallationStep, Record<"en" | "fr" | "es" | "ar" | "he", string>>;
+
+const labels = {
+  fr: {failed: "Échec de l’étape", generic: "installation d’EditorLM", system: "Erreur système", source: "Emplacement"},
+  es: {failed: "Paso fallido", generic: "instalación de EditorLM", system: "Error del sistema", source: "Ubicación"},
+  ar: {failed: "تعذرت الخطوة", generic: "تثبيت EditorLM", system: "خطأ في النظام", source: "الموضع"},
+  he: {failed: "השלב שנכשל", generic: "התקנת EditorLM", system: "שגיאת מערכת", source: "מיקום"},
+};
+
+export function installationFailureMessage(failure: InstallationFailure, locale = "en"): string {
+  if (locale === "fr" || locale === "es" || locale === "ar" || locale === "he") {
+    const t = labels[locale];
+    const value = failure.step ? stepMessages[failure.step]?.[locale] ?? t.generic : t.generic;
+    const code = (part: string) => locale === "he" || locale === "ar" ? "\u2066" + part + "\u2069" : part;
+    return `${t.failed}: ${value}. ${code(failure.reason ?? failure.errorType)}`
+      + (failure.systemCode ? `. ${t.system}: ${code(failure.systemCode)}` : "")
+      + (failure.syscall ? ` (${code(failure.syscall)})` : "")
+      + (failure.location ? `. ${t.source}: ${code(failure.location)}` : "") + ".";
+  }
   const step = failure.step && installationSteps[failure.step];
   return `Failed step: ${step ?? "EditorLM installation"}. ${failure.reason ?? failure.errorType}`
     + (failure.systemCode ? `; system error: ${failure.systemCode}` : "")

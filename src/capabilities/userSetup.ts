@@ -20,11 +20,14 @@ export interface SetupPreferenceStore {
 }
 export const userSetupKey = (subject: string) => "editorlm.userSetup." + createHash("sha256").update(subject).digest("hex");
 // A display preference does not rewrite or reissue a package approval.
+export function accountDisplayChoice(store: SetupPreferenceStore, subject: string): InterfaceLocale | undefined {
+  if (!subject) return undefined;
+  const choice = store.get(userSetupKey(subject) + ".display");
+  return isLocale(choice) ? choice : undefined;
+}
 export function readAccountLocale(store: SetupPreferenceStore, subject: string): InterfaceLocale | undefined {
   if (!subject) return undefined;
-  const key = userSetupKey(subject);
-  const choice = store.get(key + ".display");
-  return isLocale(choice) ? choice : readUserSetup(store.get(key), subject)?.locale;
+  return accountDisplayChoice(store, subject) ?? readUserSetup(store.get(userSetupKey(subject)), subject)?.locale;
 }
 
 export async function saveAccountLocale(store: SetupPreferenceStore, subject: string, locale: InterfaceLocale): Promise<void> {
@@ -36,6 +39,12 @@ export async function saveAccountLocale(store: SetupPreferenceStore, subject: st
 const selectionDigest = (value: UserSetup) => createHash("sha256").update(JSON.stringify([
   value.accountSubject, value.locale, [...value.ids].sort(), [...value.hosts].sort(), value.conversation, value.artifact,
 ])).digest("hex");
+
+/** Compare a folder handoff to the current account choices. This does not
+ * qualify a saved package approval, which always requires the original digest. */
+export function matchesSavedSelection(saved: UserSetup | undefined, draft: PendingCapabilitySetup, display?: InterfaceLocale): boolean {
+  return Boolean(saved && selectionDigest({ ...saved, locale: display ?? saved.locale }) === selectionDigest(draft));
+}
 
 export function createUserSetup(input: Omit<UserSetup, "schemaVersion" | "approval">): UserSetup {
   const draft = createPendingCapabilitySetup(input);

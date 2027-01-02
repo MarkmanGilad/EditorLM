@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { mock } from "node:test";
 import { createRequire } from "node:module";
-import { CapabilityManager } from "../src/capabilities/manager.js";
+import { CapabilityManager, type CapabilitySetupSelection } from "../src/capabilities/manager.js";
 import type { CapabilityRelease } from "../src/capabilities/contracts.js";
 
 const release: CapabilityRelease = { schemaVersion: 1, keyId: "test", id: "package.test", version: "1.0.0", category: "expertise",
@@ -32,6 +32,60 @@ test("reopening an interrupted desktop setup rechecks its scoped consent without
     assert.equal(retried.operationId, operation.operationId);
     assert.equal((await reopened.settled(retried.operationId)).state, "completed");
     assert.equal(confirmations, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("failed starter settings are read-only, account/project/key scoped and never override explicit requests", async () => {
+  const root = await mkdtemp(join(tmpdir(), "editorlm-failed-setup-defaults-"));
+  try {
+    let ready = false, resolutions = 0, confirmations = 0;
+    const options = { root, scope: JSON.stringify(["profile", "account", "folder"]),
+      confirm: async () => { confirmations++; return true; },
+      gateway: {
+        resolve: async () => { resolutions++; return { releases: [release], totalBytes: 0 }; },
+        authorize: async () => {}, asset: async () => assert.fail("unexpected asset"),
+      },
+      handlers: new Map([["managed-data@1", { validate: async () => { if (!ready) throw Error("catalog_unavailable"); }, apply: async () => ({}) }]]) };
+    const key = "desktop-first-project-v1";
+    const manager = new CapabilityManager(options);
+    const settings: CapabilitySetupSelection["settings"] = { conversation: "Arabic", artifact: "Spanish", ocrLanguages: ["auto"] };
+    const selection = { settings, hosts: [] };
+    const ids = [release.id], requests = [{ id: release.id }];
+    const { operationId } = await manager.install(requests, key, selection);
+    assert.equal((await manager.settled(operationId)).state, "failed");
+    const before = await readFile(join(root, "transactions", operationId + ".json"), "utf8");
+    const recovered = await manager.failedSetupSettings(operationId, key, ids, []);
+    assert.deepEqual(recovered, settings);
+    recovered!.conversation = "English";
+    assert.deepEqual(await manager.failedSetupSettings(operationId, key, ids, []), settings);
+    for (const scope of [["profile", "other", "folder"], ["profile", "account", "other"], ["other", "account", "folder"]]) {
+      const other = new CapabilityManager({ ...options, scope: JSON.stringify(scope) });
+      assert.equal(await other.failedSetupSettings(operationId, key, ids, []), undefined);
+    }
+    assert.equal(await manager.failedSetupSettings(operationId, key + "-new", ids, []), undefined);
+    assert.equal(await manager.failedSetupSettings(operationId, key, ["package.other"], []), undefined);
+    assert.equal(await manager.failedSetupSettings(operationId, key, ids, ["codex"]), undefined);
+    assert.equal(await readFile(join(root, "transactions", operationId + ".json"), "utf8"), before);
+    const journal = join(root, "transactions", operationId + ".json");
+    for (const state of ["awaiting_confirmation", "downloading", "verifying", "applying"]) {
+      await writeFile(journal, JSON.stringify({ ...JSON.parse(before), state }));
+      assert.deepEqual(await manager.failedSetupSettings(operationId, key, ids, []), settings, state);
+    }
+    for (const state of ["completed", "cancelled", "awaiting_host_reload"]) {
+      await writeFile(journal, JSON.stringify({ ...JSON.parse(before), state }));
+      assert.equal(await manager.failedSetupSettings(operationId, key, ids, []), undefined, state);
+    }
+    await writeFile(journal,before);
+    assert.equal(resolutions, 1);
+    assert.equal(confirmations, 0);
+    await assert.rejects(manager.install(requests, key, { hosts: [], settings: recovered! }, undefined, undefined, undefined, true),
+      /capability_idempotency_conflict/);
+    assert.equal(confirmations, 0);
+    ready = true;
+    await manager.install(requests, key, selection, undefined, undefined, undefined, true);
+    assert.equal((await manager.settled(operationId)).state, "completed");
+    assert.equal(confirmations, 1);
+    assert.equal(await manager.failedSetupSettings(operationId, key, ids, []), undefined);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
