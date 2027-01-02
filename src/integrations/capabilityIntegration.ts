@@ -741,8 +741,8 @@ export async function openCapabilitySetup(context: vscode.ExtensionContext, acco
           defaults.startupAgentIds = current.hosts.map(host => agentHosts[host].providerId);
         }
       }
-      if (desktopSessionFile() && project && settingsRevision && !firstRun && !operationId && !reviewToken &&
-          !defaults.saveUserDefaults && !defaults.preProject && !defaults.incompleteSetup) {
+      if (project && settingsRevision && !firstRun && !operationId && !reviewToken &&
+          !defaults.saveUserDefaults && !defaults.preProject && !defaults.incompleteSetup && desktopSessionFile()) {
         // An unreadable preference must never be overwritten while editing other project settings.
         const saved = await readTranscriptionSettings(project).catch(() => undefined);
         if (saved) {

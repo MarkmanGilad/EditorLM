@@ -48,7 +48,7 @@ async function harness(options: { previous?: boolean; expired?: boolean; firstRu
   const workspaceState = new Map<string, any>();
   const draft = createPendingCapabilitySetup({ accountSubject: subject, targetProject: project, locale: "he", ids: ["provider.codex"], hosts: ["codex"], conversation: "Hebrew", artifact: "French" }, options.expired ? Date.now() - 3 * 60 * 60 * 1000 : Date.now());
   globalState.set("editorlm.pendingCapabilitySetup", draft);
-  let created = 0, resumed = 0, accepted = 0;
+  let created = 0, resumed = 0, accepted = 0, sessionReads = 0, preferenceReads = 0;
   const operation = { operationId: "existing", state: "awaiting_confirmation", requested: [{ id: "provider.codex" }], setup: { hosts: ["codex"], settings: { conversation: "Hebrew", artifact: "French" } } };
   if (options.previous) workspaceState.set("editorlm.capabilityOperation", "existing");
   const catalog = options.missing ? [] : [...(options.desktop ? [{ id: "editorlm.core", version: "2.3.5", category: "core", components: [] }] : []),
@@ -66,6 +66,8 @@ async function harness(options: { previous?: boolean; expired?: boolean; firstRu
   const env: Record<string, any> = { vscode, Buffer, process: options.desktop ? { ...process, env: { ...process.env, EDITORLM_DESKTOP_SESSION_FILE: "test-session" } } : process, console, Error, Set, activeCapabilityPanel: undefined, pendingSetupKey: "editorlm.pendingCapabilitySetup", existingProjectHandoffKey: "editorlm.existingProjectHandoff", capabilityGateway: async () => ({ catalog: async () => catalog }), capabilityService: async () => service,
     savedUserSetup: async () => options.newProject ? {locale: "he", ids: ["provider.codex"], conversation: "Hebrew", artifact: "French"} : undefined, revealCapabilitySetup: () => false, setInterval: () => 1, clearInterval() {}, activeSetupStates: [],
     node_crypto_1: require("node:crypto"), node_os_1: require("node:os"), partialSetup_js_1: { readPartialSetup: async () => undefined }, projectMigrationGate_js_1: { assertProjectMigrationReady: async () => {} },
+    desktopSession_js_1: { desktopSessionFile: () => { sessionReads++; return options.desktop ? "test-session" : undefined; } },
+    transcriptionSettings_js_1: { readTranscriptionSettings: async () => { preferenceReads++; return { defaultProvider: "azure" }; } },
     interfaceLocale_js_1: { getInterfaceLocale: () => "he", setInterfaceLocale() {} },
     usageConsent_js_1: { hasUsageConsent: async () => true, missingHostConsent: async () => options.missingHostConsent ? ["codex"] : [], acceptHostConsent: async () => {} },
     setupDefaults_js_1: { loadCapabilitySetupModel: async () => ({ defaults: { ids: [], firstRun: options.firstRun !== false, maintenance: options.firstRun === false, revision: "current" }, catalog }), readCapabilitySetupDefaults: async () => ({ revision: "current" }) },
@@ -83,7 +85,7 @@ async function harness(options: { previous?: boolean; expired?: boolean; firstRu
   await open({ globalState: state(globalState), workspaceState: state(workspaceState), extension: { packageJSON: { version: "2.7.19" } } }, { state: async () => "active", getActiveAccessToken: async () => "x." + Buffer.from(JSON.stringify({ sub: subject })).toString("base64url") + ".x" }, "registry", async (beforeOpen: (project: string) => Promise<void>) => { await beforeOpen(project); return true; }, undefined, options.newProject);
   const flush = () => new Promise(resolve => setImmediate(resolve));
   return { defaults: () => defaults, receive: async (message: any) => { await receive(message); await flush(); }, messages, globalState,
-    stats: () => ({ created, resumed, accepted }), accountChange: () => { subject = "account-2"; } };
+    preferenceAccess: () => ({ sessionReads, preferenceReads }), stats: () => ({ created, resumed, accepted }), accountChange: () => { subject = "account-2"; } };
 }
 
 test("New Project from an initialized workspace shows the shared form with saved personal choices", async () => {
@@ -111,6 +113,20 @@ test("desktop Apply settings executes without a second summary approval for the 
     assert.equal(review.stats().accepted, 0);
     assert.equal(review.messages.some(message => message.confirmationId), true);
   }
+});
+
+test("Opening setup reads the transcription order only for an existing Desktop project in maintenance", async () => {
+  for (const options of [{}, { desktop: true }, { desktop: true, previous: true }, { newProject: true, desktop: true, firstRun: false }]) {
+    const setup = await harness(options);
+    assert.deepEqual(setup.preferenceAccess(), { sessionReads: 0, preferenceReads: 0 });
+    assert.equal(setup.defaults().transcriptionFirst, undefined);
+  }
+  const cloud = await harness({ firstRun: false });
+  assert.deepEqual(cloud.preferenceAccess(), { sessionReads: 1, preferenceReads: 0 });
+  assert.equal(cloud.defaults().transcriptionFirst, undefined);
+  const maintenance = await harness({ desktop: true, firstRun: false });
+  assert.deepEqual(maintenance.preferenceAccess(), { sessionReads: 1, preferenceReads: 1 });
+  assert.equal(maintenance.defaults().transcriptionFirst, "azure");
 });
 
 test("automatic review creates one operation, retains draft until approval and rejects old confirmation messages", async () => {
