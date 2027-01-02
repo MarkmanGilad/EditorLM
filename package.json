@@ -419,6 +419,13 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "editorlm.openTranscriptText",
+        "title": "\u202bפתיחת תמליל לניגון ועריכה · Open Transcript for Playback and Editing\u202c",
+        "category": "EditorLM",
+        "icon": "$(edit)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "editorlm.saveTranscriptClip",
         "title": "EditorLM: Save segment as file"
       },
@@ -678,6 +685,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "editorlm.openTranscriptText",
+          "when": "false"
+        },
         {
           "command": "editorlm.reprocessSource",
           "when": "isWorkspaceTrusted && editorlm.interfaceLocale != he"
@@ -1119,6 +1130,11 @@
         }
       ],
       "editor/title": [
+        {
+          "command": "editorlm.openTranscriptText",
+          "when": "isWorkspaceTrusted && resourceScheme == file && activeCustomEditorId == vscode.markdown.preview.editor && resourcePath =~ /[\\\\/]work[\\\\/]transcripts[\\\\/](?:[^\\\\/]+[\\\\/])*[^\\\\/]+\\.md$/i",
+          "group": "navigation@4"
+        },
         {
           "command": "editorlm.openPdfExternally",
           "when": "editorlm.desktopPilot && isWorkspaceTrusted && resourceScheme == file && resourceExtname =~ /^\\.pdf$/i && editorlm.interfaceLocale != he",

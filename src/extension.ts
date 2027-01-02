@@ -8,6 +8,7 @@ import { desktopSession, desktopSessionFile, desktopUpdateStatus, desktopCheckFo
 import { desktopAgentExtension, desktopAgentInstallation, monitorDesktopAgents, onDesktopAgentAdded, prepareDesktopAgents } from "./ui/desktopAgents.js";
 import { requiredDesktopAgentsReady } from "./ui/agentInstallation.js";
 import { MediaRangePlayer, transcriptRangeLinks, watchTranscriptEdits } from "./integrations/mediaRangePlayer.js";
+import { openTranscriptText } from "./integrations/transcriptText.js";
 import { desktopTranscriptionConsent } from "./ui/transcriptionConsent.js";
 import { cancelPendingTranscriptions, configureTranscription } from "./transcription/transcriptionTools.js";
 import { TranscriptionGatewayClient } from "./gateway/transcriptionGatewayClient.js";
@@ -1022,6 +1023,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       if (uri.protocol === "editorlm:") return localEvidence.dispatch(uri.search, "media");
       await mediaRangePlayer.openLink(uri.search.slice(1));
     }),
+    vscode.commands.registerCommand("editorlm.openTranscriptText", openTranscriptText),
     vscode.commands.registerCommand("editorlm.playRecordingRange", async (sourceId: string, mediaSha256: string, startMs: number, endMs: number) => {
       if (typeof sourceId !== "string" || typeof mediaSha256 !== "string" || !Number.isSafeInteger(startMs) || !Number.isSafeInteger(endMs) || endMs <= startMs) return;
       await mediaRangePlayer.playRange({ sourceId, mediaSha256, startMs, endMs })
