@@ -657,6 +657,7 @@ def main():
         output = project_path(root, output_relative)
         resolutions.append({"code": "output_renamed", "outputPath": output_relative.as_posix()})
     text = source.read_text(encoding="utf-8")
+    language = artifact_language(root, missing=None)
     template, dot_template = select_template(root, args.template, text, resolutions)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="editorlm-word-") as directory:
@@ -690,7 +691,7 @@ def main():
         if not is_valid_docx(staged):
             raise RuntimeError("DOCX validation failed; no output was published.")
         from docx_creation import normalize_generated_docx
-        normalization = normalize_generated_docx(staged, template)
+        normalization = normalize_generated_docx(staged, template, language)
         resolutions.extend(normalization["resolutions"])
         from docx_validation import validate_docx
         validation = validate_docx(staged, template, root, output)

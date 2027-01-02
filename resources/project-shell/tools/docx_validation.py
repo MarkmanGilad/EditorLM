@@ -5,6 +5,7 @@ module never creates document content or treats a structural pass as visual QA.
 """
 import hashlib
 import re
+import unicodedata
 import zipfile
 import xml.etree.ElementTree as ET
 from docx import Document
@@ -212,7 +213,25 @@ def _property(nodes, prop):
 
 
 def _enabled(node):
-    return node is not None and node.get(qn("w:val"), "1").lower() not in ("0", "false", "off")
+    if node is None:
+        return None
+    value = node.get(qn("w:val"), "1").lower()
+    if value in ("1", "true", "on"):
+        return True
+    if value in ("0", "false", "off"):
+        return False
+    return None
+
+
+def _arabic_letters(text):
+    # Script blocks also contain numerals, punctuation and combining marks.
+    return not text.isascii() and any(
+        c.isalpha() and c != "ـ" and unicodedata.bidirectional(c) == "AL"
+        and unicodedata.name(c, "").startswith("ARABIC ") for c in text)
+
+
+def _latin_letters(text):
+    return any(c.isalpha() and unicodedata.name(c, "").startswith("LATIN ") for c in text)
 
 
 def inspect_docx_text_properties(package):
@@ -230,7 +249,7 @@ def inspect_docx_text_properties(package):
     numbering = _package_xml(package, "word/numbering.xml")
     numbers = {e.get(qn("w:numId")): e for e in (numbering if numbering is not None else []) if e.tag == qn("w:num")}
     abstracts = {e.get(qn("w:abstractNumId")): e for e in (numbering if numbering is not None else []) if e.tag == qn("w:abstractNum")}
-    direction_errors = []
+    direction_errors, unchecked = [], []
     for name in package.namelist():
         if not re.fullmatch(r"word/(document|header\d+|footer\d+|footnotes|endnotes|comments)\.xml", name):
             continue
@@ -256,13 +275,29 @@ def inspect_docx_text_properties(package):
                         raise ValueError(f"Missing native numbering level at {name} paragraph {index}")
             text = "".join(e.text or "" for e in paragraph.iter(qn("w:t")))
             instructions = "".join(e.text or "" for e in paragraph.iter(qn("w:instrText")))
-            if "FILENAME" in instructions.upper():
-                continue  # Technical filename fields have their own required LTR check.
-            if not re.search(r"[\u0590-\u05ff\ufb1d-\ufb4f]", text):
-                continue
             location = f"{name} paragraph {index}"
-            if not _enabled(_property(paragraph_properties, "w:bidi")):
-                direction_errors.append(location + ": Hebrew paragraph lacks effective bidi")
+            has_arabic = _arabic_letters(text)
+            has_hebrew = re.search(r"[\u0590-\u05ff\ufb1d-\ufb4f]", text)
+            if "FILENAME" in instructions.upper():
+                if has_arabic:
+                    unchecked.append(location + ": Arabic text in a filename field needs separate review")
+                continue  # Technical filename fields have their own required LTR check.
+            if not has_hebrew and not has_arabic:
+                continue
+            bidi = _enabled(_property(paragraph_properties, "w:bidi"))
+            if has_hebrew and not bidi:
+                # A leading Latin passage can contain a quoted Hebrew run.
+                # Require an explicit LTR base and still check every run below.
+                first_letter = next((c for c in text if c.isalpha() and c != "ـ"), "")
+                if bidi is None or not _latin_letters(first_letter):
+                    direction_errors.append(location + ": Hebrew paragraph lacks effective bidi")
+            if has_arabic and not bidi:
+                # An Arabic quotation can legitimately sit in an explicit LTR
+                # paragraph. Do not infer an undeclared mixed base direction.
+                if not _latin_letters(text):
+                    direction_errors.append(location + ": Arabic paragraph lacks effective bidi")
+                elif bidi is None:
+                    unchecked.append(location + ": Mixed Arabic paragraph has no declared base direction")
             for run in paragraph.iter(qn("w:r")):
                 content = "".join(e.text or "" for e in run.iter(qn("w:t")))
                 if not content.strip():
@@ -271,17 +306,27 @@ def inspect_docx_text_properties(package):
                 run_style = rpr.find(qn("w:rStyle")) if rpr is not None else None
                 run_chain = list(_style_chain(styles, run_style.get(qn("w:val")))) if run_style is not None else []
                 props = [rpr] + [e.find(qn("w:rPr")) for e in run_chain + chain] + [default_r]
-                rtl = _property(props, "w:rtl")
+                rtl = _enabled(_property(props, "w:rtl"))
                 hebrew = re.search(r"[\u0590-\u05ff\ufb1d-\ufb4f]", content)
-                latin = re.search(r"[A-Za-z]", content)
-                if hebrew and not _enabled(rtl):
+                arabic = has_arabic and _arabic_letters(content)
+                latin = _latin_letters(content) if has_arabic or bidi is False else re.search(r"[A-Za-z]", content)
+                if hebrew and not rtl:
                     direction_errors.append(location + ": Hebrew run lacks effective rtl")
-                if latin and (rtl is None or _enabled(rtl) or hebrew):
+                if arabic and not rtl:
+                    direction_errors.append(location + ": Arabic run lacks effective rtl")
+                if arabic and hebrew:
+                    direction_errors.append(location + ": Arabic and Hebrew need separate language runs")
+                if latin and (hebrew or arabic or rtl or (rtl is None and (has_hebrew or bidi))):
                     direction_errors.append(location + ": Latin text needs a separate LTR run")
                 lang = _property(props, "w:lang")
                 if hebrew and (lang is None or not any((lang.get(qn(attr)) or "").lower().startswith("he") for attr in ("w:val", "w:bidi"))):
                     direction_errors.append(location + ": Hebrew run lacks language metadata")
-    return {"status": "failed" if direction_errors else "passed", "findings": direction_errors,
+                if arabic:
+                    language = "" if lang is None else lang.get(qn("w:bidi"), lang.get(qn("w:val"), ""))
+                    if not re.fullmatch(r"ar(?:-[a-z0-9]{1,8})*", language.lower()):
+                        direction_errors.append(location + ": Arabic run lacks language metadata")
+    status = "failed" if direction_errors else "not_checked" if unchecked else "passed"
+    return {"status": status, "findings": direction_errors + unchecked,
             "scope": "Declared paragraph/run bidi and language, including table cells; not rendered appearance"}
 
 
